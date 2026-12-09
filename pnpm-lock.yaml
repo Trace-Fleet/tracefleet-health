@@ -187,4 +187,8 @@ importers:
 
   packages/collector: {}
 
-  packages/health: {}
+  packages/health:
+    dependencies:
+      '@tracefleet-health/collector':
+        specifier: workspace:*
+        version: link:../collector

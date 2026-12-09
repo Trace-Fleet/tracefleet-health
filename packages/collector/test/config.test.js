@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { configFrom, InvalidConfig } from "../src/config.js";
+import { configFrom, InvalidConfig, storePathFrom } from "../src/config.js";
 
 const HOME = "/home/someone";
 
@@ -23,4 +23,10 @@ test("the store defaults under XDG_STATE_HOME, then ~/.local/state", () => {
   assert.equal(configFrom({}, HOME).storePath, "/home/someone/.local/state/tracefleet-health/calls.jsonl");
   assert.equal(configFrom({ XDG_STATE_HOME: "/state" }, HOME).storePath, "/state/tracefleet-health/calls.jsonl");
   assert.equal(configFrom({ TRACEFLEET_HEALTH_STORE: "/tmp/c.jsonl" }, HOME).storePath, "/tmp/c.jsonl");
+});
+
+test("storePathFrom gives the store path without reading the port", () => {
+  const env = { TRACEFLEET_HEALTH_PORT: "abc", XDG_STATE_HOME: "" };
+  assert.equal(storePathFrom(env, HOME), "/home/someone/.local/state/tracefleet-health/calls.jsonl");
+  assert.equal(storePathFrom({ TRACEFLEET_HEALTH_STORE: "/tmp/c.jsonl" }, HOME), "/tmp/c.jsonl");
 });

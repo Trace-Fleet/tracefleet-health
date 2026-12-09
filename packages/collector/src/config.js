@@ -13,10 +13,11 @@ function portFrom(value) {
   return port;
 }
 
-export function configFrom(env, home) {
+export function storePathFrom(env, home) {
   const stateHome = env.XDG_STATE_HOME || join(home, ".local", "state");
-  return {
-    port: portFrom(env.TRACEFLEET_HEALTH_PORT),
-    storePath: env.TRACEFLEET_HEALTH_STORE || join(stateHome, "tracefleet-health", "calls.jsonl"),
-  };
+  return env.TRACEFLEET_HEALTH_STORE || join(stateHome, "tracefleet-health", "calls.jsonl");
+}
+
+export function configFrom(env, home) {
+  return { port: portFrom(env.TRACEFLEET_HEALTH_PORT), storePath: storePathFrom(env, home) };
 }
