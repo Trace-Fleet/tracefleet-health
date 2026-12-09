@@ -7,10 +7,11 @@ It is a standalone app for the [Omarchy](https://omarchy.org) desktop. It does n
 Status: early, and working for Claude Code and Grok Build on one machine. What works today:
 
 - The collector stores every Claude Code and Grok Build API call it receives.
-- The health engine compares each model's last 15 minutes with its last 7 days and rates it green, amber or red.
+- The health engine compares each model's last 15 minutes, hour or day with the 7 days before it and rates it normal, slower than usual or failing. A model with fewer than 20 calls to compare with is still learning, never normal.
 - `tracefleet-health watch` shows provider cards in the terminal, and `tracefleet-health status` prints the same health as JSON.
 - `tracefleet-health demo` replays a provider going slow and then failing, so you can watch the alerts without a real outage.
-- An Omarchy bar widget shows one dot per provider.
+- An Omarchy bar widget shows one dot for all providers, coloured by the worst one: green when all is normal, a hollow ring while still learning, amber when slower or failing more often than usual, red when failing or very slow, and grey when nothing is reporting.
+- Clicking the dot opens a popup with a card per provider, worst first. Each card says in a plain sentence how replies compare with normal, and the 15m, 1h and 1d toggle changes the window. Amber and red cards open with their details, what the provider's own status page says, and the names of the providers that are working normally.
 - `ops/install.sh` sets up the collector as a user service, the `tracefleet-health` command, the bar widget and Grok's telemetry settings. `--uninstall` removes them.
 
 Codex, Gemini, canary runs and the Tauri app are not built yet. See [HANDOFF.md](HANDOFF.md) for the plan and the build order.
