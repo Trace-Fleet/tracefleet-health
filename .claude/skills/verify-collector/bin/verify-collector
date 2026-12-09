@@ -61,9 +61,7 @@ cmd_launch() {
   echo "$pid" >"$run/pid"
   for _ in $(seq 1 50); do
     if grep -q "^tracefleet-health collector on http://127.0.0.1:$port" "$run/collector.log"; then
-      echo "RUN=$run"
-      echo "URL=http://127.0.0.1:$port"
-      echo "PID=$pid"
+      printf 'RUN=%q\nURL=%q\nPID=%q\n' "$run" "http://127.0.0.1:$port" "$pid"
       return 0
     fi
     kill -0 "$pid" 2>/dev/null || { cat "$run/collector.log" >&2; die "collector exited during launch"; }
