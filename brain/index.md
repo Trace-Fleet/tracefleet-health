@@ -1,5 +1,8 @@
 # Brain
 
+## Codebase
+- [[codebase/claude-code-otlp]]
+
 ## Plans
 - [[plans/fleet-health]]
 
