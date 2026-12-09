@@ -189,3 +189,18 @@ test("the unit quotes paths with spaces so systemd keeps each argument whole", a
   assert.equal(execStart, `ExecStart="${bin}/mise" exec -C "${repo}" -- node "${repo}/packages/collector/src/main.js"`);
 });
 
+test("uninstall works without mise on PATH", async () => {
+  const { home, bin, env, install } = await sandbox();
+  await install();
+  const tools = join(home, "tools");
+  await mkdir(tools);
+  for (const name of ["bash", "dirname", "mktemp", "rm", "jq", "cat", "cmp", "diff", "stat", "mkdir", "install", "basename", "readlink", "ln", "sh"]) {
+    const { stdout } = await run("bash", ["-c", `command -v ${name}`]);
+    await run("ln", ["-s", stdout.trim(), join(tools, name)]);
+  }
+  await run("rm", [join(bin, "mise")]);
+  const noMise = { ...env, PATH: `${bin}:${tools}` };
+  const { stdout } = await run(join(tools, "bash"), [SCRIPT, "--uninstall"], { env: noMise });
+  assert.match(stdout, /removed .*\.local\/bin\/tracefleet-health/);
+  await assert.rejects(lstat(join(home, ".local/bin/tracefleet-health")));
+});

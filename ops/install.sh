@@ -21,7 +21,11 @@ SETTINGS="$HOME/.claude/settings.json"
 PORT=4318
 
 ENV_KEYS='["CLAUDE_CODE_ENABLE_TELEMETRY","OTEL_LOGS_EXPORTER","OTEL_EXPORTER_OTLP_PROTOCOL","OTEL_EXPORTER_OTLP_ENDPOINT"]'
-MISE="$(command -v mise)" || { echo "mise is not on PATH; it provides the repo's pinned Node" >&2; exit 1; }
+MISE=""
+
+require_mise() {
+  MISE="$(command -v mise)" || { echo "mise is not on PATH; it provides the repo's pinned Node" >&2; exit 1; }
+}
 
 systemd_arg() {
   local value="${1//\\/\\\\}"
@@ -161,6 +165,7 @@ if $UNINSTALL; then
   exit 0
 fi
 
+require_mise
 sync_file "$LAUNCHER" 755 launcher
 sync_file "$UNIT" 644 unit
 sync_file "$SETTINGS" 600 settings
