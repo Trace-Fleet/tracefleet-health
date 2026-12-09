@@ -19,6 +19,17 @@ PLUGIN_LINK="$HOME/.config/omarchy/plugins/tracefleet.health"
 PLUGIN_DIR="$REPO/apps/omarchy-plugin/tracefleet.health"
 SETTINGS="$HOME/.claude/settings.json"
 PORT=4318
+GROK_DIR="${GROK_HOME:-$HOME/.grok}"
+GROK_CONFIG="$GROK_DIR/config.toml"
+GROK_KEYS="otel_enabled = true
+otel_logs_exporter = \"otlp\"
+otel_metrics_exporter = \"none\"
+otel_endpoint = \"http://127.0.0.1:$PORT\"
+otel_protocol = \"http/protobuf\"
+otel_log_user_prompts = false
+otel_log_assistant_responses = false
+otel_log_tool_details = false
+otel_log_tool_content = false"
 
 ENV_KEYS='["CLAUDE_CODE_ENABLE_TELEMETRY","OTEL_LOGS_EXPORTER","OTEL_EXPORTER_OTLP_PROTOCOL","OTEL_EXPORTER_OTLP_ENDPOINT"]'
 MISE=""
@@ -68,6 +79,62 @@ settings() {
     OTEL_EXPORTER_OTLP_PROTOCOL: "http/json",
     OTEL_EXPORTER_OTLP_ENDPOINT: $endpoint
   })' <<<"$current"
+}
+
+TOML_KEY='function toml_key(line,   k) { k = line; sub(/^[ \t]*/, "", k); sub(/[ \t]*=.*/, "", k); gsub(/["\047]/, "", k); return k }
+function table_name(line,   n) { n = line; sub(/^[ \t]*\[+[ \t]*/, "", n); sub(/[ \t]*\].*$/, "", n); return n }
+function is_telemetry(line) { return line !~ /^[ \t]*\[\[/ && table_name(line) == "telemetry" }
+BEGIN { n = split(keys, want, "\n"); for (i = 1; i <= n; i++) ours[toml_key(want[i])] = i }'
+
+grok_config_text() {
+  if [[ -f "$GROK_CONFIG" ]]; then cat "$GROK_CONFIG"; fi
+}
+
+grok_config() {
+  grok_config_text | awk -v keys="$GROK_KEYS" "$TOML_KEY"'
+function emit_blanks() { while (blanks > 0) { print ""; blanks-- } }
+function emit_missing(   i) { for (i = 1; i <= n; i++) if (!done[i]) { print want[i]; done[i] = 1 } }
+/^[ \t]*\[/ { if (intel) emit_missing(); emit_blanks(); intel = is_telemetry($0); if (intel) seen = 1; print; next }
+/^[ \t]*$/ { blanks++; next }
+{
+  emit_blanks()
+  if (intel && (toml_key($0) in ours)) { i = ours[toml_key($0)]; if (!done[i]) print want[i]; done[i] = 1; next }
+  print
+}
+END {
+  if (intel) { emit_missing(); emit_blanks(); exit }
+  if (seen) { emit_blanks(); exit }
+  if (blanks > 0) emit_blanks(); else if (NR > 0) print ""
+  print "[telemetry]"
+  emit_missing()
+}'
+}
+
+grok_config_without_otel() {
+  grok_config_text | awk -v keys="$GROK_KEYS" "$TOML_KEY"'
+function emit_blanks() { while (blanks > 0) { print ""; blanks-- } }
+function close_table(at_end,   i, keep) {
+  keep = 0
+  for (i = 1; i <= kept; i++) if (buffer[i] !~ /^[ \t]*$/) keep = 1
+  if (keep) { emit_blanks(); print header; for (i = 1; i <= kept; i++) print buffer[i] }
+  else if (!at_end) emit_blanks()
+  else blanks = 0
+  intel = 0; kept = 0
+}
+/^[ \t]*\[/ {
+  if (intel) close_table(0)
+  if (is_telemetry($0)) { intel = 1; header = $0; next }
+  emit_blanks(); print; next
+}
+intel { if (!(toml_key($0) in ours)) buffer[++kept] = $0; next }
+/^[ \t]*$/ { blanks++; next }
+{ emit_blanks(); print }
+END { if (intel) close_table(1); else emit_blanks() }'
+}
+
+grok_config_conflict() {
+  [[ -f "$GROK_CONFIG" ]] || return 1
+  awk '/^[ \t]*\[/ { exit 1 } /^[ \t]*"?telemetry"?[ \t]*[.=]/ { found = 1; exit 0 } END { exit !found }' "$GROK_CONFIG"
 }
 
 CHANGED=()
@@ -157,6 +224,13 @@ uninstall() {
   else
     echo "absent $SETTINGS"
   fi
+  if [[ ! -f "$GROK_CONFIG" ]]; then
+    echo "absent $GROK_CONFIG"
+  elif [[ -z "$(grok_config_without_otel)" ]]; then
+    remove_path "$GROK_CONFIG"
+  else
+    sync_file "$GROK_CONFIG" 644 grok_config_without_otel
+  fi
   $DRY_RUN && echo "dry run: nothing was written"
   return 0
 }
@@ -166,11 +240,20 @@ if $UNINSTALL; then
   exit 0
 fi
 
+if grok_config_conflict; then
+  echo "$GROK_CONFIG sets telemetry outside a [telemetry] table; move those keys into one and run again" >&2
+  exit 1
+fi
 require_mise
 sync_file "$LAUNCHER" 755 launcher
 sync_file "$UNIT" 644 unit
 sync_file "$SETTINGS" 600 settings
 sync_link
+if [[ -d "$GROK_DIR" ]]; then
+  sync_file "$GROK_CONFIG" 644 grok_config
+else
+  echo "skipped Grok telemetry: $GROK_DIR not found"
+fi
 
 if $DRY_RUN; then
   echo "would run: systemctl --user daemon-reload (if the unit changed), systemctl --user enable --now $UNIT_NAME"
@@ -188,4 +271,4 @@ else
   systemctl --user enable --now "$UNIT_NAME"
 fi
 omarchy bar put tracefleet.health --section right
-echo "installed; start a new Claude Code session to pick up the telemetry env vars"
+echo "installed; start new Claude Code and Grok sessions to pick up the telemetry settings"

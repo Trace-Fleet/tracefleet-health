@@ -50,6 +50,8 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 
 Claude Code calls are stored with provider `anthropic` and Grok calls with provider `xai`.
 
+`ops/install.sh` makes this permanent: it puts the Grok settings under `[telemetry]` in `~/.grok/config.toml` (or `$GROK_HOME/config.toml`), with every content gate off, and `--uninstall` removes only those keys. Environment variables still win over the file.
+
 ## How it fits together
 
 ```mermaid

@@ -52,6 +52,7 @@ async function sandbox() {
   const env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}` };
   delete env.XDG_STATE_HOME;
   delete env.TRACEFLEET_HEALTH_STORE;
+  delete env.GROK_HOME;
   const install = (...args) => run("bash", [SCRIPT, ...args], { env });
   const calls = () => readFile(log, "utf8").then((t) => t.trim().split("\n"), () => []);
   return { home, bin, env, install, calls };
@@ -217,4 +218,98 @@ test("ExecStart doubles dollar signs so systemd does not expand them, and Workin
   assert.ok(unit.split("\n").includes(`WorkingDirectory=${repo}`));
   const execStart = unit.split("\n").find((line) => line.startsWith("ExecStart="));
   assert.equal(execStart, `ExecStart="${bin}/mise" exec -C "${escaped}" -- node "${escaped}/packages/collector/src/main.js"`);
+});
+
+const GROK_KEYS = [
+  "otel_enabled = true",
+  'otel_logs_exporter = "otlp"',
+  'otel_metrics_exporter = "none"',
+  'otel_endpoint = "http://127.0.0.1:4318"',
+  'otel_protocol = "http/protobuf"',
+  "otel_log_user_prompts = false",
+  "otel_log_assistant_responses = false",
+  "otel_log_tool_details = false",
+  "otel_log_tool_content = false",
+].join("\n");
+
+const GROK_CONFIG = `[marketplace]
+default_skills_installs_purged = true
+
+[[marketplace.sources]]
+name = "xAI Official"
+git = "https://github.com/xai-org/plugin-marketplace.git"
+`;
+
+async function withGrokConfig(text) {
+  const box = await sandbox();
+  await mkdir(join(box.home, ".grok"));
+  const path = join(box.home, ".grok/config.toml");
+  if (text !== null) await writeFile(path, text, { mode: 0o644 });
+  return { ...box, path };
+}
+
+test("install adds Grok's telemetry table, a second run changes nothing, and uninstall restores the file", async () => {
+  const { install, path } = await withGrokConfig(GROK_CONFIG);
+  const first = await install();
+  assert.match(first.stdout, /updated .*\.grok\/config\.toml/);
+  assert.deepEqual(await modeAndText(path), { mode: 0o644, text: `${GROK_CONFIG}\n[telemetry]\n${GROK_KEYS}\n` });
+
+  const second = await install();
+  assert.match(second.stdout, /unchanged .*\.grok\/config\.toml/);
+
+  const dry = await install("--uninstall", "--dry-run");
+  assert.match(dry.stdout, /^-otel_endpoint = "http:\/\/127\.0\.0\.1:4318"$/m);
+  await install("--uninstall");
+  assert.equal(await readFile(path, "utf8"), GROK_CONFIG);
+});
+
+test("install merges into an existing telemetry table and uninstall leaves the user's keys", async () => {
+  const before = `[telemetry]\ntrace_upload = false\notel_enabled = false\n"otel_endpoint" = "http://elsewhere:4318"\n\n[cli]\nauto_update = true\n`;
+  const { install, path } = await withGrokConfig(before);
+  await install();
+  const [enabled, ...rest] = GROK_KEYS.split("\n");
+  const endpoint = rest.find((line) => line.startsWith("otel_endpoint"));
+  const others = rest.filter((line) => line !== endpoint).join("\n");
+  assert.equal(
+    await readFile(path, "utf8"),
+    `[telemetry]\ntrace_upload = false\n${enabled}\n${endpoint}\n${others}\n\n[cli]\nauto_update = true\n`,
+  );
+  await install("--uninstall");
+  assert.equal(await readFile(path, "utf8"), `[telemetry]\ntrace_upload = false\n\n[cli]\nauto_update = true\n`);
+});
+
+test("install creates config.toml when Grok's home has none, and uninstall removes it again", async () => {
+  const { install, path } = await withGrokConfig(null);
+  await install();
+  assert.deepEqual(await modeAndText(path), { mode: 0o644, text: `[telemetry]\n${GROK_KEYS}\n` });
+  await install("--uninstall");
+  await assert.rejects(stat(path));
+});
+
+test("install skips Grok when there is no Grok home", async () => {
+  const { home, install } = await sandbox();
+  const { stdout } = await install();
+  assert.match(stdout, /skipped Grok telemetry: .*\.grok not found/);
+  await assert.rejects(stat(join(home, ".grok")));
+  const removed = await install("--uninstall");
+  assert.match(removed.stdout, /absent .*\.grok\/config\.toml/);
+});
+
+test("a root-level telemetry key stops install before anything is written", async () => {
+  const { home, install, path } = await withGrokConfig(`telemetry.trace_upload = false\n`);
+  await assert.rejects(install(), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /config\.toml sets telemetry outside a \[telemetry\] table/);
+    return true;
+  });
+  assert.equal(await readFile(path, "utf8"), `telemetry.trace_upload = false\n`);
+  await assert.rejects(stat(join(home, ".local/bin/tracefleet-health")));
+});
+
+test("--dry-run shows the Grok config diff and writes nothing", async () => {
+  const { install, path } = await withGrokConfig(GROK_CONFIG);
+  const { stdout } = await install("--dry-run");
+  assert.match(stdout, /^\+\[telemetry\]$/m);
+  assert.match(stdout, /^\+otel_protocol = "http\/protobuf"$/m);
+  assert.equal(await readFile(path, "utf8"), GROK_CONFIG);
 });
