@@ -80,6 +80,12 @@ test("the sparkline climbs with reply time and leaves gaps where there were no c
   assert.equal(claude, "│ ▁     ▅    █  Normal range 1.0 s");
 });
 
+test("the terminal draws no normal range when the baseline has no successful replies", () => {
+  const frame = renderCards(view([...calls(25, 3_600_000, { ok: false, durationMs: null, ttftMs: null }), ...calls(3, 0, { durationMs: 1500 })]));
+  assert.match(frame, /Replies take 1\.5 s\. No failures\./);
+  assert.doesNotMatch(frame, /Normal range|normally/);
+});
+
 test("no terminal line uses p50, p95 or ttft wording", () => {
   const screen = renderCards(view([...calls(25, 3_600_000), ...calls(4, 0, { ok: false })]));
   assert.doesNotMatch(screen, /p50|p95|ttft/i);

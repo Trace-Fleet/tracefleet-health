@@ -114,6 +114,14 @@ test("the sparkline carries the window's reply times and the normal range from t
   assert.equal(card(view(baseline(30)), "anthropic").spark, null);
 });
 
+test("a baseline with no successful replies gives no normal range and no usual time", () => {
+  const unseen = card(view([...baseline(25, { ok: false, durationMs: null, ttftMs: null }), ...current(3, { durationMs: 1500 })]), "anthropic");
+  assert.equal(unseen.state, "normal");
+  assert.equal(unseen.spark.points[11], 1500);
+  assert.equal(unseen.spark.band, null);
+  assert.equal(unseen.sentence, "Replies take 1.5 s. No failures.");
+});
+
 test("details use plain labels with help, and no user-facing text says p50, p95 or ttft", () => {
   const result = view([...baseline(30), ...current(9, { costUsd: 0.031 }), call({ ok: false, costUsd: null })]);
   assert.deepEqual(

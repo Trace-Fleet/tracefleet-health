@@ -69,7 +69,7 @@ function sentence(model, windowWords) {
   const typical =
     current.p50Ms === null
       ? ""
-      : model.learning
+      : model.learning || baseline.p50Ms === null
         ? `Replies take ${seconds(current.p50Ms)}.`
         : `Replies take ${seconds(current.p50Ms)}, normally ${seconds(baseline.p50Ms)}.`;
   const speed = latency ? LATENCY_SENTENCES[latency.metric](latency.value, latency.limit) : typical;
@@ -109,7 +109,7 @@ function card(provider, models, windowWords) {
         ? null
         : {
             points: lead.spark,
-            band: lead.learning ? null : { lowMs: lead.baseline.p10Ms, highMs: lead.baseline.p90Ms, label: "Normal range" },
+            band: lead.learning || lead.baseline.p10Ms === null || lead.baseline.p90Ms === null ? null : { lowMs: lead.baseline.p10Ms, highMs: lead.baseline.p90Ms, label: "Normal range" },
           },
     learning:
       state === "learning"
