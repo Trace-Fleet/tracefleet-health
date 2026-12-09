@@ -4,4 +4,5 @@
 - Prove the behaviour, not a proxy (builds, self-reports, file mtimes are not proof).
 - A PR description lists the evidence or it is not ready for review.
 - Use the repo's `verify-*` skill for user-facing changes.
+- Any change under `packages/collector/` is verified with the `verify-collector` skill (`.claude/skills/verify-collector/`).
 - Related: [[principles/prove-it-works]], [[principles/fix-root-causes]]
