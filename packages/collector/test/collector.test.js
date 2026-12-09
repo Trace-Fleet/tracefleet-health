@@ -368,6 +368,49 @@ test("malformed JSON gets 400 and stores nothing", async (t) => {
   assert.equal(await collector.readStore(), "");
 });
 
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
+
+for (const [path, contentType] of [
+  ["/v1/logs", "application/json"],
+  ["/v1/logs", "application/x-protobuf"],
+  ["/v1/metrics", "application/x-protobuf"],
+]) {
+  test(`${contentType} body over 4 MiB on ${path} gets 413 and stores nothing`, async (t) => {
+    const collector = await startCollector(t);
+    const response = await collector.post(path, Buffer.alloc(MAX_BODY_BYTES + 1, 0x20), contentType);
+    assert.equal(response.status, 413);
+    assert.match(await response.text(), /4 MiB/);
+    assert.equal(await collector.readStore(), "");
+  });
+}
+
+test("a chunked body over 4 MiB gets 413 without a content-length", async (t) => {
+  const collector = await startCollector(t);
+  const chunk = Buffer.alloc(1024 * 1024, 0x20);
+  const body = new ReadableStream({
+    start(controller) {
+      for (let i = 0; i < 5; i += 1) controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+  const response = await fetch(collector.base + "/v1/logs", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body,
+    duplex: "half",
+  });
+  assert.equal(response.status, 413);
+  assert.equal(await collector.readStore(), "");
+});
+
+test("a body of exactly 4 MiB is still read", async (t) => {
+  const collector = await startCollector(t);
+  const json = JSON.stringify({ resourceLogs: [] });
+  const body = json + " ".repeat(MAX_BODY_BYTES - json.length);
+  const response = await collector.post("/v1/logs", body);
+  assert.equal(response.status, 200);
+});
+
 test("unknown paths and methods get 404", async (t) => {
   const collector = await startCollector(t);
   assert.equal((await collector.post("/v1/other", "{}")).status, 404);

@@ -8,7 +8,11 @@ import { decodeLogsRequest } from "./protobuf.js";
 const PROTOCOL_FIX =
   "Only OTLP/HTTP is accepted. Set OTEL_EXPORTER_OTLP_PROTOCOL to http/json or http/protobuf on the exporter.";
 
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
+
 class BadRequest extends Error {}
+
+class PayloadTooLarge extends Error {}
 
 function reply(response, status, body) {
   response.writeHead(status, { "content-type": "application/json" });
@@ -34,8 +38,14 @@ function formatOf(request) {
 }
 
 async function readBody(request) {
+  if (Number(request.headers["content-length"]) > MAX_BODY_BYTES) throw new PayloadTooLarge();
   const chunks = [];
-  for await (const chunk of request) chunks.push(chunk);
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw new PayloadTooLarge();
+    chunks.push(chunk);
+  }
   return Buffer.concat(chunks);
 }
 
@@ -76,6 +86,10 @@ export function createCollector({ storePath }) {
       await routes[route](request, format);
       reply(response, 200, {});
     } catch (error) {
+      if (error instanceof PayloadTooLarge) {
+        response.setHeader("connection", "close");
+        return reply(response, 413, { message: "Body is larger than 4 MiB." });
+      }
       if (error instanceof BadRequest) return reply(response, 400, { message: error.message });
       reply(response, 500, { message: "Could not store the request." });
     }
