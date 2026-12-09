@@ -175,6 +175,17 @@ test("api_error keeps an HTTP status code and caps the error at 500 chars", asyn
   assert.equal(call.error.length, 500);
 });
 
+test("an event without event.timestamp takes its time from timeUnixNano to the exact millisecond", async (t) => {
+  const collector = await startCollector(t);
+  const body = JSON.parse(
+    apiErrorLogs({ model: { stringValue: "claude-opus-5-5" }, duration_ms: { intValue: "12" } }),
+  );
+  body.resourceLogs[0].scopeLogs[0].logRecords[0].timeUnixNano = "1796778847250000000";
+  await collector.post("/v1/logs", JSON.stringify(body));
+  const [call] = await collector.storedCalls();
+  assert.equal(call.at, "2026-12-09T01:14:07.250Z");
+});
+
 test("an api event missing its model or duration is dropped", async (t) => {
   const collector = await startCollector(t);
   const response = await collector.post(

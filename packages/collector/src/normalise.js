@@ -12,8 +12,12 @@ function stringOrNull(value) {
 function eventTime(event) {
   const stamped = stringOrNull(event.attributes["event.timestamp"]);
   if (stamped !== null) return stamped;
-  const nanos = numberOrNull(event.timeUnixNano);
-  return nanos === null ? null : new Date(nanos / 1e6).toISOString();
+  const nanos = event.timeUnixNano;
+  if (typeof nanos === "string" && /^\d+$/.test(nanos)) {
+    return new Date(Number(BigInt(nanos) / 1_000_000n)).toISOString();
+  }
+  const number = numberOrNull(nanos);
+  return number === null ? null : new Date(number / 1e6).toISOString();
 }
 
 function claudeCodeCall(event, outcome) {
