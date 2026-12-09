@@ -17,7 +17,7 @@ function startWatch(storePath) {
   });
   let out = "";
   child.stdout.on("data", (chunk) => (out += chunk));
-  const exited = once(child, "exit");
+  const exited = once(child, "close");
   return { child, output: () => out, exited };
 }
 
