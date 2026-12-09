@@ -5,6 +5,6 @@
   "packageManager": "pnpm@12.26.0",
   "engines": { "node": ">=26.14.0" },
   "scripts": {
-    "test": "pnpm -r --if-present run test && node --test tools/check-comments.test.js tools/check-oss-docs.test.js && bash .claude/hooks/auto-index-brain.test.sh"
+    "test": "pnpm -r --if-present run test && node --test tools/check-comments.test.js tools/check-oss-docs.test.js .claude/skills/verify-collector/test/ && bash .claude/hooks/auto-index-brain.test.sh"
   }
 }

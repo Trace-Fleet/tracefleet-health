@@ -26,7 +26,7 @@ The collector receives OTLP over HTTP with JSON bodies on `127.0.0.1` and writes
 pnpm --filter @tracefleet-health/collector start
 ```
 
-It listens on port 4318 and writes to `$XDG_STATE_HOME/tracefleet-health/calls.jsonl`, or `~/.local/state/tracefleet-health/calls.jsonl` if `XDG_STATE_HOME` is unset. Set `TRACEFLEET_HEALTH_PORT` or `TRACEFLEET_HEALTH_STORE` to change them.
+It listens on port 4318 and writes to `$XDG_STATE_HOME/tracefleet-health/calls.jsonl`, or `~/.local/state/tracefleet-health/calls.jsonl` if `XDG_STATE_HOME` is unset or empty. Set `TRACEFLEET_HEALTH_PORT` or `TRACEFLEET_HEALTH_STORE` to change them.
 
 Point Claude Code at it:
 
