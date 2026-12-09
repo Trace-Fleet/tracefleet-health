@@ -131,12 +131,16 @@ cmd_claude() {
     OTEL_METRICS_EXPORTER=otlp
     OTEL_EXPORTER_OTLP_PROTOCOL=http/json
     OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$port"
+    OTEL_EXPORTER_OTLP_LOGS_ENDPOINT="http://127.0.0.1:$port/v1/logs"
+    OTEL_EXPORTER_OTLP_METRICS_ENDPOINT="http://127.0.0.1:$port/v1/metrics"
+    OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/json
+    OTEL_EXPORTER_OTLP_METRICS_PROTOCOL=http/json
     OTEL_LOGS_EXPORT_INTERVAL=1000
     OTEL_METRIC_EXPORT_INTERVAL=1000
   )
   printf '%s\n' "${telemetry[@]}" | jq -Rn '{env: ([inputs | capture("^(?<key>[^=]+)=(?<value>.*)$")] | from_entries)}' >"$dir/settings.json"
   set +e
-  env -u OTEL_EXPORTER_OTLP_LOGS_ENDPOINT -u OTEL_EXPORTER_OTLP_LOGS_PROTOCOL "${telemetry[@]}" \
+  env "${telemetry[@]}" \
     claude -p --model haiku --settings "$dir/settings.json" "$prompt" \
     </dev/null >"$dir/stdout.txt" 2>"$dir/stderr.txt"
   code=$?
