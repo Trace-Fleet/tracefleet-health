@@ -3,9 +3,10 @@ import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { parseLogsRequest } from "./otlp.js";
 import { toApiCalls } from "./normalise.js";
+import { decodeLogsRequest } from "./protobuf.js";
 
 const PROTOCOL_FIX =
-  "Only OTLP/HTTP JSON is accepted. Set OTEL_EXPORTER_OTLP_PROTOCOL=http/json on the exporter.";
+  "Only OTLP/HTTP is accepted. Set OTEL_EXPORTER_OTLP_PROTOCOL to http/json or http/protobuf on the exporter.";
 
 class BadRequest extends Error {}
 
@@ -14,25 +15,35 @@ function reply(response, status, body) {
   response.end(JSON.stringify(body));
 }
 
-function isJson(request) {
-  const mediaType = (request.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
-  return mediaType === "application/json";
-}
-
-async function readJson(request) {
-  const chunks = [];
-  for await (const chunk of request) chunks.push(chunk);
+function parseJson(body) {
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return JSON.parse(body.toString("utf8"));
   } catch {
     throw new BadRequest("Body is not valid JSON.");
   }
 }
 
-function apiCallsFrom(logsRequest) {
+const FORMATS = {
+  "application/json": { logsRequest: parseJson, check: parseJson },
+  "application/x-protobuf": { logsRequest: decodeLogsRequest, check: () => {} },
+};
+
+function formatOf(request) {
+  const mediaType = (request.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+  return Object.hasOwn(FORMATS, mediaType) ? FORMATS[mediaType] : null;
+}
+
+async function readBody(request) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
+function apiCallsFrom(format, body) {
   try {
-    return toApiCalls(parseLogsRequest(logsRequest));
-  } catch {
+    return toApiCalls(parseLogsRequest(format.logsRequest(body)));
+  } catch (error) {
+    if (error instanceof BadRequest) throw error;
     throw new BadRequest("Body is not an OTLP logs request.");
   }
 }
@@ -45,12 +56,12 @@ async function appendCalls(storePath, calls) {
 }
 
 export function createCollector({ storePath }) {
-  const ignore = async (request) => {
-    await readJson(request);
+  const ignore = async (request, format) => {
+    format.check(await readBody(request));
   };
   const routes = {
-    "POST /v1/logs": async (request) => {
-      await appendCalls(storePath, apiCallsFrom(await readJson(request)));
+    "POST /v1/logs": async (request, format) => {
+      await appendCalls(storePath, apiCallsFrom(format, await readBody(request)));
     },
     "POST /v1/metrics": ignore,
     "POST /v1/traces": ignore,
@@ -59,9 +70,10 @@ export function createCollector({ storePath }) {
   return createServer(async (request, response) => {
     const route = `${request.method} ${URL.parse(request.url, "http://collector")?.pathname}`;
     if (!Object.hasOwn(routes, route)) return reply(response, 404, { message: "Not found." });
-    if (!isJson(request)) return reply(response, 415, { message: PROTOCOL_FIX });
+    const format = formatOf(request);
+    if (format === null) return reply(response, 415, { message: PROTOCOL_FIX });
     try {
-      await routes[route](request);
+      await routes[route](request, format);
       reply(response, 200, {});
     } catch (error) {
       if (error instanceof BadRequest) return reply(response, 400, { message: error.message });

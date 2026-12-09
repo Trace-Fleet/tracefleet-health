@@ -21,7 +21,7 @@ export function parseLogsRequest(request) {
   return (request?.resourceLogs ?? []).flatMap((resourceLogs) =>
     (resourceLogs.scopeLogs ?? []).flatMap((scopeLogs) =>
       (scopeLogs.logRecords ?? []).map((record) => ({
-        name: unwrap(record.body),
+        name: typeof record.eventName === "string" && record.eventName !== "" ? record.eventName : unwrap(record.body),
         attributes: toObject(record.attributes),
         timeUnixNano: record.timeUnixNano ?? null,
       })),

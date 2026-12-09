@@ -20,7 +20,7 @@ pnpm test
 
 ## Collector
 
-The collector receives OTLP over HTTP with JSON bodies on `127.0.0.1` and writes one line per AI provider call to a local JSONL file. It keeps the model, outcome, timing, tokens, cost and error. It drops user and organization identity and prompt text.
+The collector receives OTLP over HTTP, with JSON or protobuf bodies, on `127.0.0.1` and writes one line per AI provider call to a local JSONL file. It keeps the model, outcome, timing, tokens, cost and error. It drops user and organization identity and prompt text.
 
 ```sh
 pnpm --filter @tracefleet-health/collector start
@@ -37,7 +37,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 ```
 
-The collector rejects protobuf with status 415, so the protocol must be `http/json`.
+Any other content type gets status 415. The collector does not accept gRPC.
 
 ## How it fits together
 

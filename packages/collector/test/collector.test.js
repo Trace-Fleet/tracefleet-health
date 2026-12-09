@@ -6,8 +6,11 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { connect } from "node:net";
 import { createCollector } from "../src/server.js";
+import { decodeLogsRequest } from "../src/protobuf.js";
+import { parseLogsRequest } from "../src/otlp.js";
 
 const FIXTURES = new URL("./fixtures/claude-code-2.1.340/", import.meta.url);
+const GROK_FIXTURES = new URL("./fixtures/grok-1.0.106/", import.meta.url);
 const IDENTITY_KEYS = [
   "user.id",
   "user.email",
@@ -20,6 +23,10 @@ const FAKE_USER_ID = "deadbeef".repeat(8);
 
 async function fixture(name) {
   return readFile(new URL(name, FIXTURES), "utf8");
+}
+
+async function grokFixture(name) {
+  return readFile(new URL(name, GROK_FIXTURES));
 }
 
 async function startCollector(t) {
@@ -209,15 +216,54 @@ test("metrics and traces are accepted and store nothing", async (t) => {
   assert.equal(await collector.readStore(), "");
 });
 
-test("protobuf gets 415 naming the http/json fix and stores nothing", async (t) => {
-  const collector = await startCollector(t);
-  const response = await collector.post(
-    "/v1/logs",
-    new Uint8Array([10, 2, 8, 1]),
-    "application/x-protobuf",
+test("real Grok protobuf logs decode to event names, attributes and times", async () => {
+  const events = parseLogsRequest(decodeLogsRequest(await grokFixture("logs-tool.pb")));
+  assert.deepEqual(
+    events.map((event) => event.name),
+    ["grok_code.api_request", "grok_code.tool_decision", "grok_code.tool_result"],
   );
+  const [apiRequest] = events;
+  assert.equal(new Date(Number(apiRequest.timeUnixNano) / 1e6).toISOString(), "2026-12-09T13:00:18.343Z");
+  assert.deepEqual(
+    {
+      model: apiRequest.attributes.model,
+      duration_ms: apiRequest.attributes.duration_ms,
+      reasoning_tokens: apiRequest.attributes.reasoning_tokens,
+      cost_usd_micros: apiRequest.attributes.cost_usd_micros,
+      stop_reason: apiRequest.attributes.stop_reason,
+      "session.id": apiRequest.attributes["session.id"],
+    },
+    {
+      model: "grok-4.7",
+      duration_ms: 1875,
+      reasoning_tokens: 26,
+      cost_usd_micros: 36650,
+      stop_reason: "toolcalls",
+      "session.id": "00000000-0000-4000-8000-000000000008",
+    },
+  );
+  assert.equal(events[2].attributes.success, true);
+});
+
+test("real Grok protobuf metrics are accepted and store nothing", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post("/v1/metrics", await grokFixture("metrics.pb"), "application/x-protobuf");
+  assert.equal(response.status, 200);
+  assert.equal(await collector.readStore(), "");
+});
+
+test("truncated protobuf logs get 400 and store nothing", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post("/v1/logs", new Uint8Array([10, 200, 1, 8]), "application/x-protobuf");
+  assert.equal(response.status, 400);
+  assert.equal(await collector.readStore(), "");
+});
+
+test("other content types get 415 naming both protocols and store nothing", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post("/v1/logs", "{}", "text/plain");
   assert.equal(response.status, 415);
-  assert.match(await response.text(), /OTEL_EXPORTER_OTLP_PROTOCOL=http\/json/);
+  assert.match(await response.text(), /http\/json or http\/protobuf/);
   assert.equal(await collector.readStore(), "");
 });
 

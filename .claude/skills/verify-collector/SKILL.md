@@ -1,6 +1,6 @@
 ---
 name: verify-collector
-description: Drive the tracefleet-health collector (OTLP/HTTP JSON receiver on 127.0.0.1 that writes ApiCall lines to calls.jsonl) the way a user does, by pointing a real Claude Code run at an isolated instance, and capture evidence. Use to prove any change to packages/collector works in the real app, not only in node --test.
+description: Drive the tracefleet-health collector (OTLP/HTTP JSON and protobuf receiver on 127.0.0.1 that writes ApiCall lines to calls.jsonl) the way a user does, by pointing a real Claude Code run at an isolated instance, and capture evidence. Use to prove any change to packages/collector works in the real app, not only in node --test.
 ---
 
 # Verify the collector
