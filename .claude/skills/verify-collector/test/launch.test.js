@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { cp, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,4 +44,15 @@ test("launch output survives eval when the repo path has spaces", async () => {
   } finally {
     await run("bash", [helper, "cleanup", runDir]).catch(() => process.kill(Number(pid)));
   }
+});
+
+test("launch stops the collector it started when the ready line never comes", async () => {
+  const { repo, helper } = await fakeRepo(STAY);
+  await assert.rejects(run("bash", [helper, "launch"]), /did not print its ready line/);
+  const root = join(repo, ".potetos/verify-collector");
+  const [runName] = await readdir(root);
+  const pid = Number(await readFile(join(root, runName, "pid"), "utf8"));
+  const stillAlive = alive(pid);
+  if (stillAlive) process.kill(pid);
+  assert.equal(stillAlive, false, `collector ${pid} was left running`);
 });

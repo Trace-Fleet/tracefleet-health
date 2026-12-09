@@ -67,8 +67,9 @@ cmd_launch() {
     kill -0 "$pid" 2>/dev/null || { cat "$run/collector.log" >&2; die "collector exited during launch"; }
     sleep 0.1
   done
+  kill "$pid" 2>/dev/null || true
   cat "$run/collector.log" >&2
-  die "collector did not print its ready line within 5s"
+  die "collector did not print its ready line within 5s; stopped pid $pid"
 }
 
 cmd_doctor() {
