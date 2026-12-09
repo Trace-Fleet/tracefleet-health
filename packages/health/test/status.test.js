@@ -70,7 +70,7 @@ test("status with no store prints no providers and class idle", async () => {
 test("an unknown command prints usage and exits 2", async () => {
   await assert.rejects(run(process.execPath, [MAIN, "nope"]), (error) => {
     assert.equal(error.code, 2);
-    assert.match(error.stderr, /^usage: tracefleet-health status/);
+    assert.match(error.stderr, /^usage: tracefleet-health <command>/);
     return true;
   });
 });

@@ -11,10 +11,10 @@ function tooltip(provider, currentMs, baselineMs) {
   return lines.join("\n");
 }
 
-export function statusJson(healthReport) {
+export function statusJson(healthReport, { demo = false } = {}) {
   const providers = healthReport.providers.map((provider) => ({
     provider: provider.provider,
-    text: provider.provider,
+    text: demo ? `${provider.provider} (demo)` : provider.provider,
     tooltip: tooltip(provider, healthReport.currentMs, healthReport.baselineMs),
     class: provider.status,
   }));
@@ -22,5 +22,5 @@ export function statusJson(healthReport) {
     (a, p) => (STATUSES.indexOf(p.class) > STATUSES.indexOf(a) ? p.class : a),
     "idle",
   );
-  return { at: healthReport.at, class: overall, providers };
+  return { at: healthReport.at, demo, class: overall, providers };
 }

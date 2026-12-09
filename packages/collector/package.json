@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./config": "./src/config.js"
+    "./config": "./src/config.js",
+    "./server": "./src/server.js"
   },
   "scripts": {
     "test": "node --test",
