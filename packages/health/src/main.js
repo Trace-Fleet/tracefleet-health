@@ -12,7 +12,8 @@ import { renderCards } from "./cards.js";
 
 const USAGE = `usage: tracefleet-health <command>
 
-  watch [--interval S]        live provider cards in the terminal, redrawn every S seconds (default 2)
+  watch [--window W] [--interval S]
+                              the same provider cards in the terminal, redrawn every S seconds (default 2)
   status [--window W]         print the health panel as JSON, comparing the last W (15m, 1h or 1d; default 15m)
                               with the 7 days before it
   demo [--phase-seconds N]    replay a slow provider through an in-process collector: normal, slow (amber), failing (red);
@@ -23,6 +24,17 @@ Reads TRACEFLEET_HEALTH_STORE, else $XDG_STATE_HOME/tracefleet-health/calls.json
 async function currentReport(window = "15m") {
   const source = await activeSource(process.env, homedir());
   return { source, healthReport: report(await readCalls(source.storePath), Date.now(), WINDOWS[window].ms) };
+}
+
+async function currentPanel(window) {
+  const { source, healthReport } = await currentReport(window);
+  const view = panel(healthReport, { window, demo: source.demo });
+  const ids = new Set(alerting(view));
+  const feeds = await providerStatuses(PROVIDERS.filter((p) => ids.has(p.id)), {
+    dir: feedsDir(process.env, homedir()),
+    nowMs: Date.parse(view.at),
+  });
+  return { source, view: withProviderStatus(view, feeds) };
 }
 
 function windowOption(args) {
@@ -42,14 +54,15 @@ function secondsOption(args, name, fallback, min) {
 }
 
 async function watch(args) {
+  const window = windowOption(args);
   const intervalMs = secondsOption(args, "--interval", 2, 0.2) * 1000;
   const color = process.stdout.isTTY && !process.env.NO_COLOR;
   process.on("exit", () => process.stdout.write("\x1b[?25h\n"));
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(0));
   process.stdout.write("\x1b[?25l");
   for (;;) {
-    const { source, healthReport } = await currentReport();
-    const screen = renderCards(healthReport, { demo: source.demo, color, storePath: source.storePath });
+    const { source, view } = await currentPanel(window);
+    const screen = renderCards(view, { color, storePath: source.storePath });
     process.stdout.write(`\x1b[H\x1b[2J${screen}\n`);
     await sleep(intervalMs);
   }
@@ -58,15 +71,8 @@ async function watch(args) {
 const COMMANDS = {
   watch,
   status: async (args) => {
-    const window = windowOption(args);
-    const { source, healthReport } = await currentReport(window);
-    const view = panel(healthReport, { window, demo: source.demo });
-    const ids = new Set(alerting(view));
-    const feeds = await providerStatuses(PROVIDERS.filter((p) => ids.has(p.id)), {
-      dir: feedsDir(process.env, homedir()),
-      nowMs: Date.parse(view.at),
-    });
-    console.log(JSON.stringify(withProviderStatus(view, feeds)));
+    const { view } = await currentPanel(windowOption(args));
+    console.log(JSON.stringify(view));
   },
   demo: async (args) => {
     const phaseMs = secondsOption(args, "--phase-seconds", 20, 0) * 1000;
