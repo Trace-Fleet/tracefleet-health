@@ -4,7 +4,7 @@ const DAY = 24 * 60 * MINUTE;
 export const POLICY = {
   baselineMs: 7 * DAY,
   minCurrentCalls: 3,
-  minBaselineCalls: 20,
+  minBaselineSuccesses: 20,
   sparkBuckets: 12,
   rules: [
     { metric: "errorRate", compare: "absolute", amber: 0.1, red: 0.25 },
@@ -36,6 +36,7 @@ function stats(calls) {
   const errors = calls.length - ok.length;
   return {
     calls: calls.length,
+    successes: ok.length,
     errors,
     errorRate: calls.length === 0 ? null : errors / calls.length,
     p10Ms: percentile(durations, 0.1),
@@ -73,7 +74,7 @@ function modelHealth(model, calls, nowMs, windowMs, policy) {
   const inWindow = calls.filter((c) => c.atMs > windowStart && c.atMs <= nowMs);
   const current = stats(inWindow);
   const baseline = stats(calls.filter((c) => c.atMs > windowStart - policy.baselineMs && c.atMs <= windowStart));
-  const learning = baseline.calls < policy.minBaselineCalls;
+  const learning = baseline.successes < policy.minBaselineSuccesses;
   const health = { model, learning, verdicts: [], current, baseline, spark: spark(inWindow, windowStart, windowMs, policy.sparkBuckets) };
   if (current.calls === 0) return { ...health, state: learning && baseline.calls > 0 ? "learning" : "idle" };
   const unjudged = learning ? "learning" : "normal";

@@ -100,7 +100,7 @@ test("a learning card shows progress instead of a sparkline, and a hollow dot", 
   assert.equal(learning.state, "learning");
   assert.equal(learning.pill, "Still learning");
   assert.deepEqual(learning.dot, { color: "foreground", hollow: true });
-  assert.deepEqual(learning.learning, { seen: 3, needed: 20, text: "Seen 3 of 20 calls" });
+  assert.deepEqual(learning.learning, { seen: 3, needed: 20, text: "Seen 3 of 20 successful calls" });
   assert.equal(learning.spark, null);
   assert.equal(learning.sentence, "Replies take 0.9 s. No failures.");
 });
@@ -114,11 +114,12 @@ test("the sparkline carries the window's reply times and the normal range from t
   assert.equal(card(view(baseline(30)), "anthropic").spark, null);
 });
 
-test("a baseline with no successful replies gives no normal range and no usual time", () => {
+test("a baseline with no successful replies is still learning, with no normal range and no usual time", () => {
   const unseen = card(view([...baseline(25, { ok: false, durationMs: null, ttftMs: null }), ...current(3, { durationMs: 1500 })]), "anthropic");
-  assert.equal(unseen.state, "normal");
-  assert.equal(unseen.spark.points[11], 1500);
-  assert.equal(unseen.spark.band, null);
+  assert.equal(unseen.state, "learning");
+  assert.deepEqual(unseen.dot, { color: "foreground", hollow: true });
+  assert.deepEqual(unseen.learning, { seen: 0, needed: 20, text: "Seen 0 of 20 successful calls" });
+  assert.equal(unseen.spark, null);
   assert.equal(unseen.sentence, "Replies take 1.5 s. No failures.");
 });
 

@@ -7,7 +7,7 @@ It is a standalone app for the [Omarchy](https://omarchy.org) desktop. It does n
 Status: early, and working for Claude Code and Grok Build on one machine. What works today:
 
 - The collector stores every Claude Code and Grok Build API call it receives.
-- The health engine compares each model's last 15 minutes, hour or day with the 7 days before it and rates it normal, slower than usual or failing. A model with fewer than 20 calls to compare with is still learning, never normal.
+- The health engine compares each model's last 15 minutes, hour or day with the 7 days before it and rates it normal, slower than usual or failing. A model with fewer than 20 successful calls to compare with is still learning, never normal.
 - `tracefleet-health watch` shows provider cards in the terminal, and `tracefleet-health status` prints the same health as JSON.
 - `tracefleet-health demo` replays a provider going slow and then failing, so you can watch the alerts without a real outage.
 - An Omarchy bar widget shows one dot for all providers, coloured by the worst one: green when all is normal, a hollow ring while still learning, amber when slower or failing more often than usual, red when failing or very slow, and grey when nothing is reporting.

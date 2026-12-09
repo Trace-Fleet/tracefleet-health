@@ -70,6 +70,20 @@ test("without enough baseline calls, slow calls are learning, never normal", () 
   assert.equal(model.learning, true);
 });
 
+test("only successful baseline calls count toward the minimum", () => {
+  const failedCall = { ok: false, durationMs: null, ttftMs: null };
+  const noSuccesses = [...baseline(25, failedCall), ...current(3, { durationMs: 1500 })];
+  const tooFew = [...baseline(25, failedCall), ...baseline(19), ...current(3, { durationMs: 9000 })];
+  const enough = [...baseline(25, failedCall), ...baseline(20), ...current(3)];
+  assert.equal(onlyModel(noSuccesses).state, "learning");
+  assert.equal(onlyModel(tooFew).state, "learning");
+  assert.equal(onlyModel(enough).state, "normal");
+  assert.equal(onlyModel(baseline(25, failedCall)).state, "learning");
+  const failing = onlyModel([...baseline(25, failedCall), ...current(2, failedCall)]);
+  assert.equal(failing.state, "failing");
+  assert.deepEqual(failing.verdicts, [{ metric: "errorRate", level: "red", value: 1, limit: null }]);
+});
+
 test("a new model with a few calls and no baseline is learning, not normal", () => {
   assert.equal(onlyModel(current(2)).state, "learning");
   assert.equal(onlyModel(current(5)).state, "learning");
@@ -120,6 +134,7 @@ test("stats report the percentiles, failures and mean cost for the window", () =
   const { current: stats } = onlyModel(calls);
   assert.deepEqual(stats, {
     calls: 11,
+    successes: 10,
     errors: 1,
     errorRate: 1 / 11,
     p10Ms: 100,

@@ -114,9 +114,9 @@ function card(provider, models, windowWords) {
     learning:
       state === "learning"
         ? {
-            seen: lead.baseline.calls,
-            needed: POLICY.minBaselineCalls,
-            text: `Seen ${lead.baseline.calls} of ${POLICY.minBaselineCalls} calls`,
+            seen: lead.baseline.successes,
+            needed: POLICY.minBaselineSuccesses,
+            text: `Seen ${lead.baseline.successes} of ${POLICY.minBaselineSuccesses} successful calls`,
           }
         : null,
     details: DETAILS.map((d) => ({ label: d.label, value: lead === null ? "–" : d.value(lead.current), help: d.help })),

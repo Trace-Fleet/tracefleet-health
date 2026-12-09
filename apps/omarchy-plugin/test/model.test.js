@@ -53,7 +53,7 @@ const grok = {
   dot: { color: "foreground", hollow: true },
   open: false,
   spark: null,
-  learning: { seen: 3, needed: 20, text: "Seen 3 of 20 calls" },
+  learning: { seen: 3, needed: 20, text: "Seen 3 of 20 successful calls" },
   status: null,
   hint: null,
 };
@@ -70,7 +70,7 @@ test("parseStatus keeps the bar dot, the popup header and every card as sent", (
   assert.deepEqual(result.windows, ["15m", "1h", "1d"]);
   const { state, ...shown } = codex;
   assert.deepEqual(result.providers[0], { ...shown, moreModels: "+1 model" });
-  assert.deepEqual(result.providers[1].learning, { seen: 3, needed: 20, text: "Seen 3 of 20 calls" });
+  assert.deepEqual(result.providers[1].learning, { seen: 3, needed: 20, text: "Seen 3 of 20 successful calls" });
   assert.equal(result.providers[1].spark, null);
   assert.equal(result.providers[1].status, "");
 });

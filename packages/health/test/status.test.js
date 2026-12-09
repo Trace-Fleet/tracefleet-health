@@ -99,6 +99,17 @@ test("a failed call turns the card and the bar dot red even with fewer than thre
   assert.deepEqual([result.state, result.dot], ["failing", { color: "urgent", hollow: false }]);
 });
 
+test("a baseline without enough successful calls is still learning, never normal", async () => {
+  const failed = { ok: false, durationMs: null, ttftMs: null };
+  const baseline = Array.from({ length: 25 }, (_, i) => apiCall(3600 + i * 60, failed));
+  const now = Array.from({ length: 3 }, (_, i) => apiCall(60 + i * 120, { durationMs: 1500 }));
+  const result = await status(await storeWith([...baseline, ...now]));
+  const claude = result.providers.find((p) => p.name === "Claude");
+
+  assert.deepEqual([claude.state, claude.pill, claude.spark], ["learning", "Still learning", null]);
+  assert.deepEqual([result.state, result.dot], ["learning", { color: "foreground", hollow: true }]);
+});
+
 test("status with no store reports every provider as not reporting", async () => {
   const dir = await mkdtemp(join(tmpdir(), "tfh-status-"));
   const result = await status(join(dir, "missing.jsonl"));

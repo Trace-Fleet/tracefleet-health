@@ -55,7 +55,7 @@ test("the terminal shows the same cards, verdicts and plain words as the popup",
       "└",
       "┌ ○ Codex  OpenAI · gpt-5.5-codex  STILL LEARNING",
       "│ Replies take 1.0 s. No failures.",
-      "│ Seen 0 of 20 calls  ░░░░░░░░░░░░░░░░░░░░",
+      "│ Seen 0 of 20 successful calls  ░░░░░░░░░░░░░░░░░░░░",
       "└",
       "┌ ● Grok  xAI · grok-5  NORMAL",
       "│ Replies take 1.0 s, normally 1.0 s. No failures.",
@@ -82,7 +82,9 @@ test("the sparkline climbs with reply time and leaves gaps where there were no c
 
 test("the terminal draws no normal range when the baseline has no successful replies", () => {
   const frame = renderCards(view([...calls(25, 3_600_000, { ok: false, durationMs: null, ttftMs: null }), ...calls(3, 0, { durationMs: 1500 })]));
+  assert.match(frame, /STILL LEARNING/);
   assert.match(frame, /Replies take 1\.5 s\. No failures\./);
+  assert.match(frame, /Seen 0 of 20 successful calls/);
   assert.doesNotMatch(frame, /Normal range|normally/);
 });
 
