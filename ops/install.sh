@@ -23,6 +23,12 @@ PORT=4318
 ENV_KEYS='["CLAUDE_CODE_ENABLE_TELEMETRY","OTEL_LOGS_EXPORTER","OTEL_EXPORTER_OTLP_PROTOCOL","OTEL_EXPORTER_OTLP_ENDPOINT"]'
 MISE="$(command -v mise)" || { echo "mise is not on PATH; it provides the repo's pinned Node" >&2; exit 1; }
 
+systemd_arg() {
+  local value="${1//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  printf '"%s"' "${value//%/%%}"
+}
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -37,8 +43,8 @@ Description=tracefleet-health OTLP collector on 127.0.0.1:$PORT
 
 [Service]
 Type=simple
-WorkingDirectory=$REPO
-ExecStart=$MISE exec -C $REPO -- node $REPO/packages/collector/src/main.js
+WorkingDirectory=${REPO//%/%%}
+ExecStart=$(systemd_arg "$MISE") exec -C $(systemd_arg "$REPO") -- node $(systemd_arg "$REPO/packages/collector/src/main.js")
 Environment=TRACEFLEET_HEALTH_PORT=$PORT
 Restart=on-failure
 RestartSec=2

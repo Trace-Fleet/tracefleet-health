@@ -72,7 +72,7 @@ test("install writes launcher, unit, env and plugin link, then a second run chan
 
   const unit = await readFile(join(home, ".config/systemd/user/tracefleet-health-collector.service"), "utf8");
   assert.match(unit, new RegExp(`^WorkingDirectory=${REPO}$`, "m"));
-  assert.match(unit, new RegExp(`^ExecStart=${bin}/mise exec -C ${REPO} -- node ${REPO}/packages/collector/src/main\\.js$`, "m"));
+  assert.ok(unit.split("\n").includes(`ExecStart="${bin}/mise" exec -C "${REPO}" -- node "${REPO}/packages/collector/src/main.js"`));
   assert.match(unit, /^Environment=TRACEFLEET_HEALTH_PORT=4318$/m);
   assert.doesNotMatch(unit, /^After=/m);
 
@@ -175,3 +175,17 @@ test("uninstall drops an env block that only held the four keys", async () => {
   await install("--uninstall");
   assert.deepEqual(JSON.parse(await readFile(join(home, ".claude/settings.json"), "utf8")), { theme: "auto" });
 });
+
+test("the unit quotes paths with spaces so systemd keeps each argument whole", async () => {
+  const { home, bin, env } = await sandbox();
+  const repo = join(home, "repo with space");
+  await mkdir(join(repo, "ops"), { recursive: true });
+  await mkdir(join(repo, "apps/omarchy-plugin/tracefleet.health"), { recursive: true });
+  await writeFile(join(repo, "ops/install.sh"), await readFile(SCRIPT, "utf8"));
+  await run("bash", [join(repo, "ops/install.sh")], { env });
+  const unit = await readFile(join(home, ".config/systemd/user/tracefleet-health-collector.service"), "utf8");
+  assert.match(unit, new RegExp(`^WorkingDirectory=${repo}$`, "m"));
+  const execStart = unit.split("\n").find((line) => line.startsWith("ExecStart="));
+  assert.equal(execStart, `ExecStart="${bin}/mise" exec -C "${repo}" -- node "${repo}/packages/collector/src/main.js"`);
+});
+
