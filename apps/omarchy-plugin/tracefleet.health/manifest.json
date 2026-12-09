@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "tracefleet.health",
+  "name": "Fleet health",
+  "version": "0.1.0",
+  "author": "tracefleet",
+  "description": "One dot per AI provider: green, amber or red against its baseline",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Fleet health",
+    "description": "One dot per AI provider: green, amber or red against its baseline",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

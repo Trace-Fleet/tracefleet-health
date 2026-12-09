@@ -2,6 +2,10 @@
   "name": "@tracefleet-health/collector",
   "private": true,
   "type": "module",
+  "exports": {
+    "./config": "./src/config.js",
+    "./server": "./src/server.js"
+  },
   "scripts": {
     "test": "node --test",
     "start": "node src/main.js"

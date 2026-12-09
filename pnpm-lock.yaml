@@ -185,4 +185,12 @@ importers:
 
   .: {}
 
+  apps/omarchy-plugin: {}
+
   packages/collector: {}
+
+  packages/health:
+    dependencies:
+      '@tracefleet-health/collector':
+        specifier: workspace:*
+        version: link:../collector

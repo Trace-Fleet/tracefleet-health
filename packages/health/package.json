@@ -1,0 +1,14 @@
+{
+  "name": "@tracefleet-health/health",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "tracefleet-health": "src/main.js"
+  },
+  "dependencies": {
+    "@tracefleet-health/collector": "workspace:*"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
