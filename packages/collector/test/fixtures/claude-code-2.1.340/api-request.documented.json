@@ -1,0 +1,49 @@
+{
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          { "key": "service.name", "value": { "stringValue": "claude-code" } },
+          { "key": "service.version", "value": { "stringValue": "2.1.340" } }
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": { "name": "com.anthropic.claude_code.events", "version": "2.1.340" },
+          "logRecords": [
+            {
+              "timeUnixNano": "1796778900000000000",
+              "body": { "stringValue": "claude_code.api_request" },
+              "attributes": [
+                { "key": "user.id", "value": { "stringValue": "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef" } },
+                { "key": "user.email", "value": { "stringValue": "fake@example.invalid" } },
+                { "key": "user.account_uuid", "value": { "stringValue": "00000000-0000-4000-8000-000000000001" } },
+                { "key": "user.account_id", "value": { "stringValue": "user_fakeaccount" } },
+                { "key": "organization.id", "value": { "stringValue": "00000000-0000-4000-8000-000000000002" } },
+                { "key": "session.id", "value": { "stringValue": "00000000-0000-4000-8000-000000000003" } },
+                { "key": "terminal.type", "value": { "stringValue": "linux" } },
+                { "key": "event.name", "value": { "stringValue": "api_request" } },
+                { "key": "event.timestamp", "value": { "stringValue": "2026-12-09T01:15:00.000Z" } },
+                { "key": "event.sequence", "value": { "intValue": "3" } },
+                { "key": "model", "value": { "stringValue": "claude-opus-5-5" } },
+                { "key": "cost_usd", "value": { "doubleValue": 0.0123 } },
+                { "key": "cost_usd_micros", "value": { "intValue": "12300" } },
+                { "key": "duration_ms", "value": { "intValue": "2450" } },
+                { "key": "ttft_ms", "value": { "intValue": 610 } },
+                { "key": "input_tokens", "value": { "intValue": "1200" } },
+                { "key": "output_tokens", "value": { "intValue": 85 } },
+                { "key": "cache_read_tokens", "value": { "intValue": "0" } },
+                { "key": "cache_creation_tokens", "value": { "intValue": "0" } },
+                { "key": "request_id", "value": { "stringValue": "req_fake0000000000000001" } },
+                { "key": "client_request_id", "value": { "stringValue": "00000000-0000-4000-8000-000000000004" } },
+                { "key": "speed", "value": { "stringValue": "normal" } },
+                { "key": "query_source", "value": { "stringValue": "sdk" } },
+                { "key": "effort", "value": { "stringValue": "medium" } }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
