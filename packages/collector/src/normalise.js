@@ -25,7 +25,7 @@ function apiCall(event, source) {
   const model = stringOrNull(attributes.model);
   const durationMs = numberOrNull(attributes.duration_ms);
   const at = eventTime(event);
-  if (model === null || durationMs === null || at === null) return null;
+  if (model === null || at === null || (durationMs === null && source.ok)) return null;
   return {
     source: source.source,
     provider: source.provider,

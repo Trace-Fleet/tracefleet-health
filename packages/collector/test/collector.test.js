@@ -196,6 +196,39 @@ test("an api event missing its model or duration is dropped", async (t) => {
   assert.equal(await collector.readStore(), "");
 });
 
+test("an api_error without a duration is kept with durationMs null, an api_request without one is dropped", async (t) => {
+  const collector = await startCollector(t);
+  const grokEvent = (name, attributes) => ({
+    timeUnixNano: "1796823660250000000",
+    eventName: name,
+    attributes: Object.entries(attributes).map(([key, value]) => ({ key, value })),
+  });
+  const body = JSON.stringify({
+    resourceLogs: [
+      {
+        scopeLogs: [
+          {
+            logRecords: [
+              grokEvent("grok_code.api_error", {
+                model: { stringValue: "grok-4.7" },
+                error_category: { stringValue: "network" },
+              }),
+              grokEvent("grok_code.api_request", { model: { stringValue: "grok-4.7" } }),
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal((await collector.post("/v1/logs", body)).status, 200);
+  const calls = await collector.storedCalls();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].ok, false);
+  assert.equal(calls[0].durationMs, null);
+  assert.equal(calls[0].error, "network");
+  assert.equal(calls[0].at, "2026-12-09T13:41:00.250Z");
+});
+
 test("events outside the registry are dropped, including Object prototype names", async (t) => {
   const collector = await startCollector(t);
   const body = JSON.stringify({

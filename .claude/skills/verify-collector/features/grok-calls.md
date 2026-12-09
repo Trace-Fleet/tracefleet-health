@@ -5,7 +5,7 @@ A user turns on Grok Build's external OpenTelemetry stream and points it at the 
 ## Sub-features
 
 - `grok-call-success` stores a `grok_code.api_request` event as an `ApiCall` with `source` `grok_code`, `provider` `xai`, `ok: true`, `reasoningTokens`, and `costUsd` from `cost_usd_micros`. `ttftMs` and `requestId` are always null.
-- `grok-call-error` stores a `grok_code.api_error` event with `ok: false`, `error` from `error_category`, and `statusCode` when sent. It is mapped from Grok's docs; no real one has been captured.
+- `grok-call-error` stores a `grok_code.api_error` event with `ok: false`, `error` from `error_category`, and `statusCode` when sent. Without `duration_ms` it is still stored, with `durationMs` null. It is mapped from Grok's docs; no real one has been captured.
 - `grok-protobuf` reads Grok's `http/protobuf` bodies, with the event name in the record's `eventName`.
 - `grok-privacy` drops `user.id`, `user.email`, `team.id`, `prompt.id` and `tool_use_id`.
 
