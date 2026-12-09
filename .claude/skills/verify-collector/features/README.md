@@ -8,7 +8,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 - `eval "$($V launch)"` started a fresh instance and set `RUN`.
 - `$V doctor "$RUN"` passes with no `WARN`.
 - Never drive an instance this run did not start, and never port 4318.
-- `node`, `curl`, `ss` and `git` are on `PATH`, and `claude` too for the Claude Code drives.
+- `node`, `curl`, `ss` and `git` are on `PATH`, and `claude` and `jq` too for the Claude Code drives.
 
 ## Driving conventions
 

@@ -13,7 +13,8 @@ verify-collector doctor   <run>            read-only health check of that instan
 verify-collector post     <run> <signal> <file|fixture-name> [content-type]
                                            POST a body to /v1/<signal>; a bare name resolves in the skill's fixtures/,
                                            then the collector's claude-code-2.1.340 fixtures; saves evidence
-verify-collector claude   <run> [prompt]   run real Claude Code (claude -p, haiku) exporting OTLP logs and metrics to the instance
+verify-collector claude   <run> [prompt]   run real Claude Code (claude -p, haiku) exporting OTLP logs and metrics to the instance,
+                                           via env and --settings so ~/.claude/settings.json cannot redirect it
 verify-collector store    <run>            print the instance's calls.jsonl and copy it into evidence
 verify-collector cleanup  <run>            stop the instance this run started; keeps <run>/evidence
 EOF
@@ -125,16 +126,20 @@ cmd_claude() {
   dir=$(next_evidence "$run" "claude")
   echo "$prompt" >"$dir/prompt.txt"
   claude --version >"$dir/claude-version.txt"
+  local telemetry=(
+    CLAUDE_CODE_ENABLE_TELEMETRY=1
+    OTEL_LOGS_EXPORTER=otlp
+    OTEL_METRICS_EXPORTER=otlp
+    OTEL_EXPORTER_OTLP_PROTOCOL=http/json
+    OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$port"
+    OTEL_LOGS_EXPORT_INTERVAL=1000
+    OTEL_METRIC_EXPORT_INTERVAL=1000
+  )
+  printf '%s\n' "${telemetry[@]}" | jq -Rn '{env: ([inputs | capture("^(?<key>[^=]+)=(?<value>.*)$")] | from_entries)}' >"$dir/settings.json"
   set +e
-  env -u OTEL_EXPORTER_OTLP_LOGS_ENDPOINT -u OTEL_EXPORTER_OTLP_LOGS_PROTOCOL \
-    CLAUDE_CODE_ENABLE_TELEMETRY=1 \
-    OTEL_LOGS_EXPORTER=otlp \
-    OTEL_METRICS_EXPORTER=otlp \
-    OTEL_EXPORTER_OTLP_PROTOCOL=http/json \
-    OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$port" \
-    OTEL_LOGS_EXPORT_INTERVAL=1000 \
-    OTEL_METRIC_EXPORT_INTERVAL=1000 \
-    claude -p --model haiku "$prompt" >"$dir/stdout.txt" 2>"$dir/stderr.txt"
+  env -u OTEL_EXPORTER_OTLP_LOGS_ENDPOINT -u OTEL_EXPORTER_OTLP_LOGS_PROTOCOL "${telemetry[@]}" \
+    claude -p --model haiku --settings "$dir/settings.json" "$prompt" \
+    </dev/null >"$dir/stdout.txt" 2>"$dir/stderr.txt"
   code=$?
   set -e
   echo "$code" >"$dir/exit_code"

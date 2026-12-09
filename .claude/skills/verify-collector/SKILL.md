@@ -43,7 +43,7 @@ Read-only. It checks the pid is alive, that pid owns the port, `POST /v1/traces 
 
 | Command | What it does |
 | --- | --- |
-| `$V claude "$RUN" [prompt]` | Runs real `claude -p --model haiku` with `CLAUDE_CODE_ENABLE_TELEMETRY=1`, logs and metrics exporters on `otlp`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/json` and the endpoint set to this instance. Default prompt `Reply with exactly the word: ok`. Costs one small Haiku call. Needs a signed-in `claude`. |
+| `$V claude "$RUN" [prompt]` | Runs real `claude -p --model haiku` with `CLAUDE_CODE_ENABLE_TELEMETRY=1`, logs and metrics exporters on `otlp`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/json` and the endpoint set to this instance. It passes them both as process env and through `--settings`, because an `env` block in `~/.claude/settings.json` overrides process env. Default prompt `Reply with exactly the word: ok`. Costs one small Haiku call. Needs a signed-in `claude`. |
 | `$V post "$RUN" <logs\|metrics\|traces\|any-path> <file\|fixture> [content-type]` | POSTs a body to `/v1/<signal>`. A bare name resolves first in this skill's `fixtures/` (`api-error-529.json`), then in `packages/collector/test/fixtures/claude-code-2.1.340/` (`logs.json`: two real `api_error` records, no successes; `metrics.json`; `api-request.documented.json`: one `api_request` built from the docs). Content type defaults to `application/json`. |
 | `$V store "$RUN"` | Prints `calls.jsonl` with its file and folder modes, and snapshots it into evidence. |
 
@@ -55,7 +55,7 @@ The feature map in [features/README.md](features/README.md) has the recipe for e
 
 Every `claude`, `post` and `store` call writes a numbered folder under `$RUN/evidence/`:
 
-- `claude`: `prompt.txt`, `claude-version.txt`, `stdout.txt`, `stderr.txt`, `exit_code`.
+- `claude`: `prompt.txt`, `claude-version.txt`, `settings.json`, `stdout.txt`, `stderr.txt`, `exit_code`.
 - `post`: `command.txt`, `request.json`, `status`, `response.json`.
 - `store`: `calls.jsonl` and `modes.txt`, or `absent.txt` when nothing was written.
 
@@ -77,4 +77,4 @@ It kills only the pid this run started, copies `collector.log` into evidence, an
 
 ## Helpers
 
-`bin/verify-collector` is the only helper. Run it with no arguments for usage. `fixtures/api-error-529.json` is a crafted OTLP logs body with one `api_error`: `status_code` 529, `attempt` 2, and a 600-character error. It needs `node`, `curl`, `ss`, `git` and, for `claude`, the `claude` CLI.
+`bin/verify-collector` is the only helper. Run it with no arguments for usage. `fixtures/api-error-529.json` is a crafted OTLP logs body with one `api_error`: `status_code` 529, `attempt` 2, and a 600-character error. It needs `node`, `curl`, `ss`, `git` and, for `claude`, the `claude` CLI and `jq`.

@@ -31,7 +31,7 @@ Preconditions:
 ## Gotchas
 
 - Claude Code batches logs. The helper sets `OTEL_LOGS_EXPORT_INTERVAL=1000` and waits 2 seconds after exit. If `store` reports no file, run `store` again before calling it a failure.
-- Your shell may already export `OTEL_*` variables for your own collector. The helper overrides the endpoint and protocol and unsets the logs-specific endpoint and protocol, so the run cannot leak to port 4318.
+- Your shell may already export `OTEL_*` variables, and `ops/install.sh` puts them in the `env` block of `~/.claude/settings.json`, which overrides process env. The helper passes its own values through `--settings` as well as env, and unsets the logs-specific endpoint and protocol, so the run cannot leak to port 4318. Check it: the real store's line count does not change during a drive.
 - Real `api_error` events carry `client_request_id` and no `request_id`, so `requestId` is null on errors.
 - A record missing a string `model`, a numeric `duration_ms`, or a timestamp (`event.timestamp` or `timeUnixNano`) is dropped without an error: the POST still answers 200. Always confirm with `store`.
 - The `600` and `700` modes are set only when the file and folder are created, and the umask can narrow them. A store path whose file already exists keeps its old mode.
