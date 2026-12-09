@@ -8,7 +8,7 @@ Include the affected version or commit, steps to reproduce, and the impact.
 
 ## What to expect
 
-Maintainers acknowledge the report and provide a fix or an advisory. Response is best effort. There is no fixed SLA and no bug bounty.
+Maintainers aim to acknowledge each report and publish a fix or an advisory. Response is best effort. There is no fixed SLA and no bug bounty.
 
 ## Scope
 
