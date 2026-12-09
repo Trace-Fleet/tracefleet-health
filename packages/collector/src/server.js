@@ -57,7 +57,7 @@ export function createCollector({ storePath }) {
   };
 
   return createServer(async (request, response) => {
-    const route = `${request.method} ${new URL(request.url, "http://collector").pathname}`;
+    const route = `${request.method} ${URL.parse(request.url, "http://collector")?.pathname}`;
     if (!Object.hasOwn(routes, route)) return reply(response, 404, { message: "Not found." });
     if (!isJson(request)) return reply(response, 415, { message: PROTOCOL_FIX });
     try {

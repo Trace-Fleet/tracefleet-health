@@ -4,6 +4,7 @@ import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
+import { connect } from "node:net";
 import { createCollector } from "../src/server.js";
 
 const FIXTURES = new URL("./fixtures/claude-code-2.1.340/", import.meta.url);
@@ -237,4 +238,24 @@ test("store file is created with mode 0600", async (t) => {
   await collector.post("/v1/logs", await fixture("logs.json"));
   const { mode } = await stat(collector.storePath);
   assert.equal(mode & 0o777, 0o600);
+});
+
+async function rawRequestStatusLine(base, requestText) {
+  const socket = connect(Number(new URL(base).port), "127.0.0.1");
+  await once(socket, "connect");
+  socket.end(requestText);
+  let received = "";
+  for await (const chunk of socket) received += chunk;
+  return received.split("\r\n")[0];
+}
+
+test("a malformed request target gets 404 and the collector keeps serving", async (t) => {
+  const collector = await startCollector(t);
+  const statusLine = await rawRequestStatusLine(
+    collector.base,
+    "POST http://[ HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+  );
+  assert.equal(statusLine, "HTTP/1.1 404 Not Found");
+  const response = await collector.post("/v1/logs", await fixture("logs.json"));
+  assert.equal(response.status, 200);
 });
