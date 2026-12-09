@@ -1,0 +1,36 @@
+{
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          { "key": "service.name", "value": { "stringValue": "grok-cli" } },
+          { "key": "service.version", "value": { "stringValue": "1.0.106 (f5c6f2a85b5a)" } },
+          { "key": "grok_code.schema.version", "value": { "stringValue": "v1" } }
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": { "name": "ai.xai.grok_code" },
+          "logRecords": [
+            {
+              "timeUnixNano": "1796823660250000000",
+              "eventName": "grok_code.api_error",
+              "attributes": [
+                { "key": "event.sequence", "value": { "intValue": "3" } },
+                { "key": "session.id", "value": { "stringValue": "00000000-0000-4000-8000-000000000021" } },
+                { "key": "turn_number", "value": { "intValue": "0" } },
+                { "key": "prompt.id", "value": { "stringValue": "00000000-0000-4000-8000-000000000022" } },
+                { "key": "user.id", "value": { "stringValue": "00000000-0000-4000-8000-000000000023" } },
+                { "key": "user.email", "value": { "stringValue": "fake@example.invalid" } },
+                { "key": "error_category", "value": { "stringValue": "server_error" } },
+                { "key": "model", "value": { "stringValue": "grok-4.7" } },
+                { "key": "status_code", "value": { "intValue": "503" } },
+                { "key": "duration_ms", "value": { "intValue": "30012" } }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

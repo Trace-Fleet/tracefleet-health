@@ -6,8 +6,11 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { connect } from "node:net";
 import { createCollector } from "../src/server.js";
+import { decodeLogsRequest } from "../src/protobuf.js";
+import { parseLogsRequest } from "../src/otlp.js";
 
 const FIXTURES = new URL("./fixtures/claude-code-2.1.340/", import.meta.url);
+const GROK_FIXTURES = new URL("./fixtures/grok-1.0.106/", import.meta.url);
 const IDENTITY_KEYS = [
   "user.id",
   "user.email",
@@ -20,6 +23,10 @@ const FAKE_USER_ID = "deadbeef".repeat(8);
 
 async function fixture(name) {
   return readFile(new URL(name, FIXTURES), "utf8");
+}
+
+async function grokFixture(name) {
+  return readFile(new URL(name, GROK_FIXTURES));
 }
 
 async function startCollector(t) {
@@ -95,7 +102,7 @@ test("real auth-error logs store two failed calls without identity", async (t) =
   assert.ok(!text.includes(FAKE_USER_ID));
 });
 
-test("documented api_request stores a successful call with tokens, cost and ttft", async (t) => {
+test("documented api_request stores a successful call with tokens, cost and ttft, and no reasoning tokens", async (t) => {
   const collector = await startCollector(t);
   const response = await collector.post("/v1/logs", await fixture("api-request.documented.json"));
   assert.equal(response.status, 200);
@@ -111,6 +118,7 @@ test("documented api_request stores a successful call with tokens, cost and ttft
       ttftMs: 610,
       inputTokens: 1200,
       outputTokens: 85,
+      reasoningTokens: null,
       cacheReadTokens: 18000,
       cacheCreationTokens: 2400,
       costUsd: 0.0123,
@@ -167,6 +175,17 @@ test("api_error keeps an HTTP status code and caps the error at 500 chars", asyn
   assert.equal(call.error.length, 500);
 });
 
+test("an event without event.timestamp takes its time from timeUnixNano to the exact millisecond", async (t) => {
+  const collector = await startCollector(t);
+  const body = JSON.parse(
+    apiErrorLogs({ model: { stringValue: "claude-opus-5-5" }, duration_ms: { intValue: "12" } }),
+  );
+  body.resourceLogs[0].scopeLogs[0].logRecords[0].timeUnixNano = "1796778847250000000";
+  await collector.post("/v1/logs", JSON.stringify(body));
+  const [call] = await collector.storedCalls();
+  assert.equal(call.at, "2026-12-09T01:14:07.250Z");
+});
+
 test("an api event missing its model or duration is dropped", async (t) => {
   const collector = await startCollector(t);
   const response = await collector.post(
@@ -175,6 +194,39 @@ test("an api event missing its model or duration is dropped", async (t) => {
   );
   assert.equal(response.status, 200);
   assert.equal(await collector.readStore(), "");
+});
+
+test("an api_error without a duration is kept with durationMs null, an api_request without one is dropped", async (t) => {
+  const collector = await startCollector(t);
+  const grokEvent = (name, attributes) => ({
+    timeUnixNano: "1796823660250000000",
+    eventName: name,
+    attributes: Object.entries(attributes).map(([key, value]) => ({ key, value })),
+  });
+  const body = JSON.stringify({
+    resourceLogs: [
+      {
+        scopeLogs: [
+          {
+            logRecords: [
+              grokEvent("grok_code.api_error", {
+                model: { stringValue: "grok-4.7" },
+                error_category: { stringValue: "network" },
+              }),
+              grokEvent("grok_code.api_request", { model: { stringValue: "grok-4.7" } }),
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal((await collector.post("/v1/logs", body)).status, 200);
+  const calls = await collector.storedCalls();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].ok, false);
+  assert.equal(calls[0].durationMs, null);
+  assert.equal(calls[0].error, "network");
+  assert.equal(calls[0].at, "2026-12-09T13:41:00.250Z");
 });
 
 test("events outside the registry are dropped, including Object prototype names", async (t) => {
@@ -208,15 +260,137 @@ test("metrics and traces are accepted and store nothing", async (t) => {
   assert.equal(await collector.readStore(), "");
 });
 
-test("protobuf gets 415 naming the http/json fix and stores nothing", async (t) => {
+test("real Grok protobuf logs decode to event names, attributes and times", async () => {
+  const events = parseLogsRequest(decodeLogsRequest(await grokFixture("logs-tool.pb")));
+  assert.deepEqual(
+    events.map((event) => event.name),
+    ["grok_code.api_request", "grok_code.tool_decision", "grok_code.tool_result"],
+  );
+  const [apiRequest] = events;
+  assert.equal(new Date(Number(apiRequest.timeUnixNano) / 1e6).toISOString(), "2026-12-09T13:00:18.343Z");
+  assert.deepEqual(
+    {
+      model: apiRequest.attributes.model,
+      duration_ms: apiRequest.attributes.duration_ms,
+      reasoning_tokens: apiRequest.attributes.reasoning_tokens,
+      cost_usd_micros: apiRequest.attributes.cost_usd_micros,
+      stop_reason: apiRequest.attributes.stop_reason,
+      "session.id": apiRequest.attributes["session.id"],
+    },
+    {
+      model: "grok-4.7",
+      duration_ms: 1875,
+      reasoning_tokens: 26,
+      cost_usd_micros: 36650,
+      stop_reason: "toolcalls",
+      "session.id": "00000000-0000-4000-8000-000000000008",
+    },
+  );
+  assert.equal(events[2].attributes.success, true);
+});
+
+test("real Grok api_request logs store one xai call each with reasoning tokens and cost", async (t) => {
+  const collector = await startCollector(t);
+  for (const name of ["logs-plain.pb", "logs-tool.pb"]) {
+    const response = await collector.post("/v1/logs", await grokFixture(name), "application/x-protobuf");
+    assert.equal(response.status, 200);
+  }
+  const grokCall = (fields) => ({
+    source: "grok_code",
+    provider: "xai",
+    model: "grok-4.7",
+    ok: true,
+    ttftMs: null,
+    cacheReadTokens: 7040,
+    cacheCreationTokens: 0,
+    statusCode: null,
+    error: null,
+    attempt: null,
+    requestId: null,
+    ...fields,
+  });
+  assert.deepEqual(await collector.storedCalls(), [
+    grokCall({
+      at: "2026-12-09T13:00:08.539Z",
+      durationMs: 1448,
+      inputTokens: 23413,
+      outputTokens: 31,
+      reasoningTokens: 30,
+      costUsd: 0.036452,
+      sessionId: "00000000-0000-4000-8000-000000000002",
+    }),
+    grokCall({
+      at: "2026-12-09T13:00:18.343Z",
+      durationMs: 1875,
+      inputTokens: 23425,
+      outputTokens: 60,
+      reasoningTokens: 26,
+      costUsd: 0.03665,
+      sessionId: "00000000-0000-4000-8000-000000000008",
+    }),
+  ]);
+  const text = await collector.readStore();
+  for (const key of [...IDENTITY_KEYS, "team.id", "prompt.id", "tool_use_id"]) {
+    assert.ok(!text.includes(key), `store holds ${key}`);
+  }
+  for (const value of ["example.invalid", "fake10", "00000000-0000-4000-8000-000000000006"]) {
+    assert.ok(!text.includes(value), `store holds ${value}`);
+  }
+});
+
+test("documented Grok api_error stores a failed xai call with its category and status", async (t) => {
   const collector = await startCollector(t);
   const response = await collector.post(
     "/v1/logs",
-    new Uint8Array([10, 2, 8, 1]),
-    "application/x-protobuf",
+    await readFile(new URL("api-error.documented.json", GROK_FIXTURES), "utf8"),
   );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await collector.storedCalls(), [
+    {
+      source: "grok_code",
+      provider: "xai",
+      model: "grok-4.7",
+      ok: false,
+      at: "2026-12-09T13:41:00.250Z",
+      durationMs: 30012,
+      ttftMs: null,
+      inputTokens: null,
+      outputTokens: null,
+      reasoningTokens: null,
+      cacheReadTokens: null,
+      cacheCreationTokens: null,
+      costUsd: null,
+      statusCode: 503,
+      error: "server_error",
+      attempt: null,
+      sessionId: "00000000-0000-4000-8000-000000000021",
+      requestId: null,
+    },
+  ]);
+  const text = await collector.readStore();
+  assert.ok(!text.includes("fake@example.invalid"));
+  assert.ok(!text.includes("00000000-0000-4000-8000-000000000023"));
+});
+
+test("real Grok protobuf metrics are accepted and store nothing", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post("/v1/metrics", await grokFixture("metrics.pb"), "application/x-protobuf");
+  assert.equal(response.status, 200);
+  assert.equal(await collector.readStore(), "");
+});
+
+test("truncated protobuf logs get 400 and store nothing", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post("/v1/logs", new Uint8Array([10, 200, 1, 8]), "application/x-protobuf");
+  assert.equal(response.status, 400);
+  assert.equal(await collector.readStore(), "");
+});
+
+test("other content types get 415 naming both protocols and store nothing", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post("/v1/logs", "{}", "text/plain");
   assert.equal(response.status, 415);
-  assert.match(await response.text(), /OTEL_EXPORTER_OTLP_PROTOCOL=http\/json/);
+  assert.match(await response.text(), /http\/json or http\/protobuf/);
   assert.equal(await collector.readStore(), "");
 });
 
@@ -225,6 +399,49 @@ test("malformed JSON gets 400 and stores nothing", async (t) => {
   const response = await collector.post("/v1/logs", "{\"resourceLogs\":[");
   assert.equal(response.status, 400);
   assert.equal(await collector.readStore(), "");
+});
+
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
+
+for (const [path, contentType] of [
+  ["/v1/logs", "application/json"],
+  ["/v1/logs", "application/x-protobuf"],
+  ["/v1/metrics", "application/x-protobuf"],
+]) {
+  test(`${contentType} body over 4 MiB on ${path} gets 413 and stores nothing`, async (t) => {
+    const collector = await startCollector(t);
+    const response = await collector.post(path, Buffer.alloc(MAX_BODY_BYTES + 1, 0x20), contentType);
+    assert.equal(response.status, 413);
+    assert.match(await response.text(), /4 MiB/);
+    assert.equal(await collector.readStore(), "");
+  });
+}
+
+test("a chunked body over 4 MiB gets 413 without a content-length", async (t) => {
+  const collector = await startCollector(t);
+  const chunk = Buffer.alloc(1024 * 1024, 0x20);
+  const body = new ReadableStream({
+    start(controller) {
+      for (let i = 0; i < 5; i += 1) controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+  const response = await fetch(collector.base + "/v1/logs", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body,
+    duplex: "half",
+  });
+  assert.equal(response.status, 413);
+  assert.equal(await collector.readStore(), "");
+});
+
+test("a body of exactly 4 MiB is still read", async (t) => {
+  const collector = await startCollector(t);
+  const json = JSON.stringify({ resourceLogs: [] });
+  const body = json + " ".repeat(MAX_BODY_BYTES - json.length);
+  const response = await collector.post("/v1/logs", body);
+  assert.equal(response.status, 200);
 });
 
 test("unknown paths and methods get 404", async (t) => {

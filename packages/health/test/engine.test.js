@@ -147,3 +147,29 @@ test("readCalls keeps valid ApiCall lines and skips malformed ones", async () =>
   ]);
   assert.deepEqual(await readCalls(join(dir, "missing.jsonl")), []);
 });
+
+test("a failed call without a duration counts in the error rate and stays out of latency", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "tfh-health-"));
+  const storePath = join(dir, "calls.jsonl");
+  const line = (fields) =>
+    JSON.stringify({ provider: "xai", model: "grok-4.7", at: "2026-12-08T11:59:00.000Z", ttftMs: null, costUsd: null, ...fields });
+  await writeFile(
+    storePath,
+    [
+      line({ ok: true, durationMs: 1000 }),
+      line({ ok: true, durationMs: 2000 }),
+      line({ ok: false, durationMs: null }),
+      line({ ok: true, durationMs: null }),
+    ].join("\n") + "\n",
+  );
+  const calls = await readCalls(storePath);
+  assert.equal(calls.length, 3);
+  const [provider] = report(calls, NOW).providers;
+  const { current } = provider.models[0];
+  assert.equal(current.calls, 3);
+  assert.equal(current.errors, 1);
+  assert.equal(current.errorRate, 1 / 3);
+  assert.equal(current.p50Ms, 1000);
+  assert.equal(current.p95Ms, 2000);
+  assert.equal(provider.models[0].status, "red");
+});

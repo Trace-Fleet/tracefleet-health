@@ -1,7 +1,9 @@
 # Brain
 
 ## Codebase
+- [[codebase/api-call]]
 - [[codebase/claude-code-otlp]]
+- [[codebase/grok-otlp]]
 
 ## Plans
 - [[plans/fleet-health]]

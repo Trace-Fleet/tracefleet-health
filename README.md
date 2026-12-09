@@ -20,7 +20,7 @@ pnpm test
 
 ## Collector
 
-The collector receives OTLP over HTTP with JSON bodies on `127.0.0.1` and writes one line per AI provider call to a local JSONL file. It keeps the model, outcome, timing, tokens, cost and error. It drops user and organization identity and prompt text.
+The collector receives OTLP over HTTP, with JSON or protobuf bodies, on `127.0.0.1` and writes one line per AI provider call to a local JSONL file. It keeps the model, outcome, timing, tokens, cost and error. It drops user and organization identity and prompt text.
 
 ```sh
 pnpm --filter @tracefleet-health/collector start
@@ -37,7 +37,20 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 ```
 
-The collector rejects protobuf with status 415, so the protocol must be `http/json`.
+Any other content type gets status 415. The collector does not accept gRPC.
+
+Point Grok Build at it. Grok sends protobuf only:
+
+```sh
+export GROK_EXTERNAL_OTEL=1
+export OTEL_LOGS_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+```
+
+Claude Code calls are stored with provider `anthropic` and Grok calls with provider `xai`.
+
+`ops/install.sh` makes this permanent: it puts the Grok settings under `[telemetry]` in `~/.grok/config.toml` (or `$GROK_HOME/config.toml`), with every content gate off, and `--uninstall` removes only those keys. Environment variables still win over the file.
 
 ## How it fits together
 

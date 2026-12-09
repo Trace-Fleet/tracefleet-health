@@ -15,7 +15,7 @@ export function parseCall(line) {
   const atMs = Date.parse(raw.at);
   const durationMs = finiteOrNull(raw.durationMs);
   if (typeof raw.provider !== "string" || typeof raw.model !== "string") return null;
-  if (typeof raw.ok !== "boolean" || Number.isNaN(atMs) || durationMs === null) return null;
+  if (typeof raw.ok !== "boolean" || Number.isNaN(atMs) || (durationMs === null && raw.ok)) return null;
   return {
     provider: raw.provider,
     model: raw.model,
