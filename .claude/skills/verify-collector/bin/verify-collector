@@ -42,6 +42,16 @@ source_hash() {
   find "$REPO/packages/collector/src" -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12
 }
 
+stop_pid() {
+  local pid="$1"
+  kill -0 "$pid" 2>/dev/null || return 0
+  kill "$pid" 2>/dev/null || true
+  for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.1; done
+  kill -9 "$pid" 2>/dev/null || true
+  for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.1; done
+  die "pid $pid did not stop"
+}
+
 free_port() {
   node -e 'const s=require("node:net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'
 }
@@ -67,7 +77,7 @@ cmd_launch() {
     kill -0 "$pid" 2>/dev/null || { cat "$run/collector.log" >&2; die "collector exited during launch"; }
     sleep 0.1
   done
-  kill "$pid" 2>/dev/null || true
+  stop_pid "$pid"
   cat "$run/collector.log" >&2
   die "collector did not print its ready line within 5s; stopped pid $pid"
 }
@@ -171,11 +181,7 @@ cmd_cleanup() {
   local run pid
   run=$(run_dir "${1:-}")
   pid=$(cat "$run/pid")
-  if kill -0 "$pid" 2>/dev/null; then
-    kill "$pid"
-    for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
-    kill -0 "$pid" 2>/dev/null && kill -9 "$pid"
-  fi
+  stop_pid "$pid"
   cp "$run/collector.log" "$run/evidence/collector.log" 2>/dev/null || true
   rm -rf "$run/store" "$run/pid"
   echo "stopped pid $pid; evidence kept in $run/evidence"

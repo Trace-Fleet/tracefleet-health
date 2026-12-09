@@ -56,3 +56,14 @@ test("launch stops the collector it started when the ready line never comes", as
   if (stillAlive) process.kill(pid);
   assert.equal(stillAlive, false, `collector ${pid} was left running`);
 });
+
+test("launch kills a collector that ignores SIGTERM when the ready line never comes", async () => {
+  const { repo, helper } = await fakeRepo(`process.on("SIGTERM", () => {});${STAY}`);
+  await assert.rejects(run("bash", [helper, "launch"]), /did not print its ready line/);
+  const root = join(repo, ".potetos/verify-collector");
+  const [runName] = await readdir(root);
+  const pid = Number(await readFile(join(root, runName, "pid"), "utf8"));
+  const stillAlive = alive(pid);
+  if (stillAlive) process.kill(pid, "SIGKILL");
+  assert.equal(stillAlive, false, `collector ${pid} was left running`);
+});
