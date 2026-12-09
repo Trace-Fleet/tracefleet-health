@@ -18,6 +18,27 @@ pnpm test
 
 `pnpm test` runs each workspace package's tests, the comment check tests, the docs check, and the brain-index hook test.
 
+## Collector
+
+The collector receives OTLP over HTTP with JSON bodies on `127.0.0.1` and writes one line per AI provider call to a local JSONL file. It keeps the model, outcome, timing, tokens, cost and error. It drops user and organization identity and prompt text.
+
+```sh
+pnpm --filter @tracefleet-health/collector start
+```
+
+It listens on port 4318 and writes to `$XDG_STATE_HOME/tracefleet-health/calls.jsonl`, or `~/.local/state/tracefleet-health/calls.jsonl` if `XDG_STATE_HOME` is unset. Set `TRACEFLEET_HEALTH_PORT` or `TRACEFLEET_HEALTH_STORE` to change them.
+
+Point Claude Code at it:
+
+```sh
+export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export OTEL_LOGS_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+```
+
+The collector rejects protobuf with status 415, so the protocol must be `http/json`.
+
 ## How it fits together
 
 ```mermaid
