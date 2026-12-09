@@ -204,3 +204,17 @@ test("uninstall works without mise on PATH", async () => {
   assert.match(stdout, /removed .*\.local\/bin\/tracefleet-health/);
   await assert.rejects(lstat(join(home, ".local/bin/tracefleet-health")));
 });
+
+test("ExecStart doubles dollar signs so systemd does not expand them, and WorkingDirectory keeps them", async () => {
+  const { home, bin, env } = await sandbox();
+  const repo = join(home, "repo $HOME ${USER}");
+  await mkdir(join(repo, "ops"), { recursive: true });
+  await mkdir(join(repo, "apps/omarchy-plugin/tracefleet.health"), { recursive: true });
+  await writeFile(join(repo, "ops/install.sh"), await readFile(SCRIPT, "utf8"));
+  await run("bash", [join(repo, "ops/install.sh")], { env });
+  const unit = await readFile(join(home, ".config/systemd/user/tracefleet-health-collector.service"), "utf8");
+  const escaped = repo.split("$").join("$$");
+  assert.ok(unit.split("\n").includes(`WorkingDirectory=${repo}`));
+  const execStart = unit.split("\n").find((line) => line.startsWith("ExecStart="));
+  assert.equal(execStart, `ExecStart="${bin}/mise" exec -C "${escaped}" -- node "${escaped}/packages/collector/src/main.js"`);
+});

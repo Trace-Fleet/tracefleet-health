@@ -30,7 +30,8 @@ require_mise() {
 systemd_arg() {
   local value="${1//\\/\\\\}"
   value="${value//\"/\\\"}"
-  printf '"%s"' "${value//%/%%}"
+  value="${value//%/%%}"
+  printf '"%s"' "${value//\$/\$\$}"
 }
 
 WORK="$(mktemp -d)"
