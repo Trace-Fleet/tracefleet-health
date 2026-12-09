@@ -1,0 +1,238 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { once } from "node:events";
+import { createCollector } from "../src/server.js";
+
+const FIXTURES = new URL("./fixtures/claude-code-2.1.340/", import.meta.url);
+const IDENTITY_KEYS = [
+  "user.id",
+  "user.email",
+  "user.account_uuid",
+  "user.account_id",
+  "organization.id",
+  "prompt",
+];
+const FAKE_USER_ID = "deadbeef".repeat(8);
+
+async function fixture(name) {
+  return readFile(new URL(name, FIXTURES), "utf8");
+}
+
+async function startCollector(t) {
+  const dir = await mkdtemp(join(tmpdir(), "tfh-collector-"));
+  const storePath = join(dir, "state", "calls.jsonl");
+  const server = createCollector({ storePath });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (path, body, contentType = "application/json") =>
+    fetch(base + path, { method: "POST", headers: { "content-type": contentType }, body });
+  const readStore = () => readFile(storePath, "utf8").catch(() => "");
+  const storedCalls = async () =>
+    (await readStore()).split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  return { base, post, storePath, readStore, storedCalls };
+}
+
+test("real auth-error logs store two failed calls without identity", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post("/v1/logs", await fixture("logs.json"));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {});
+
+  const calls = await collector.storedCalls();
+  assert.equal(calls.length, 2);
+  assert.deepEqual(
+    calls.map((call) => ({
+      source: call.source,
+      provider: call.provider,
+      model: call.model,
+      ok: call.ok,
+      at: call.at,
+      durationMs: call.durationMs,
+      statusCode: call.statusCode,
+      attempt: call.attempt,
+      requestId: call.requestId,
+      sessionId: call.sessionId,
+    })),
+    [
+      {
+        source: "claude_code",
+        provider: "anthropic",
+        model: "claude-haiku-5-5",
+        ok: false,
+        at: "2026-12-09T01:14:07.001Z",
+        durationMs: 6,
+        statusCode: null,
+        attempt: 1,
+        requestId: null,
+        sessionId: "e1a90450-24e9-4b02-9721-1d3e6ae07a46",
+      },
+      {
+        source: "claude_code",
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        ok: false,
+        at: "2026-12-09T01:14:07.002Z",
+        durationMs: 7,
+        statusCode: null,
+        attempt: 1,
+        requestId: null,
+        sessionId: "e1a90450-24e9-4b02-9721-1d3e6ae07a46",
+      },
+    ],
+  );
+  for (const call of calls) {
+    assert.match(call.error, /^Could not resolve authentication method/);
+  }
+
+  const text = await collector.readStore();
+  for (const key of IDENTITY_KEYS) assert.ok(!text.includes(key), `store holds ${key}`);
+  assert.ok(!text.includes(FAKE_USER_ID));
+});
+
+test("documented api_request stores a successful call with tokens, cost and ttft", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post("/v1/logs", await fixture("api-request.documented.json"));
+  assert.equal(response.status, 200);
+
+  assert.deepEqual(await collector.storedCalls(), [
+    {
+      source: "claude_code",
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+      ok: true,
+      at: "2026-12-09T01:15:00.000Z",
+      durationMs: 2450,
+      ttftMs: 610,
+      inputTokens: 1200,
+      outputTokens: 85,
+      costUsd: 0.0123,
+      statusCode: null,
+      error: null,
+      attempt: null,
+      sessionId: "00000000-0000-4000-8000-000000000003",
+      requestId: "req_fake0000000000000001",
+    },
+  ]);
+  const text = await collector.readStore();
+  for (const key of IDENTITY_KEYS) assert.ok(!text.includes(key), `store holds ${key}`);
+  assert.ok(!text.includes("fake@example.invalid"));
+});
+
+function apiErrorLogs(attributes) {
+  return JSON.stringify({
+    resourceLogs: [
+      {
+        scopeLogs: [
+          {
+            logRecords: [
+              {
+                timeUnixNano: "1796778847001000000",
+                body: { stringValue: "claude_code.api_error" },
+                attributes: Object.entries(attributes).map(([key, value]) => ({ key, value })),
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+}
+
+test("api_error keeps an HTTP status code and caps the error at 500 chars", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post(
+    "/v1/logs",
+    apiErrorLogs({
+      "event.timestamp": { stringValue: "2026-12-09T02:00:00.000Z" },
+      model: { stringValue: "claude-opus-5-5" },
+      error: { stringValue: "x".repeat(2000) },
+      status_code: { stringValue: "529" },
+      duration_ms: { intValue: "30000" },
+      attempt: { intValue: 3 },
+    }),
+  );
+  const [call] = await collector.storedCalls();
+  assert.equal(call.ok, false);
+  assert.equal(call.statusCode, 529);
+  assert.equal(call.attempt, 3);
+  assert.equal(call.durationMs, 30000);
+  assert.equal(call.error.length, 500);
+});
+
+test("an api event missing its model or duration is dropped", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post(
+    "/v1/logs",
+    apiErrorLogs({ "event.timestamp": { stringValue: "2026-12-09T02:00:00.000Z" } }),
+  );
+  assert.equal(response.status, 200);
+  assert.equal(await collector.readStore(), "");
+});
+
+test("events outside the registry are dropped, including Object prototype names", async (t) => {
+  const collector = await startCollector(t);
+  const body = JSON.stringify({
+    resourceLogs: [
+      {
+        scopeLogs: [
+          {
+            logRecords: ["claude_code.user_prompt", "toString", "constructor"].map((name) => ({
+              body: { stringValue: name },
+              attributes: [],
+            })),
+          },
+        ],
+      },
+    ],
+  });
+  const response = await collector.post("/v1/logs", body);
+  assert.equal(response.status, 200);
+  assert.equal(await collector.readStore(), "");
+});
+
+test("metrics and traces are accepted and store nothing", async (t) => {
+  const collector = await startCollector(t);
+  const metrics = await collector.post("/v1/metrics", await fixture("metrics.json"));
+  assert.equal(metrics.status, 200);
+  assert.deepEqual(await metrics.json(), {});
+  const traces = await collector.post("/v1/traces", JSON.stringify({ resourceSpans: [] }));
+  assert.equal(traces.status, 200);
+  assert.equal(await collector.readStore(), "");
+});
+
+test("protobuf gets 415 naming the http/json fix and stores nothing", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post(
+    "/v1/logs",
+    new Uint8Array([10, 2, 8, 1]),
+    "application/x-protobuf",
+  );
+  assert.equal(response.status, 415);
+  assert.match(await response.text(), /OTEL_EXPORTER_OTLP_PROTOCOL=http\/json/);
+  assert.equal(await collector.readStore(), "");
+});
+
+test("malformed JSON gets 400 and stores nothing", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post("/v1/logs", "{\"resourceLogs\":[");
+  assert.equal(response.status, 400);
+  assert.equal(await collector.readStore(), "");
+});
+
+test("unknown paths and methods get 404", async (t) => {
+  const collector = await startCollector(t);
+  assert.equal((await collector.post("/v1/other", "{}")).status, 404);
+  assert.equal((await fetch(collector.base + "/v1/logs")).status, 404);
+});
+
+test("store file is created with mode 0600", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post("/v1/logs", await fixture("logs.json"));
+  const { mode } = await stat(collector.storePath);
+  assert.equal(mode & 0o777, 0o600);
+});
