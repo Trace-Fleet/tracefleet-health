@@ -110,6 +110,8 @@ test("documented api_request stores a successful call with tokens, cost and ttft
       ttftMs: 610,
       inputTokens: 1200,
       outputTokens: 85,
+      cacheReadTokens: 18000,
+      cacheCreationTokens: 2400,
       costUsd: 0.0123,
       statusCode: null,
       error: null,
