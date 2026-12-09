@@ -11,12 +11,13 @@ Spot when an AI provider the fleet depends on degrades, explain each incident, a
 - Same standing rules as tracefleet: see `brain/standing-rules.md`, the comment ban, a regression test with every fix, and the merge gate in `CONTRIBUTING.md`.
 
 ## Build order
-1. Repository, rules, CI and merge gate. This commit.
-2. Collector and normaliser for Grok and Claude: receive OTLP over HTTP and map each tool's records onto GenAI span names.
-3. Baselines per provider and model, and a Waybar dot per provider.
-4. Terminal app: provider cards and incidents.
-5. Codex and Gemini, canary runs, and the flight recorder.
-6. Tauri app: live fleet map and replay scrubber.
+1. Repository, rules, CI and merge gate. Done.
+2. Collector and normaliser: receive OTLP over HTTP and map each tool's records onto one API call record. Done for Claude Code (#1) and Grok Build (#6).
+3. Baselines per provider and model, and an Omarchy bar dot. Done (#5).
+4. Terminal app: provider cards and incidents. Done (#5).
+5. Health panel: a single bar dot, provider cards, and each provider's own status note. Next.
+6. Codex and Gemini, canary runs, and the flight recorder.
+7. Tauri app: live fleet map and replay scrubber.
 
 ## Health signals
 - Latency and time to first token per model.
