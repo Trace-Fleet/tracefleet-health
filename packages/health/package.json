@@ -1,0 +1,8 @@
+{
+  "name": "@tracefleet-health/health",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

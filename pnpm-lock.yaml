@@ -186,3 +186,5 @@ importers:
   .: {}
 
   packages/collector: {}
+
+  packages/health: {}
