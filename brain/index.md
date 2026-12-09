@@ -4,6 +4,7 @@
 - [[codebase/api-call]]
 - [[codebase/claude-code-otlp]]
 - [[codebase/grok-otlp]]
+- [[codebase/status-feeds]]
 
 ## Plans
 - [[plans/fleet-health]]

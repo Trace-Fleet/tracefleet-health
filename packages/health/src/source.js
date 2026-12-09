@@ -2,6 +2,10 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { storePathFrom } from "@tracefleet-health/collector/config";
 
+export function feedsDir(env, home) {
+  return join(dirname(storePathFrom(env, home)), "feeds");
+}
+
 export function demoPaths(env, home) {
   const stateDir = dirname(storePathFrom(env, home));
   return { marker: join(stateDir, "demo.json"), store: join(stateDir, "demo", "calls.jsonl") };

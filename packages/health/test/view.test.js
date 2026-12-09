@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { report } from "../src/engine.js";
-import { panel, WINDOWS } from "../src/view.js";
+import { alerting, panel, WINDOWS, withProviderStatus } from "../src/view.js";
+
+process.env.TZ = "America/New_York";
 
 const NOW = Date.parse("2026-12-08T12:00:00Z");
 const MINUTE = 60_000;
@@ -172,4 +174,27 @@ test("the panel names the window and the windows it can switch to", () => {
   assert.equal(result.window, "1d");
   assert.deepEqual(result.windows, ["15m", "1h", "1d"]);
   assert.equal(result.title, "AI providers");
+});
+
+test("amber and red cards carry the provider's own status in one plain line", () => {
+  const result = view([
+    ...baseline(30),
+    ...current(5, { durationMs: 2500 }),
+    ...baseline(30, codex),
+    ...current(5, { ...codex, durationMs: 1600 }),
+    ...baseline(30, grok),
+    ...current(5, grok),
+  ]);
+  assert.deepEqual(alerting(result), ["anthropic", "openai"]);
+  const withStatus = withProviderStatus(result, {
+    openai: { level: "minor", sinceMs: Date.parse("2026-12-08T13:05:00Z") },
+    anthropic: { level: "none", sinceMs: null },
+    xai: { level: "major", sinceMs: null },
+  });
+  assert.equal(card(withStatus, "openai").status, "OpenAI status: degraded since 8:05. It's them, not you.");
+  assert.equal(card(withStatus, "anthropic").status, "Anthropic status: no reported problems.");
+  assert.equal(card(withStatus, "xai").status, null);
+  assert.equal(card(withProviderStatus(result, { openai: null }), "openai").status, null);
+  const older = withProviderStatus(result, { openai: { level: "critical", sinceMs: Date.parse("2026-12-06T13:05:00Z") } });
+  assert.equal(card(older, "openai").status, "OpenAI status: major outage since Dec 6. It's them, not you.");
 });

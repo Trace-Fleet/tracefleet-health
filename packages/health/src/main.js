@@ -3,8 +3,10 @@ import { homedir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { report } from "./engine.js";
 import { readCalls } from "./store.js";
-import { panel, STATES, WINDOWS } from "./view.js";
-import { activeSource, demoPaths } from "./source.js";
+import { alerting, panel, STATES, WINDOWS, withProviderStatus } from "./view.js";
+import { providerStatuses } from "./feeds.js";
+import { PROVIDERS } from "./providers.js";
+import { activeSource, demoPaths, feedsDir } from "./source.js";
 import { runDemo } from "./demo.js";
 import { renderCards } from "./cards.js";
 
@@ -58,7 +60,13 @@ const COMMANDS = {
   status: async (args) => {
     const window = windowOption(args);
     const { source, healthReport } = await currentReport(window);
-    console.log(JSON.stringify(panel(healthReport, { window, demo: source.demo })));
+    const view = panel(healthReport, { window, demo: source.demo });
+    const ids = new Set(alerting(view));
+    const feeds = await providerStatuses(PROVIDERS.filter((p) => ids.has(p.id)), {
+      dir: feedsDir(process.env, homedir()),
+      nowMs: Date.parse(view.at),
+    });
+    console.log(JSON.stringify(withProviderStatus(view, feeds)));
   },
   demo: async (args) => {
     const phaseMs = secondsOption(args, "--phase-seconds", 20, 0) * 1000;

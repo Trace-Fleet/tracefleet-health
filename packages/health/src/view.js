@@ -17,6 +17,8 @@ export const WINDOWS = {
   "1d": { ms: 24 * 60 * MINUTE, words: "the last day" },
 };
 
+const FEED_WORDS = { minor: "degraded", major: "partial outage", critical: "major outage", maintenance: "under maintenance" };
+
 const LATENCY_SENTENCES = {
   p95Ms: (value, usual) => `Slow replies take ${seconds(value)}, normally ${seconds(usual)}.`,
   ttftP50Ms: (value, usual) => `Replies start after ${seconds(value)}, normally ${seconds(usual)}.`,
@@ -142,6 +144,30 @@ function summary(cards) {
   if (normal === total) return `All ${plural(total, "provider", "providers")} normal`;
   if (normal === 0) return "No provider is reporting";
   return `${normal} of ${plural(total, "provider", "providers")} normal, ${total - normal} not reporting`;
+}
+
+function since(sinceMs, nowMs) {
+  if (sinceMs === null) return "";
+  const at = new Date(sinceMs);
+  const sameDay = at.toDateString() === new Date(nowMs).toDateString();
+  return sameDay
+    ? ` since ${at.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" })}`
+    : ` since ${at.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+}
+
+function statusLine(maker, feed, nowMs) {
+  if (!feed) return null;
+  if (feed.level === "none") return `${maker} status: no reported problems.`;
+  return `${maker} status: ${FEED_WORDS[feed.level]}${since(feed.sinceMs, nowMs)}. It's them, not you.`;
+}
+
+export function alerting(view) {
+  return view.providers.filter((p) => STATES[p.state].alert).map((p) => p.id);
+}
+
+export function withProviderStatus(view, feeds) {
+  const nowMs = Date.parse(view.at);
+  return { ...view, providers: view.providers.map((p) => ({ ...p, status: STATES[p.state].alert ? statusLine(p.maker, feeds[p.id], nowMs) : null })) };
 }
 
 export function panel(healthReport, { window, demo = false }) {

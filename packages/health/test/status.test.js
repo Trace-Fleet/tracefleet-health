@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MAIN = fileURLToPath(new URL("../src/main.js", import.meta.url));
@@ -33,7 +33,7 @@ async function storeWith(calls) {
 
 async function status(storePath, args = []) {
   const { stdout } = await run(process.execPath, [MAIN, "status", ...args], {
-    env: { ...process.env, TRACEFLEET_HEALTH_STORE: storePath },
+    env: { ...process.env, TRACEFLEET_HEALTH_STORE: storePath, TZ: "UTC" },
   });
   return JSON.parse(stdout);
 }
@@ -42,7 +42,11 @@ test("status prints the panel: worst state, summary and a card per provider", as
   const baseline = Array.from({ length: 25 }, (_, i) => apiCall(3600 + i * 60));
   const slow = Array.from({ length: 4 }, (_, i) => apiCall(i * 30, { durationMs: 2000 }));
   const grok = Array.from({ length: 3 }, (_, i) => apiCall(i * 30, { provider: "xai", model: "grok-5" }));
-  const result = await status(await storeWith([...baseline, ...slow, ...grok]));
+  const store = await storeWith([...baseline, ...slow, ...grok]);
+  await mkdir(join(dirname(store), "feeds"));
+  const since = Date.parse("2026-12-09T13:05:00Z");
+  await writeFile(join(dirname(store), "feeds", "anthropic.json"), JSON.stringify({ fetchedAtMs: Date.now(), status: { level: "minor", sinceMs: since } }));
+  const result = await status(store);
 
   assert.equal(result.window, "15m");
   assert.equal(result.state, "failing");
@@ -59,6 +63,9 @@ test("status prints the panel: worst state, summary and a card per provider", as
   );
   assert.equal(result.providers[0].sentence, "Slow replies take 2.0 s, normally 0.9 s. No failures.");
   assert.equal(result.providers[0].spark.points.length, 12);
+  assert.match(result.providers[0].status, /^Anthropic status: degraded since (13:05|Dec 9)\. It's them, not you\.$/);
+  assert.equal(result.providers[1].status, null);
+  await assert.rejects(access(join(dirname(store), "feeds", "xai.json")));
 });
 
 test("--window changes the comparison window", async () => {
