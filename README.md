@@ -4,7 +4,16 @@ tracefleet-health watches the AI providers a multi-agent fleet depends on, such 
 
 It is a standalone app for the [Omarchy](https://omarchy.org) desktop. It does not need Grafana or Tempo. A terminal app comes first, then a Tauri desktop app, and both read one shared health engine. It is a sibling of [tracefleet](https://github.com/Trace-Fleet/tracefleet), which records and replays chief-of-staff to worker runs.
 
-Status: scaffold only. There is no application code yet. See [HANDOFF.md](HANDOFF.md) for the plan and the build order.
+Status: early, and working for Claude Code and Grok Build on one machine. What works today:
+
+- The collector stores every Claude Code and Grok Build API call it receives.
+- The health engine compares each model's last 15 minutes with its last 7 days and rates it green, amber or red.
+- `tracefleet-health watch` shows provider cards in the terminal, and `tracefleet-health status` prints the same health as JSON.
+- `tracefleet-health demo` replays a provider going slow and then failing, so you can watch the alerts without a real outage.
+- An Omarchy bar widget shows one dot per provider.
+- `ops/install.sh` sets up the collector as a user service, the `tracefleet-health` command, the bar widget and Grok's telemetry settings. `--uninstall` removes them.
+
+Codex, Gemini, canary runs and the Tauri app are not built yet. See [HANDOFF.md](HANDOFF.md) for the plan and the build order.
 
 ## Run
 
