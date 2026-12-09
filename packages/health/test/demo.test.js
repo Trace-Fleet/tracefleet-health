@@ -50,3 +50,13 @@ test("a bad --phase-seconds exits 1 with a message", async () => {
     return true;
   });
 });
+
+test("a demo marker with pid 0 or a negative pid is ignored", async () => {
+  for (const pid of [0, -1]) {
+    const dir = await mkdtemp(join(tmpdir(), "tfh-demo-"));
+    const env = { ...process.env, TRACEFLEET_HEALTH_STORE: join(dir, "calls.jsonl") };
+    await writeFile(join(dir, "demo.json"), JSON.stringify({ pid, store: join(dir, "demo", "calls.jsonl") }));
+    const { stdout } = await run(process.execPath, [MAIN, "status"], { env });
+    assert.equal(JSON.parse(stdout).demo, false, `pid ${pid}`);
+  }
+});

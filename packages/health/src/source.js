@@ -24,6 +24,7 @@ export async function activeSource(env, home) {
   } catch {
     return real;
   }
-  if (!Number.isInteger(marker?.pid) || typeof marker.store !== "string" || !isAlive(marker.pid)) return real;
+  if (!Number.isInteger(marker?.pid) || marker.pid <= 0 || typeof marker.store !== "string") return real;
+  if (!isAlive(marker.pid)) return real;
   return { storePath: marker.store, demo: true };
 }
