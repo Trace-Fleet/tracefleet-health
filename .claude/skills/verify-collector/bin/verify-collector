@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+ROOT="$REPO/.potetos/verify-collector"
+FIXTURES="$REPO/packages/collector/test/fixtures/claude-code-2.1.340"
+SKILL_FIXTURES="$(cd "$(dirname "$0")/.." && pwd)/fixtures"
+
+usage() {
+  cat <<'EOF'
+verify-collector launch                    start a collector on a free port with its own store; prints RUN=, URL=, PID= (eval-able)
+verify-collector doctor   <run>            read-only health check of that instance
+verify-collector post     <run> <signal> <file|fixture-name> [content-type]
+                                           POST a body to /v1/<signal>; a bare name resolves in the skill's fixtures/,
+                                           then the collector's claude-code-2.1.340 fixtures; saves evidence
+verify-collector claude   <run> [prompt]   run real Claude Code (claude -p, haiku) exporting OTLP logs and metrics to the instance,
+                                           via env and --settings so ~/.claude/settings.json cannot redirect it
+verify-collector store    <run>            print the instance's calls.jsonl and copy it into evidence
+verify-collector cleanup  <run>            stop the instance this run started; keeps <run>/evidence
+EOF
+}
+
+die() { echo "verify-collector: $*" >&2; exit 1; }
+
+run_dir() {
+  local run="${1:-}"
+  [[ -n "$run" ]] || die "missing <run>; use the RUN=... path that launch printed"
+  [[ -d "$run" && -f "$run/port" ]] || die "$run is not a launched run dir"
+  echo "$run"
+}
+
+next_evidence() {
+  local run="$1" label="$2" n
+  n=$(find "$run/evidence" -maxdepth 1 -mindepth 1 -type d | wc -l)
+  local dir
+  dir=$(printf '%s/evidence/%02d-%s' "$run" "$((n + 1))" "$label")
+  mkdir -p "$dir"
+  echo "$dir"
+}
+
+source_hash() {
+  find "$REPO/packages/collector/src" -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12
+}
+
+stop_pid() {
+  local pid="$1"
+  kill -0 "$pid" 2>/dev/null || return 0
+  kill "$pid" 2>/dev/null || true
+  for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.1; done
+  kill -9 "$pid" 2>/dev/null || true
+  for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.1; done
+  die "pid $pid did not stop"
+}
+
+free_port() {
+  node -e 'const s=require("node:net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'
+}
+
+cmd_launch() {
+  local run port pid
+  run="$ROOT/$(date +%Y%m%dT%H%M%S)-$$"
+  mkdir -p "$run/evidence"
+  port=$(free_port)
+  echo "$port" >"$run/port"
+  echo "$run/store/calls.jsonl" >"$run/store_path"
+  git -C "$REPO" rev-parse HEAD >"$run/revision"
+  source_hash >"$run/source_hash"
+  TRACEFLEET_HEALTH_PORT="$port" TRACEFLEET_HEALTH_STORE="$run/store/calls.jsonl" \
+    setsid node "$REPO/packages/collector/src/main.js" </dev/null >"$run/collector.log" 2>&1 &
+  pid=$!
+  echo "$pid" >"$run/pid"
+  for _ in $(seq 1 50); do
+    if grep -q "^tracefleet-health collector on http://127.0.0.1:$port" "$run/collector.log"; then
+      printf 'RUN=%q\nURL=%q\nPID=%q\n' "$run" "http://127.0.0.1:$port" "$pid"
+      return 0
+    fi
+    kill -0 "$pid" 2>/dev/null || { cat "$run/collector.log" >&2; die "collector exited during launch"; }
+    sleep 0.1
+  done
+  stop_pid "$pid"
+  cat "$run/collector.log" >&2
+  die "collector did not print its ready line within 5s; stopped pid $pid"
+}
+
+cmd_doctor() {
+  local run port pid owner status
+  run=$(run_dir "${1:-}")
+  port=$(cat "$run/port")
+  pid=$(cat "$run/pid")
+  kill -0 "$pid" 2>/dev/null || die "FAIL pid $pid is not running"
+  echo "ok   pid $pid running"
+  owner=$(ss -ltnpH "sport = :$port" | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2 || true)
+  [[ "$owner" == "$pid" ]] || die "FAIL port $port is owned by pid '${owner:-none}', not $pid"
+  echo "ok   127.0.0.1:$port owned by pid $pid"
+  status=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
+    --data '{}' "http://127.0.0.1:$port/v1/traces")
+  [[ "$status" == 200 ]] || die "FAIL POST /v1/traces {} returned $status, want 200"
+  echo "ok   POST /v1/traces answers 200 (no write)"
+  if [[ "$(source_hash)" != "$(cat "$run/source_hash")" ]]; then
+    echo "WARN packages/collector/src changed since launch: the instance runs older code; cleanup and launch again"
+  else
+    echo "ok   instance runs the current collector source ($(cat "$run/source_hash"), HEAD $(cut -c1-7 "$run/revision"))"
+  fi
+  echo "ok   store $(cat "$run/store_path")"
+}
+
+cmd_post() {
+  local run signal body ctype port dir status
+  run=$(run_dir "${1:-}")
+  signal="${2:-}"
+  body="${3:-}"
+  ctype="${4:-application/json}"
+  [[ -n "$signal" && -n "$body" ]] || die "usage: post <run> <logs|metrics|traces|path> <file|fixture-name> [content-type]"
+  [[ -f "$body" ]] || body="$SKILL_FIXTURES/${3}"
+  [[ -f "$body" ]] || body="$FIXTURES/${3}"
+  [[ -f "$body" ]] || die "no such body file or fixture: ${3}"
+  port=$(cat "$run/port")
+  dir=$(next_evidence "$run" "post-$signal")
+  cp "$body" "$dir/request.json"
+  status=$(curl -s -o "$dir/response.json" -w '%{http_code}' -X POST -H "content-type: $ctype" \
+    --data-binary "@$body" "http://127.0.0.1:$port/v1/$signal")
+  printf 'POST /v1/%s content-type: %s body: %s\n' "$signal" "$ctype" "$body" >"$dir/command.txt"
+  echo "$status" >"$dir/status"
+  echo "status $status"
+  echo "response $(cat "$dir/response.json")"
+  echo "evidence $dir"
+}
+
+cmd_claude() {
+  local run port dir prompt code
+  run=$(run_dir "${1:-}")
+  prompt="${2:-Reply with exactly the word: ok}"
+  command -v claude >/dev/null || die "claude CLI is not on PATH"
+  port=$(cat "$run/port")
+  dir=$(next_evidence "$run" "claude")
+  echo "$prompt" >"$dir/prompt.txt"
+  claude --version >"$dir/claude-version.txt"
+  local telemetry=(
+    CLAUDE_CODE_ENABLE_TELEMETRY=1
+    OTEL_LOGS_EXPORTER=otlp
+    OTEL_METRICS_EXPORTER=otlp
+    OTEL_EXPORTER_OTLP_PROTOCOL=http/json
+    OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$port"
+    OTEL_EXPORTER_OTLP_LOGS_ENDPOINT="http://127.0.0.1:$port/v1/logs"
+    OTEL_EXPORTER_OTLP_METRICS_ENDPOINT="http://127.0.0.1:$port/v1/metrics"
+    OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/json
+    OTEL_EXPORTER_OTLP_METRICS_PROTOCOL=http/json
+    OTEL_LOGS_EXPORT_INTERVAL=1000
+    OTEL_METRIC_EXPORT_INTERVAL=1000
+  )
+  printf '%s\n' "${telemetry[@]}" | jq -Rn '{env: ([inputs | capture("^(?<key>[^=]+)=(?<value>.*)$")] | from_entries)}' >"$dir/settings.json"
+  set +e
+  env "${telemetry[@]}" \
+    claude -p --model haiku --settings "$dir/settings.json" "$prompt" \
+    </dev/null >"$dir/stdout.txt" 2>"$dir/stderr.txt"
+  code=$?
+  set -e
+  echo "$code" >"$dir/exit_code"
+  sleep 2
+  echo "claude exit $code, stdout: $(head -c 200 "$dir/stdout.txt")"
+  echo "evidence $dir"
+}
+
+cmd_store() {
+  local run store dir
+  run=$(run_dir "${1:-}")
+  store=$(cat "$run/store_path")
+  dir=$(next_evidence "$run" "store")
+  if [[ -f "$store" ]]; then
+    cp "$store" "$dir/calls.jsonl"
+    stat -c '%a %n' "$store" "$(dirname "$store")" >"$dir/modes.txt"
+    cat "$store"
+    echo "--- $(wc -l <"$store") line(s); modes: $(tr '\n' ' ' <"$dir/modes.txt")" >&2
+  else
+    echo "(store file does not exist: nothing written)" | tee "$dir/absent.txt" >&2
+  fi
+  echo "evidence $dir" >&2
+}
+
+cmd_cleanup() {
+  local run pid
+  run=$(run_dir "${1:-}")
+  pid=$(cat "$run/pid")
+  stop_pid "$pid"
+  cp "$run/collector.log" "$run/evidence/collector.log" 2>/dev/null || true
+  rm -rf "$run/store" "$run/pid"
+  echo "stopped pid $pid; evidence kept in $run/evidence"
+}
+
+case "${1:-}" in
+  launch) shift; cmd_launch "$@" ;;
+  doctor) shift; cmd_doctor "$@" ;;
+  post) shift; cmd_post "$@" ;;
+  claude) shift; cmd_claude "$@" ;;
+  store) shift; cmd_store "$@" ;;
+  cleanup) shift; cmd_cleanup "$@" ;;
+  *) usage; exit 2 ;;
+esac
