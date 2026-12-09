@@ -33,11 +33,9 @@ function secondsOption(args, name, fallback, min) {
 async function watch(args) {
   const intervalMs = secondsOption(args, "--interval", 2, 0.2) * 1000;
   const color = process.stdout.isTTY && !process.env.NO_COLOR;
+  process.on("exit", () => process.stdout.write("\x1b[?25h\n"));
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(0));
   process.stdout.write("\x1b[?25l");
-  process.on("SIGINT", () => {
-    process.stdout.write("\x1b[?25h\n");
-    process.exit(0);
-  });
   for (;;) {
     const { source, healthReport } = await currentReport();
     const screen = renderCards(healthReport, { demo: source.demo, color, storePath: source.storePath });
