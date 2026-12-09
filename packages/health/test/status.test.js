@@ -83,6 +83,22 @@ test("--window changes the comparison window", async () => {
   });
 });
 
+test("a failed call turns the card and the bar dot red even with fewer than three calls", async () => {
+  const baseline = Array.from({ length: 30 }, (_, i) => apiCall(3600 + i * 60));
+  const failed = Array.from({ length: 2 }, (_, i) => apiCall(i * 30, { ok: false, durationMs: null, ttftMs: null }));
+  const newModel = [apiCall(60, { provider: "xai", model: "grok-5", ok: false, durationMs: null, ttftMs: null })];
+  const quiet = Array.from({ length: 30 }, (_, i) => apiCall(3600 + i * 60, { provider: "openai", model: "gpt-5.5-codex" }));
+  const fewOk = Array.from({ length: 2 }, (_, i) => apiCall(i * 30, { provider: "openai", model: "gpt-5.5-codex", durationMs: 9000 }));
+  const result = await status(await storeWith([...baseline, ...failed, ...newModel, ...quiet, ...fewOk]));
+  const byName = Object.fromEntries(result.providers.map((p) => [p.name, p]));
+
+  assert.deepEqual([byName.Claude.state, byName.Claude.pill, byName.Claude.dot], ["failing", "Failing", { color: "urgent", hollow: false }]);
+  assert.equal(byName.Claude.sentence, "All 2 calls failed.");
+  assert.deepEqual([byName.Grok.state, byName.Grok.sentence], ["failing", "The only call failed."]);
+  assert.deepEqual([byName.Codex.state, byName.Codex.pill], ["normal", "Normal"]);
+  assert.deepEqual([result.state, result.dot], ["failing", { color: "urgent", hollow: false }]);
+});
+
 test("status with no store reports every provider as not reporting", async () => {
   const dir = await mkdtemp(join(tmpdir(), "tfh-status-"));
   const result = await status(join(dir, "missing.jsonl"));

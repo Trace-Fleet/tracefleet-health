@@ -77,8 +77,9 @@ function modelHealth(model, calls, nowMs, windowMs, policy) {
   const health = { model, learning, verdicts: [], current, baseline, spark: spark(inWindow, windowStart, windowMs, policy.sparkBuckets) };
   if (current.calls === 0) return { ...health, state: learning && baseline.calls > 0 ? "learning" : "idle" };
   const unjudged = learning ? "learning" : "normal";
-  if (current.calls < policy.minCurrentCalls) return { ...health, state: unjudged };
+  const enoughCalls = current.calls >= policy.minCurrentCalls;
   const verdicts = policy.rules
+    .filter((rule) => enoughCalls || rule.compare === "absolute")
     .map((rule) => judge(rule, current, baseline, learning))
     .filter((v) => v !== null && v.level !== "green")
     .sort((a, b) => LEVELS.indexOf(b.level) - LEVELS.indexOf(a.level));

@@ -80,10 +80,13 @@ test("a learning model with no calls in the window is still learning, and idle n
   assert.equal(onlyModel(baseline(25)).state, "idle");
 });
 
-test("fewer than three current calls are never judged", () => {
-  const model = onlyModel([...baseline(30), ...current(2, { ok: false })]);
-  assert.equal(model.state, "normal");
-  assert.deepEqual(model.verdicts, []);
+test("fewer than three current calls are judged on failures, never on speed", () => {
+  const failed = onlyModel([...baseline(30), ...current(2, { ok: false })]);
+  assert.equal(failed.state, "failing");
+  assert.deepEqual(failed.verdicts, [{ metric: "errorRate", level: "red", value: 1, limit: null }]);
+  const slow = onlyModel([...baseline(30), ...current(2, { durationMs: 9000, ttftMs: 9000 })]);
+  assert.equal(slow.state, "normal");
+  assert.deepEqual(slow.verdicts, []);
 });
 
 test("calls older than the 7 days before the window are ignored", () => {
