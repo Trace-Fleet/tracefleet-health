@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { chmod, lstat, mkdir, mkdtemp, readFile, readlink, stat, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, open, readFile, readlink, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,15 @@ import { fileURLToPath } from "node:url";
 const SCRIPT = fileURLToPath(new URL("./install.sh", import.meta.url));
 const REPO = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const run = promisify(execFile);
+
+async function modeAndText(path) {
+  const handle = await open(path, "r");
+  try {
+    return { mode: (await handle.stat()).mode & 0o777, text: await handle.readFile("utf8") };
+  } finally {
+    await handle.close();
+  }
+}
 
 async function sandbox() {
   const home = await mkdtemp(join(tmpdir(), "tfh-install-"));
@@ -68,16 +77,17 @@ test("install writes launcher, unit, env and plugin link, then a second run chan
   assert.doesNotMatch(unit, /^After=/m);
 
   const launcher = join(home, ".local/bin/tracefleet-health");
-  assert.equal((await stat(launcher)).mode & 0o777, 0o755);
-  assert.equal(
-    await readFile(launcher, "utf8"),
-    `#!/bin/sh\nexec ${bin}/mise exec -C ${REPO} -- node ${REPO}/packages/health/src/main.js "$@"\n`,
-  );
+  assert.deepEqual(await modeAndText(launcher), {
+    mode: 0o755,
+    text: `#!/bin/sh\nexec ${bin}/mise exec -C ${REPO} -- node ${REPO}/packages/health/src/main.js "$@"\n`,
+  });
   const { stdout: status } = await run(launcher, ["status"], { env });
   assert.equal(JSON.parse(status).class, "idle");
 
   const settingsPath = join(home, ".claude/settings.json");
-  assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
+  const settings = await modeAndText(settingsPath);
+  assert.equal(settings.mode, 0o644);
+  assert.deepEqual(JSON.parse(settings.text), {
     theme: "auto",
     env: {
       KEEP_ME: "yes",
@@ -87,10 +97,8 @@ test("install writes launcher, unit, env and plugin link, then a second run chan
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4318",
     },
   });
-  assert.equal((await stat(settingsPath)).mode & 0o777, 0o644);
 
   const link = join(home, ".config/omarchy/plugins/tracefleet.health");
-  assert.ok((await lstat(link)).isSymbolicLink());
   assert.equal(await readlink(link), `${REPO}/apps/omarchy-plugin/tracefleet.health`);
 
   const second = await install();
@@ -157,7 +165,7 @@ test("uninstall removes what install added, keeps other settings, and a second u
   assert.equal((await calls()).length, installCalls + 3);
 
   await install();
-  assert.equal((await lstat(join(home, ".config/omarchy/plugins/tracefleet.health"))).isSymbolicLink(), true);
+  assert.equal(await readlink(join(home, ".config/omarchy/plugins/tracefleet.health")), `${REPO}/apps/omarchy-plugin/tracefleet.health`);
 });
 
 test("uninstall drops an env block that only held the four keys", async () => {
