@@ -32,6 +32,7 @@ function claudeCodeCall(event, outcome) {
     ttftMs: numberOrNull(attributes.ttft_ms),
     inputTokens: numberOrNull(attributes.input_tokens),
     outputTokens: numberOrNull(attributes.output_tokens),
+    reasoningTokens: null,
     cacheReadTokens: numberOrNull(attributes.cache_read_tokens),
     cacheCreationTokens: numberOrNull(attributes.cache_creation_tokens),
     costUsd: outcome.costUsd,

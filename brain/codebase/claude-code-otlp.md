@@ -6,4 +6,4 @@
 - `api_request` success confirmed on a signed-in desktop run (2026-12-08): the record had `ttftMs`, tokens, `costUsd` and a `req_` request id.
 - A successful call sends no `status_code` or `attempt`, so both are null on success.
 - Most input is cache: 2 input tokens cost $0.126 because the system prompt counts as cache tokens. `ApiCall` keeps `cacheReadTokens` and `cacheCreationTokens` for that reason.
-- Related: [[plans/fleet-health]]
+- Related: [[plans/fleet-health]], [[codebase/api-call]]

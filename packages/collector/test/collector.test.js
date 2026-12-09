@@ -95,7 +95,7 @@ test("real auth-error logs store two failed calls without identity", async (t) =
   assert.ok(!text.includes(FAKE_USER_ID));
 });
 
-test("documented api_request stores a successful call with tokens, cost and ttft", async (t) => {
+test("documented api_request stores a successful call with tokens, cost and ttft, and no reasoning tokens", async (t) => {
   const collector = await startCollector(t);
   const response = await collector.post("/v1/logs", await fixture("api-request.documented.json"));
   assert.equal(response.status, 200);
@@ -111,6 +111,7 @@ test("documented api_request stores a successful call with tokens, cost and ttft
       ttftMs: 610,
       inputTokens: 1200,
       outputTokens: 85,
+      reasoningTokens: null,
       cacheReadTokens: 18000,
       cacheCreationTokens: 2400,
       costUsd: 0.0123,

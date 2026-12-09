@@ -1,6 +1,7 @@
 # Brain
 
 ## Codebase
+- [[codebase/api-call]]
 - [[codebase/claude-code-otlp]]
 
 ## Plans
