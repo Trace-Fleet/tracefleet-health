@@ -39,6 +39,17 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 
 Any other content type gets status 415. The collector does not accept gRPC.
 
+Point Grok Build at it. Grok sends protobuf only:
+
+```sh
+export GROK_EXTERNAL_OTEL=1
+export OTEL_LOGS_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+```
+
+Claude Code calls are stored with provider `anthropic` and Grok calls with provider `xai`.
+
 ## How it fits together
 
 ```mermaid

@@ -256,6 +256,89 @@ test("real Grok protobuf logs decode to event names, attributes and times", asyn
   assert.equal(events[2].attributes.success, true);
 });
 
+test("real Grok api_request logs store one xai call each with reasoning tokens and cost", async (t) => {
+  const collector = await startCollector(t);
+  for (const name of ["logs-plain.pb", "logs-tool.pb"]) {
+    const response = await collector.post("/v1/logs", await grokFixture(name), "application/x-protobuf");
+    assert.equal(response.status, 200);
+  }
+  const grokCall = (fields) => ({
+    source: "grok_code",
+    provider: "xai",
+    model: "grok-4.7",
+    ok: true,
+    ttftMs: null,
+    cacheReadTokens: 7040,
+    cacheCreationTokens: 0,
+    statusCode: null,
+    error: null,
+    attempt: null,
+    requestId: null,
+    ...fields,
+  });
+  assert.deepEqual(await collector.storedCalls(), [
+    grokCall({
+      at: "2026-12-09T13:00:08.539Z",
+      durationMs: 1448,
+      inputTokens: 23413,
+      outputTokens: 31,
+      reasoningTokens: 30,
+      costUsd: 0.036452,
+      sessionId: "00000000-0000-4000-8000-000000000002",
+    }),
+    grokCall({
+      at: "2026-12-09T13:00:18.343Z",
+      durationMs: 1875,
+      inputTokens: 23425,
+      outputTokens: 60,
+      reasoningTokens: 26,
+      costUsd: 0.03665,
+      sessionId: "00000000-0000-4000-8000-000000000008",
+    }),
+  ]);
+  const text = await collector.readStore();
+  for (const key of [...IDENTITY_KEYS, "team.id", "prompt.id", "tool_use_id"]) {
+    assert.ok(!text.includes(key), `store holds ${key}`);
+  }
+  for (const value of ["example.invalid", "fake10", "00000000-0000-4000-8000-000000000006"]) {
+    assert.ok(!text.includes(value), `store holds ${value}`);
+  }
+});
+
+test("documented Grok api_error stores a failed xai call with its category and status", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post(
+    "/v1/logs",
+    await readFile(new URL("api-error.documented.json", GROK_FIXTURES), "utf8"),
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await collector.storedCalls(), [
+    {
+      source: "grok_code",
+      provider: "xai",
+      model: "grok-4.7",
+      ok: false,
+      at: "2026-12-09T13:41:00.250Z",
+      durationMs: 30012,
+      ttftMs: null,
+      inputTokens: null,
+      outputTokens: null,
+      reasoningTokens: null,
+      cacheReadTokens: null,
+      cacheCreationTokens: null,
+      costUsd: null,
+      statusCode: 503,
+      error: "server_error",
+      attempt: null,
+      sessionId: "00000000-0000-4000-8000-000000000021",
+      requestId: null,
+    },
+  ]);
+  const text = await collector.readStore();
+  assert.ok(!text.includes("fake@example.invalid"));
+  assert.ok(!text.includes("00000000-0000-4000-8000-000000000023"));
+});
+
 test("real Grok protobuf metrics are accepted and store nothing", async (t) => {
   const collector = await startCollector(t);
   const response = await collector.post("/v1/metrics", await grokFixture("metrics.pb"), "application/x-protobuf");
