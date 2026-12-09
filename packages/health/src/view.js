@@ -184,7 +184,7 @@ export function panel(healthReport, { window, demo = false }) {
     demo,
     window,
     windows: Object.keys(WINDOWS),
-    title: "AI providers",
+    title: demo ? "AI providers · demo data" : "AI providers",
     summary: line,
     tooltip: demo ? `Demo data. ${line}` : line,
     state,

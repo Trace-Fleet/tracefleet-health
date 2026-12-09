@@ -1,3 +1,5 @@
 {
-  "unavailable": "Fleet health unavailable: %1"
+  "unavailable": "Fleet health unavailable: %1",
+  "details": "Details",
+  "hideDetails": "Hide details"
 }

@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "id": "tracefleet.health",
   "name": "Fleet health",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "tracefleet",
-  "description": "One dot for all AI providers: green, a ring while learning, amber, red or grey",
+  "description": "One dot for all AI providers; click it for a card per provider",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },
   "barWidget": {
     "displayName": "Fleet health",
-    "description": "One dot for all AI providers: green, a ring while learning, amber, red or grey",
+    "description": "One dot for all AI providers; click it for a card per provider",
     "category": "System",
     "allowMultiple": false,
     "defaultSection": "right"

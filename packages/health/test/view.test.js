@@ -165,6 +165,7 @@ test("the bar dot is grey only when nothing reports, and the tooltip marks demo 
   assert.equal(learning.state, "learning");
   assert.deepEqual(learning.dot, { color: "foreground", hollow: true });
   assert.equal(learning.tooltip, "Demo data. 1 of 4 providers still learning");
+  assert.equal(learning.title, "AI providers · demo data");
   const normal = view([...baseline(30), ...current(5), ...baseline(30, grok), ...current(5, grok)]);
   assert.deepEqual(normal.dot, { color: "good", hollow: false });
 });
