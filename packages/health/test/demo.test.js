@@ -45,6 +45,7 @@ test("a demo marker whose process is gone is ignored", async () => {
 test("a bad --phase-seconds exits 1 with a message", async () => {
   await assert.rejects(run(process.execPath, [MAIN, "demo", "--phase-seconds", "soon"]), (error) => {
     assert.equal(error.code, 1);
+    assert.equal(error.stdout, "");
     assert.match(error.stderr, /--phase-seconds needs a number of seconds/);
     return true;
   });

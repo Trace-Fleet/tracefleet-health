@@ -6,9 +6,11 @@ import { readCalls } from "./store.js";
 import { statusJson } from "./status.js";
 import { activeSource, demoPaths } from "./source.js";
 import { runDemo } from "./demo.js";
+import { renderCards } from "./cards.js";
 
 const USAGE = `usage: tracefleet-health <command>
 
+  watch [--interval S]        live provider cards in the terminal, redrawn every S seconds (default 2)
   status                      print provider health as JSON: { at, demo, class, providers: [{ provider, text, tooltip, class }] }
   demo [--phase-seconds N]    replay a slow provider through an in-process collector: normal, slow (amber), failing (red);
                               while it runs, status reads the demo store
@@ -20,25 +22,43 @@ async function currentReport() {
   return { source, healthReport: report(await readCalls(source.storePath), Date.now()) };
 }
 
-function phaseSeconds(args) {
-  const index = args.indexOf("--phase-seconds");
-  if (index === -1) return 20;
+function secondsOption(args, name, fallback, min) {
+  const index = args.indexOf(name);
+  if (index === -1) return fallback;
   const value = Number(args[index + 1]);
-  if (!Number.isFinite(value) || value < 0) throw new Error("--phase-seconds needs a number of seconds, 0 or more.");
+  if (!Number.isFinite(value) || value < min) throw new Error(`${name} needs a number of seconds, ${min} or more.`);
   return value;
 }
 
+async function watch(args) {
+  const intervalMs = secondsOption(args, "--interval", 2, 0.2) * 1000;
+  const color = process.stdout.isTTY && !process.env.NO_COLOR;
+  process.stdout.write("\x1b[?25l");
+  process.on("SIGINT", () => {
+    process.stdout.write("\x1b[?25h\n");
+    process.exit(0);
+  });
+  for (;;) {
+    const { source, healthReport } = await currentReport();
+    const screen = renderCards(healthReport, { demo: source.demo, color, storePath: source.storePath });
+    process.stdout.write(`\x1b[H\x1b[2J${screen}\n`);
+    await sleep(intervalMs);
+  }
+}
+
 const COMMANDS = {
+  watch,
   status: async () => {
     const { source, healthReport } = await currentReport();
     console.log(JSON.stringify(statusJson(healthReport, { demo: source.demo })));
   },
   demo: async (args) => {
+    const phaseMs = secondsOption(args, "--phase-seconds", 20, 0) * 1000;
     const paths = demoPaths(process.env, homedir());
     console.log(`demo store ${paths.store}`);
     await runDemo({
       paths,
-      phaseMs: phaseSeconds(args) * 1000,
+      phaseMs,
       sleep,
       onPhase: async (phase) => {
         const { healthReport } = await currentReport();

@@ -16,7 +16,7 @@ export function minutes(valueMs) {
 }
 
 export function statsLine(stats) {
-  return `${stats.calls} calls  p50 ${ms(stats.p50Ms)}  p95 ${ms(stats.p95Ms)}  ttft ${ms(stats.ttftP50Ms)}  errors ${percent(stats.errorRate)}  cost ${usd(stats.costUsd)}`;
+  return `${stats.calls} ${stats.calls === 1 ? "call" : "calls"}  p50 ${ms(stats.p50Ms)}  p95 ${ms(stats.p95Ms)}  ttft ${ms(stats.ttftP50Ms)}  errors ${percent(stats.errorRate)}  cost ${usd(stats.costUsd)}`;
 }
 
 export function modelLabel(model) {
