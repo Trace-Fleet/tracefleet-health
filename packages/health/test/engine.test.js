@@ -65,10 +65,25 @@ test("error rate is judged on absolute thresholds, even without a baseline", () 
   assert.equal(red.status, "red");
 });
 
-test("without enough baseline calls, slow calls stay green and the model is learning", () => {
+test("without enough baseline calls, slow calls are learning, never green", () => {
   const model = onlyModel([...baseline(19), ...current(5, { durationMs: 9000 })]);
-  assert.equal(model.status, "green");
+  assert.equal(model.status, "learning");
   assert.equal(model.learning, true);
+});
+
+test("a new model with a few calls and no baseline is learning, not green", () => {
+  assert.equal(onlyModel(current(2)).status, "learning");
+  assert.equal(onlyModel(current(5)).status, "learning");
+});
+
+test("a learning model with no calls in the window is still learning, and idle needs a full baseline", () => {
+  assert.equal(onlyModel(baseline(5)).status, "learning");
+  assert.equal(onlyModel(baseline(25)).status, "idle");
+});
+
+test("a provider with a learning model and a green model is learning", () => {
+  const calls = [...baseline(30), ...current(5), ...current(5, { model: "new-model" })];
+  assert.equal(report(calls, NOW).providers[0].status, "learning");
 });
 
 test("fewer than three current calls are never judged", () => {
@@ -112,8 +127,8 @@ test("a provider takes the worst status of its models, and providers and models 
   assert.deepEqual(
     result.providers.map((p) => [p.provider, p.status, p.models.map((m) => `${m.model}:${m.status}`)]),
     [
-      ["anthropic", "amber", ["a-model:green", "b-model:amber"]],
-      ["xai", "green", ["grok:green"]],
+      ["anthropic", "amber", ["a-model:learning", "b-model:amber"]],
+      ["xai", "learning", ["grok:learning"]],
     ],
   );
 });

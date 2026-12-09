@@ -1,4 +1,4 @@
-var STATUSES = ["idle", "green", "amber", "red"]
+var STATUSES = ["idle", "green", "learning", "amber", "red"]
 var MAX_PROVIDERS = 8
 var MAX_TEXT = 40
 var MAX_TOOLTIP = 4000
@@ -34,6 +34,10 @@ function parseStatus(raw) {
 function colorRole(status) {
   if (status === "red") return "urgent"
   if (status === "amber") return "warning"
-  if (status === "green") return "foreground"
+  if (status === "green" || status === "learning") return "foreground"
   return "muted"
+}
+
+function dot(status) {
+  return status === "learning" ? "○" : "●"
 }

@@ -13,7 +13,7 @@ export const POLICY = {
   ],
 };
 
-export const STATUSES = ["idle", "green", "amber", "red"];
+export const STATUSES = ["idle", "green", "learning", "amber", "red"];
 
 function worst(statuses) {
   return statuses.reduce((a, b) => (STATUSES.indexOf(b) > STATUSES.indexOf(a) ? b : a), "idle");
@@ -71,12 +71,16 @@ function modelHealth(model, calls, nowMs, policy) {
   const current = stats(calls.filter((c) => c.atMs > currentStart && c.atMs <= nowMs));
   const baseline = stats(calls.filter((c) => c.atMs > baselineStart && c.atMs <= currentStart));
   const learning = baseline.calls < policy.minBaselineCalls;
-  if (current.calls === 0) return { model, status: "idle", learning, reasons: [], current, baseline };
+  const unjudged = learning ? "learning" : "green";
+  if (current.calls === 0) {
+    const status = learning && baseline.calls > 0 ? "learning" : "idle";
+    return { model, status, learning, reasons: [], current, baseline };
+  }
   if (current.calls < policy.minCurrentCalls) {
-    return { model, status: "green", learning, reasons: ["too few calls to judge"], current, baseline };
+    return { model, status: unjudged, learning, reasons: ["too few calls to judge"], current, baseline };
   }
   const verdicts = policy.rules.map((rule) => judge(rule, current, baseline, policy)).filter(Boolean);
-  const status = worst(["green", ...verdicts.map((v) => v.status)]);
+  const status = worst([unjudged, ...verdicts.map((v) => v.status)]);
   const reasons = verdicts.filter((v) => v.status !== "green").map(reasonText);
   return { model, status, learning, reasons, current, baseline };
 }

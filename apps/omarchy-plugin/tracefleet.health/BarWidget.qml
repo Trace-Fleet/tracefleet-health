@@ -73,7 +73,7 @@ BarWidget {
       WidgetButton {
         required property var modelData
         bar: root.bar
-        text: "●"
+        text: Model.dot(modelData.status)
         foreground: root.colorFor(modelData.status)
         useActiveColor: false
         horizontalMargin: 4

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("../tracefleet.health/Model.js", import.meta.url), "utf8");
-const Model = vm.runInNewContext(`${source}\n({ parseStatus, colorRole })`);
+const Model = vm.runInNewContext(`${source}\n({ parseStatus, colorRole, dot })`);
 
 function status(providers, extra = {}) {
   return JSON.stringify({ at: "2026-12-08T12:00:00Z", demo: false, class: "green", providers, ...extra });
@@ -56,7 +56,14 @@ test("markup-shaped text passes through as plain characters, with control charac
 
 test("each status maps to a theme colour role", () => {
   assert.deepEqual(
-    ["red", "amber", "green", "idle", "anything"].map(Model.colorRole),
-    ["urgent", "warning", "foreground", "muted", "muted"],
+    ["red", "amber", "learning", "green", "idle", "anything"].map(Model.colorRole),
+    ["urgent", "warning", "foreground", "foreground", "muted", "muted"],
   );
+});
+
+test("a learning provider stays on the bar as a hollow ring, never a filled dot", () => {
+  const [p] = Model.parseStatus(status([{ provider: "xai", class: "learning" }])).providers;
+  assert.equal(p.status, "learning");
+  assert.equal(Model.dot(p.status), "○");
+  assert.deepEqual(["green", "amber", "red", "idle"].map(Model.dot), ["●", "●", "●", "●"]);
 });

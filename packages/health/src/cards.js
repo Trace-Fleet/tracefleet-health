@@ -1,6 +1,6 @@
 import { minutes, statsLine } from "./format.js";
 
-const COLORS = { green: "32", amber: "33", red: "31", idle: "90" };
+const COLORS = { green: "32", learning: "37", amber: "33", red: "31", idle: "90" };
 
 function paint(text, status, color) {
   return color ? `\x1b[${COLORS[status]}m${text}\x1b[0m` : text;
@@ -10,7 +10,7 @@ function card(provider, healthReport, color) {
   const lines = [`┌ ${paint("●", provider.status, color)} ${provider.provider}  ${paint(provider.status.toUpperCase(), provider.status, color)}`];
   for (const model of provider.models) {
     const notes = [...model.reasons];
-    if (model.learning) notes.push("learning baseline");
+    if (model.learning && model.status !== "learning") notes.push("learning baseline");
     const suffix = notes.length === 0 ? "" : `  ${notes.join("; ")}`;
     lines.push(`│ ${paint("●", model.status, color)} ${model.model}  ${paint(model.status, model.status, color)}${suffix}`);
     lines.push(`│     last ${minutes(healthReport.currentMs).padEnd(4)} ${statsLine(model.current)}`);

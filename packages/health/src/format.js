@@ -21,6 +21,6 @@ export function statsLine(stats) {
 
 export function modelLabel(model) {
   const notes = [...model.reasons];
-  if (model.learning) notes.push("learning baseline");
+  if (model.learning && model.status !== "learning") notes.push("learning baseline");
   return notes.length === 0 ? `${model.model} ${model.status}` : `${model.model} ${model.status}: ${notes.join("; ")}`;
 }

@@ -49,7 +49,7 @@ test("status prints one entry per provider with text, tooltip and class", async 
     result.providers.map(({ provider, text, class: c }) => [provider, text, c]),
     [
       ["anthropic", "anthropic", "red"],
-      ["xai", "xai", "green"],
+      ["xai", "xai", "learning"],
     ],
   );
   const lines = result.providers[0].tooltip.split("\n");
@@ -57,7 +57,7 @@ test("status prints one entry per provider with text, tooltip and class", async 
   assert.equal(lines[1], "claude-haiku-5-5 red: p95 latency 2.2x baseline (2000ms vs 900ms)");
   assert.equal(lines[2], "  last 15m: 4 calls  p50 2.0s  p95 2.0s  ttft 800ms  errors 0%  cost $0.0040");
   assert.equal(lines[3], "  baseline 7d: 25 calls  p50 900ms  p95 900ms  ttft 800ms  errors 0%  cost $0.0250");
-  assert.equal(result.providers[1].tooltip.split("\n")[1], "grok-5 green: learning baseline");
+  assert.equal(result.providers[1].tooltip.split("\n")[1], "grok-5 learning");
 });
 
 test("status with no store prints no providers and class idle", async () => {

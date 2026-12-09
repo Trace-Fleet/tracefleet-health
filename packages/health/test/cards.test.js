@@ -36,7 +36,7 @@ test("cards show one box per provider with each model's status, reason and both 
 });
 
 test("color wraps status words and dots in ANSI codes", () => {
-  const screen = renderCards(report(calls(3, 0), NOW), { color: true });
+  const screen = renderCards(report([...calls(25, 3_600_000), ...calls(3, 0)], NOW), { color: true });
   assert.match(screen, /\x1b\[32m●\x1b\[0m anthropic  \x1b\[32mGREEN\x1b\[0m/);
 });
 
