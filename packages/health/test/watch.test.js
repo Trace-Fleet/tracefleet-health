@@ -22,7 +22,7 @@ function startWatch(storePath) {
 }
 
 async function firstFrame(watch) {
-  while (!watch.output().includes("tracefleet-health")) await new Promise((r) => setTimeout(r, 20));
+  while (!watch.output().includes("AI providers")) await new Promise((r) => setTimeout(r, 20));
 }
 
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {

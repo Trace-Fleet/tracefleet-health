@@ -2,22 +2,19 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
 export const POLICY = {
-  currentMs: 15 * MINUTE,
   baselineMs: 7 * DAY,
   minCurrentCalls: 3,
-  minBaselineCalls: 20,
+  minBaselineSuccesses: 20,
+  sparkBuckets: 12,
   rules: [
-    { metric: "errorRate", label: "error rate", compare: "absolute", amber: 0.1, red: 0.25 },
-    { metric: "p95Ms", label: "p95 latency", compare: "baseline", amber: 1.5, red: 2 },
-    { metric: "ttftP50Ms", label: "time to first token", compare: "baseline", amber: 1.5, red: 2 },
+    { metric: "errorRate", compare: "absolute", amber: 0.1, red: 0.25 },
+    { metric: "p95Ms", compare: "baseline", amber: 1.5, red: 2 },
+    { metric: "ttftP50Ms", compare: "baseline", amber: 1.5, red: 2 },
   ],
 };
 
-export const STATUSES = ["idle", "green", "amber", "red"];
-
-function worst(statuses) {
-  return statuses.reduce((a, b) => (STATUSES.indexOf(b) > STATUSES.indexOf(a) ? b : a), "idle");
-}
+const LEVELS = ["green", "amber", "red"];
+const STATE_OF_LEVEL = { amber: "slower", red: "failing" };
 
 function percentile(sorted, p) {
   if (sorted.length === 0) return null;
@@ -28,57 +25,66 @@ function sortedNumbers(values) {
   return values.filter((v) => v !== null).sort((a, b) => a - b);
 }
 
+function mean(values) {
+  return values.length === 0 ? null : values.reduce((a, b) => a + b, 0) / values.length;
+}
+
 function stats(calls) {
   const ok = calls.filter((call) => call.ok);
   const durations = sortedNumbers(ok.map((call) => call.durationMs));
   const ttfts = sortedNumbers(ok.map((call) => call.ttftMs));
-  const costs = calls.map((call) => call.costUsd).filter((cost) => cost !== null);
   const errors = calls.length - ok.length;
   return {
     calls: calls.length,
+    successes: ok.length,
     errors,
     errorRate: calls.length === 0 ? null : errors / calls.length,
+    p10Ms: percentile(durations, 0.1),
     p50Ms: percentile(durations, 0.5),
+    p90Ms: percentile(durations, 0.9),
     p95Ms: percentile(durations, 0.95),
     ttftP50Ms: percentile(ttfts, 0.5),
-    costUsd: costs.length === 0 ? null : costs.reduce((a, b) => a + b, 0),
+    costPerCallUsd: mean(calls.map((call) => call.costUsd).filter((cost) => cost !== null)),
   };
 }
 
-function judge(rule, current, baseline, policy) {
+function grade(value, rule) {
+  return value >= rule.red ? "red" : value >= rule.amber ? "amber" : "green";
+}
+
+function judge(rule, current, baseline, learning) {
   const value = current[rule.metric];
   if (value === null) return null;
-  if (rule.compare === "absolute") {
-    const status = value >= rule.red ? "red" : value >= rule.amber ? "amber" : "green";
-    return { status, rule, value, limit: null };
-  }
+  if (rule.compare === "absolute") return { metric: rule.metric, level: grade(value, rule), value, limit: null };
   const base = baseline[rule.metric];
-  if (baseline.calls < policy.minBaselineCalls || base === null || base <= 0) return null;
-  const ratio = value / base;
-  const status = ratio >= rule.red ? "red" : ratio >= rule.amber ? "amber" : "green";
-  return { status, rule, value, limit: base, ratio };
+  if (learning || base === null || base <= 0) return null;
+  return { metric: rule.metric, level: grade(value / base, rule), value, limit: base };
 }
 
-function reasonText(verdict) {
-  const { rule, value } = verdict;
-  if (rule.compare === "absolute") return `${rule.label} ${Math.round(value * 100)}%`;
-  return `${rule.label} ${verdict.ratio.toFixed(1)}x baseline (${Math.round(value)}ms vs ${Math.round(verdict.limit)}ms)`;
+function spark(calls, startMs, windowMs, buckets) {
+  const width = windowMs / buckets;
+  return Array.from({ length: buckets }, (_, i) => {
+    const inBucket = calls.filter((c) => c.ok && c.atMs > startMs + i * width && c.atMs <= startMs + (i + 1) * width);
+    return percentile(sortedNumbers(inBucket.map((c) => c.durationMs)), 0.5);
+  });
 }
 
-function modelHealth(model, calls, nowMs, policy) {
-  const currentStart = nowMs - policy.currentMs;
-  const baselineStart = currentStart - policy.baselineMs;
-  const current = stats(calls.filter((c) => c.atMs > currentStart && c.atMs <= nowMs));
-  const baseline = stats(calls.filter((c) => c.atMs > baselineStart && c.atMs <= currentStart));
-  const learning = baseline.calls < policy.minBaselineCalls;
-  if (current.calls === 0) return { model, status: "idle", learning, reasons: [], current, baseline };
-  if (current.calls < policy.minCurrentCalls) {
-    return { model, status: "green", learning, reasons: ["too few calls to judge"], current, baseline };
-  }
-  const verdicts = policy.rules.map((rule) => judge(rule, current, baseline, policy)).filter(Boolean);
-  const status = worst(["green", ...verdicts.map((v) => v.status)]);
-  const reasons = verdicts.filter((v) => v.status !== "green").map(reasonText);
-  return { model, status, learning, reasons, current, baseline };
+function modelHealth(model, calls, nowMs, windowMs, policy) {
+  const windowStart = nowMs - windowMs;
+  const inWindow = calls.filter((c) => c.atMs > windowStart && c.atMs <= nowMs);
+  const current = stats(inWindow);
+  const baseline = stats(calls.filter((c) => c.atMs > windowStart - policy.baselineMs && c.atMs <= windowStart));
+  const learning = baseline.successes < policy.minBaselineSuccesses;
+  const health = { model, learning, verdicts: [], current, baseline, spark: spark(inWindow, windowStart, windowMs, policy.sparkBuckets) };
+  if (current.calls === 0) return { ...health, state: learning && baseline.calls > 0 ? "learning" : "idle" };
+  const unjudged = learning ? "learning" : "normal";
+  const enoughCalls = current.calls >= policy.minCurrentCalls;
+  const verdicts = policy.rules
+    .filter((rule) => enoughCalls || rule.compare === "absolute")
+    .map((rule) => judge(rule, current, baseline, learning))
+    .filter((v) => v !== null && v.level !== "green")
+    .sort((a, b) => LEVELS.indexOf(b.level) - LEVELS.indexOf(a.level));
+  return { ...health, verdicts, state: verdicts.length === 0 ? unjudged : STATE_OF_LEVEL[verdicts[0].level] };
 }
 
 function groupBy(items, key) {
@@ -90,12 +96,10 @@ function groupBy(items, key) {
   return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
 }
 
-export function report(calls, nowMs, policy = POLICY) {
-  const providers = groupBy(calls, "provider").map(([provider, providerCalls]) => {
-    const models = groupBy(providerCalls, "model").map(([model, modelCalls]) =>
-      modelHealth(model, modelCalls, nowMs, policy),
-    );
-    return { provider, status: worst(models.map((m) => m.status)), models };
-  });
-  return { at: new Date(nowMs).toISOString(), currentMs: policy.currentMs, baselineMs: policy.baselineMs, providers };
+export function report(calls, nowMs, windowMs, policy = POLICY) {
+  const providers = groupBy(calls, "provider").map(([provider, providerCalls]) => ({
+    provider,
+    models: groupBy(providerCalls, "model").map(([model, modelCalls]) => modelHealth(model, modelCalls, nowMs, windowMs, policy)),
+  }));
+  return { at: new Date(nowMs).toISOString(), windowMs, baselineMs: policy.baselineMs, providers };
 }

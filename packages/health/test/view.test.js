@@ -1,0 +1,210 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { report } from "../src/engine.js";
+import { alerting, panel, WINDOWS, withProviderStatus } from "../src/view.js";
+
+process.env.TZ = "America/New_York";
+
+const NOW = Date.parse("2026-12-08T12:00:00Z");
+const MINUTE = 60_000;
+
+function call(overrides) {
+  return {
+    provider: "anthropic",
+    model: "claude-haiku-5-5",
+    ok: true,
+    atMs: NOW - MINUTE,
+    durationMs: 1000,
+    ttftMs: 500,
+    costUsd: 0.01,
+    ...overrides,
+  };
+}
+
+function baseline(count, overrides = {}) {
+  return Array.from({ length: count }, (_, i) => call({ atMs: NOW - 2 * 24 * 60 * MINUTE + i * MINUTE, ...overrides }));
+}
+
+function current(count, overrides = {}) {
+  return Array.from({ length: count }, (_, i) => call({ atMs: NOW - i * 10_000, ...overrides }));
+}
+
+function view(calls, { window = "15m", demo = false } = {}) {
+  return panel(report(calls, NOW, WINDOWS[window].ms), { window, demo });
+}
+
+function card(result, id) {
+  return result.providers.find((p) => p.id === id);
+}
+
+const grok = { provider: "xai", model: "grok-5" };
+const codex = { provider: "openai", model: "gpt-5.5-codex" };
+
+test("every known provider gets a card, and one with no calls is not reporting", () => {
+  const result = view([...baseline(30), ...current(5)]);
+  assert.deepEqual(
+    result.providers.map((p) => [p.id, p.name, p.maker, p.state, p.pill]),
+    [
+      ["anthropic", "Claude", "Anthropic", "normal", "Normal"],
+      ["xai", "Grok", "xAI", "idle", "Not reporting"],
+      ["openai", "Codex", "OpenAI", "idle", "Not reporting"],
+      ["google", "Gemini", "Google", "idle", "Not reporting"],
+    ],
+  );
+  assert.equal(card(result, "google").sentence, "No calls in the last 7 days.");
+  assert.equal(card(result, "google").model, null);
+  assert.equal(result.summary, "1 of 4 providers normal, 3 not reporting");
+});
+
+test("cards sort failing, slower, learning, normal, not reporting, and only failing and slower open", () => {
+  const result = view([
+    ...baseline(30),
+    ...current(5),
+    ...baseline(30, codex),
+    ...current(5, { ...codex, durationMs: 1600 }),
+    ...current(4, grok),
+    ...current(4, { provider: "mistral", model: "large", ok: false }),
+  ]);
+  assert.deepEqual(
+    result.providers.map((p) => [p.name, p.state, p.open]),
+    [
+      ["mistral", "failing", true],
+      ["Codex", "slower", true],
+      ["Grok", "learning", false],
+      ["Claude", "normal", false],
+      ["Gemini", "idle", false],
+    ],
+  );
+  assert.equal(result.state, "failing");
+  assert.deepEqual(result.dot, { color: "urgent", hollow: false });
+  assert.equal(result.summary, "1 of 5 providers failing, 1 slower than usual, 1 still learning");
+});
+
+test("the sentence says what is wrong in plain words", () => {
+  const slow = card(view([...baseline(30, codex), ...current(5, { ...codex, durationMs: 2100 })]), "openai");
+  assert.equal(slow.sentence, "Slow replies take 2.1 s, normally 1.0 s. No failures.");
+  const late = card(view([...baseline(30), ...current(5, { ttftMs: 900 })]), "anthropic");
+  assert.equal(late.sentence, "Replies start after 0.9 s, normally 0.5 s. No failures.");
+  const failing = card(view([...baseline(30), ...current(8), ...current(2, { ok: false })]), "anthropic");
+  assert.equal(failing.sentence, "Replies take 1.0 s, normally 1.0 s. 2 of 10 calls failed.");
+  const down = card(view([...baseline(30), ...current(3, { ok: false })]), "anthropic");
+  assert.equal(down.sentence, "All 3 calls failed.");
+  const quiet = card(view(baseline(30)), "anthropic");
+  assert.equal(quiet.state, "idle");
+  assert.equal(quiet.sentence, "No calls in the last 15 minutes.");
+  assert.equal(card(view(baseline(30), { window: "1h" }), "anthropic").sentence, "No calls in the last hour.");
+});
+
+test("a learning card shows progress instead of a sparkline, and a hollow dot", () => {
+  const learning = card(view([...baseline(3, grok), ...current(4, { ...grok, durationMs: 900 })]), "xai");
+  assert.equal(learning.state, "learning");
+  assert.equal(learning.pill, "Still learning");
+  assert.deepEqual(learning.dot, { color: "foreground", hollow: true });
+  assert.deepEqual(learning.learning, { seen: 3, needed: 20, text: "Seen 3 of 20 successful calls" });
+  assert.equal(learning.spark, null);
+  assert.equal(learning.sentence, "Replies take 0.9 s. No failures.");
+});
+
+test("the sparkline carries the window's reply times and the normal range from the baseline", () => {
+  const calls = [...baseline(10, { durationMs: 500 }), ...baseline(80), ...baseline(10, { durationMs: 1500 }), ...current(5, { durationMs: 1200 })];
+  const { spark } = card(view(calls), "anthropic");
+  assert.equal(spark.points.length, 12);
+  assert.equal(spark.points[11], 1200);
+  assert.deepEqual(spark.band, { lowMs: 500, highMs: 1000, label: "Normal range" });
+  assert.equal(card(view(baseline(30)), "anthropic").spark, null);
+});
+
+test("a baseline with no successful replies is still learning, with no normal range and no usual time", () => {
+  const unseen = card(view([...baseline(25, { ok: false, durationMs: null, ttftMs: null }), ...current(3, { durationMs: 1500 })]), "anthropic");
+  assert.equal(unseen.state, "learning");
+  assert.deepEqual(unseen.dot, { color: "foreground", hollow: true });
+  assert.deepEqual(unseen.learning, { seen: 0, needed: 20, text: "Seen 0 of 20 successful calls" });
+  assert.equal(unseen.spark, null);
+  assert.equal(unseen.sentence, "Replies take 1.5 s. No failures.");
+});
+
+test("details use plain labels with help, and no user-facing text says p50, p95 or ttft", () => {
+  const result = view([...baseline(30), ...current(9, { costUsd: 0.031 }), call({ ok: false, costUsd: null })]);
+  assert.deepEqual(
+    card(result, "anthropic").details.map((d) => [d.label, d.value]),
+    [
+      ["Typical reply", "1.0 s"],
+      ["Slow replies", "1.0 s"],
+      ["Starts answering", "0.5 s"],
+      ["Failed calls", "1 of 10"],
+      ["Cost per call", "≈ 3.1¢"],
+    ],
+  );
+  assert.equal(card(result, "anthropic").details[1].help, "1 in 20 replies takes longer than this.");
+  assert.ok(card(result, "anthropic").details.every((d) => d.help.length > 0));
+  assert.doesNotMatch(JSON.stringify(result), /p50|p95|ttft/i);
+});
+
+test("a provider card leads with its worst model, then the busiest, and counts the others", () => {
+  const worst = card(view([...baseline(30), ...current(9), ...baseline(30, { model: "claude-opus-5-5" }), ...current(3, { model: "claude-opus-5-5", durationMs: 1600 })]), "anthropic");
+  assert.equal(worst.model, "claude-opus-5-5");
+  assert.equal(worst.state, "slower");
+  assert.equal(worst.moreModels, "+1 model");
+  const busiest = card(view([...baseline(30), ...current(3), ...baseline(30, { model: "claude-opus-5-5" }), ...current(9, { model: "claude-opus-5-5" })]), "anthropic");
+  assert.equal(busiest.model, "claude-opus-5-5");
+  assert.equal(busiest.state, "normal");
+});
+
+test("an alert card names the providers that are working normally, and others carry no hint", () => {
+  const result = view([
+    ...baseline(30),
+    ...current(5),
+    ...baseline(30, grok),
+    ...current(5, grok),
+    ...baseline(30, codex),
+    ...current(5, { ...codex, durationMs: 1600 }),
+  ]);
+  assert.equal(card(result, "openai").hint, "Claude and Grok are working normally.");
+  assert.equal(card(result, "anthropic").hint, null);
+  assert.equal(card(result, "google").hint, null);
+  assert.equal(result.summary, "1 of 4 providers slower than usual");
+});
+
+test("the bar dot is grey only when nothing reports, and the tooltip marks demo data", () => {
+  const empty = view([]);
+  assert.equal(empty.state, "idle");
+  assert.deepEqual(empty.dot, { color: "muted", hollow: false });
+  assert.equal(empty.summary, "No provider is reporting");
+  const learning = view(current(2), { demo: true });
+  assert.equal(learning.state, "learning");
+  assert.deepEqual(learning.dot, { color: "foreground", hollow: true });
+  assert.equal(learning.tooltip, "Demo data. 1 of 4 providers still learning");
+  assert.equal(learning.title, "AI providers · demo data");
+  const normal = view([...baseline(30), ...current(5), ...baseline(30, grok), ...current(5, grok)]);
+  assert.deepEqual(normal.dot, { color: "good", hollow: false });
+});
+
+test("the panel names the window and the windows it can switch to", () => {
+  const result = view([], { window: "1d" });
+  assert.equal(result.window, "1d");
+  assert.deepEqual(result.windows, ["15m", "1h", "1d"]);
+  assert.equal(result.title, "AI providers");
+});
+
+test("amber and red cards carry the provider's own status in one plain line", () => {
+  const result = view([
+    ...baseline(30),
+    ...current(5, { durationMs: 2500 }),
+    ...baseline(30, codex),
+    ...current(5, { ...codex, durationMs: 1600 }),
+    ...baseline(30, grok),
+    ...current(5, grok),
+  ]);
+  assert.deepEqual(alerting(result), ["anthropic", "openai"]);
+  const withStatus = withProviderStatus(result, {
+    openai: { level: "minor", sinceMs: Date.parse("2026-12-08T13:05:00Z") },
+    anthropic: { level: "none", sinceMs: null },
+    xai: { level: "major", sinceMs: null },
+  });
+  assert.equal(card(withStatus, "openai").status, "OpenAI status: degraded since 8:05. It's them, not you.");
+  assert.equal(card(withStatus, "anthropic").status, "Anthropic status: no reported problems.");
+  assert.equal(card(withStatus, "xai").status, null);
+  assert.equal(card(withProviderStatus(result, { openai: null }), "openai").status, null);
+  const older = withProviderStatus(result, { openai: { level: "critical", sinceMs: Date.parse("2026-12-06T13:05:00Z") } });
+  assert.equal(card(older, "openai").status, "OpenAI status: major outage since Dec 6. It's them, not you.");
+});

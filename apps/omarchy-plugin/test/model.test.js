@@ -4,59 +4,152 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("../tracefleet.health/Model.js", import.meta.url), "utf8");
-const Model = vm.runInNewContext(`${source}\n({ parseStatus, colorRole })`);
+const Model = vm.runInNewContext(`${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry })`);
 
-function status(providers, extra = {}) {
-  return JSON.stringify({ at: "2026-12-08T12:00:00Z", demo: false, class: "green", providers, ...extra });
+function plainObject(value) {
+  return JSON.parse(JSON.stringify(value));
 }
 
-test("parseStatus keeps each provider's text, tooltip and status", () => {
-  const result = Model.parseStatus(
-    status([{ provider: "anthropic", text: "anthropic", tooltip: "anthropic: amber\nhaiku amber", class: "amber" }], { demo: true }),
-  );
+function status(extra = {}) {
+  return JSON.stringify({
+    at: "2026-12-08T12:00:00Z",
+    demo: false,
+    window: "15m",
+    summary: "1 of 4 providers slower than usual",
+    tooltip: "1 of 4 providers slower than usual",
+    state: "slower",
+    dot: { color: "warning", hollow: false },
+    providers: [],
+    ...extra,
+  });
+}
+
+const codex = {
+  id: "openai",
+  name: "Codex",
+  maker: "OpenAI",
+  model: "gpt-5.5-codex",
+  moreModels: "+1 model",
+  state: "slower",
+  pill: "Slower than usual",
+  dot: { color: "warning", hollow: false },
+  open: true,
+  sentence: "Slow replies take 2.1 s, normally 0.8 s. No failures.",
+  spark: { points: [800, null, 2100, 1900, null, null, null, null, null, null, null, 2000], band: { lowMs: 600, highMs: 1100, label: "Normal range" } },
+  learning: null,
+  details: [{ label: "Typical reply", value: "2.1 s", help: "Half of replies finish faster than this." }],
+  status: "OpenAI status: degraded since 8:05. It's them, not you.",
+  hint: "Claude is working normally.",
+};
+
+const grok = {
+  ...codex,
+  id: "xai",
+  name: "Grok",
+  maker: "xAI",
+  model: "grok-5",
+  moreModels: null,
+  pill: "Still learning",
+  dot: { color: "foreground", hollow: true },
+  open: false,
+  spark: null,
+  learning: { seen: 3, needed: 20, text: "Seen 3 of 20 successful calls" },
+  status: null,
+  hint: null,
+};
+
+test("parseStatus keeps the bar dot, the popup header and every card as sent", () => {
+  const result = plainObject(Model.parseStatus(status({ demo: true, title: "AI providers", windows: ["15m", "1h", "1d"], providers: [codex, grok] })));
   assert.equal(result.ok, true);
   assert.equal(result.demo, true);
-  assert.deepEqual(JSON.parse(JSON.stringify(result.providers)), [
-    { provider: "anthropic", text: "anthropic", tooltip: "anthropic: amber\nhaiku amber", status: "amber" },
-  ]);
+  assert.deepEqual(result.dot, { color: "warning", hollow: false });
+  assert.equal(result.tooltip, "1 of 4 providers slower than usual");
+  assert.equal(result.title, "AI providers");
+  assert.equal(result.summary, "1 of 4 providers slower than usual");
+  assert.equal(result.window, "15m");
+  assert.deepEqual(result.windows, ["15m", "1h", "1d"]);
+  const { state, ...shown } = codex;
+  assert.deepEqual(result.providers[0], { ...shown, moreModels: "+1 model" });
+  assert.deepEqual(result.providers[1].learning, { seen: 3, needed: 20, text: "Seen 3 of 20 successful calls" });
+  assert.equal(result.providers[1].spark, null);
+  assert.equal(result.providers[1].status, "");
 });
 
 test("parseStatus reports output that is not status JSON", () => {
-  assert.deepEqual(JSON.parse(JSON.stringify(Model.parseStatus("node: not found"))), {
-    ok: false,
-    error: "status output is not JSON",
-    demo: false,
-    providers: [],
-  });
-  assert.equal(Model.parseStatus('{"class":"green"}').error, "status output has no providers");
+  const notJson = Model.parseStatus("node: not found");
+  assert.equal(notJson.ok, false);
+  assert.equal(notJson.error, "status output is not JSON");
+  assert.deepEqual(plainObject(notJson.dot), { color: "urgent", hollow: true });
+  assert.equal(Model.parseStatus('{"class":"green","providers":[]}').error, "status output has no dot");
+  assert.equal(Model.parseStatus(status({ dot: { color: "purple", hollow: false } })).ok, false);
+  assert.equal(Model.parseStatus(status({ dot: { color: "good", hollow: "yes" } })).ok, false);
 });
 
-test("parseStatus drops unknown classes and bounds count and lengths", () => {
-  const many = Array.from({ length: 12 }, (_, i) => ({ provider: `p${i}`, class: "green" }));
+test("the tooltip is bounded, and markup-shaped text stays plain with control characters removed", () => {
+  assert.equal(Model.parseStatus(status({ tooltip: "t".repeat(9000) })).tooltip.length, 300);
+  const hostile = '<img src="https://example.invalid/tracker">\u0007';
+  assert.equal(Model.parseStatus(status({ tooltip: hostile })).tooltip, '<img src="https://example.invalid/tracker">');
+  assert.equal(Model.parseStatus(status({ tooltip: 7 })).tooltip, "");
+});
+
+test("a hollow dot is a ring and a filled dot is a disc", () => {
+  assert.equal(Model.glyph({ color: "foreground", hollow: true }), "○");
+  assert.equal(Model.glyph({ color: "good", hollow: false }), "●");
+});
+
+test("the normal colour is the theme's green, then color2, else nothing", () => {
+  assert.equal(Model.themeGreen('red = "#f7768e"\ngreen = "#9ece6a"\ncolor2 = "#000000"\n'), "#9ece6a");
+  assert.equal(Model.themeGreen("color2 = '#a8cd76' # comment\n"), "#a8cd76");
+  assert.equal(Model.themeGreen('bright_green = "#b9f27c"\n'), "");
+  assert.equal(Model.themeGreen(""), "");
+});
+
+test("cards are bounded: count, text, sparkline points, details, and cards with a bad dot are dropped", () => {
+  const many = Array.from({ length: 12 }, (_, i) => ({ ...grok, id: `p${i}` }));
   const result = Model.parseStatus(
-    status([
-      { provider: "x".repeat(100), tooltip: "t".repeat(9000), class: "red" },
-      { provider: "bad", class: "purple" },
-      { provider: 7, class: "green" },
-      ...many,
-    ]),
+    status({
+      providers: [
+        { ...codex, sentence: "s".repeat(5000), spark: { points: [1, "2", -3, Infinity, ...Array(20).fill(5)], band: { lowMs: "x", highMs: 2 } }, details: Array(9).fill(codex.details[0]) },
+        { ...codex, dot: { color: "purple", hollow: false } },
+        "not a card",
+        ...many,
+      ],
+    }),
   );
   assert.equal(result.providers.length, 8);
-  assert.equal(result.providers[0].provider.length, 40);
-  assert.equal(result.providers[0].tooltip.length, 4000);
-  assert.equal(result.providers.some((p) => p.provider === "bad"), false);
+  const [first] = result.providers;
+  assert.equal(first.sentence.length, 300);
+  assert.deepEqual(plainObject(first.spark), { points: [1, null, null, null, 5, 5, 5, 5, 5, 5, 5, 5], band: null });
+  assert.equal(first.details.length, 5);
+  assert.equal(result.providers.some((p) => p.dot.color === "purple"), false);
 });
 
-test("markup-shaped text passes through as plain characters, with control characters removed", () => {
+test("card text that looks like markup stays plain", () => {
   const hostile = '<img src="https://example.invalid/tracker">\u0007';
-  const [p] = Model.parseStatus(status([{ provider: hostile, tooltip: hostile, class: "green" }])).providers;
-  assert.equal(p.tooltip, '<img src="https://example.invalid/tracker">');
-  assert.equal(p.text, '<img src="https://example.invalid/tracker">'.slice(0, 40));
+  const [card] = Model.parseStatus(status({ providers: [{ ...codex, name: hostile, sentence: hostile, hint: hostile }] })).providers;
+  assert.equal(card.sentence, '<img src="https://example.invalid/tracker">');
+  assert.equal(card.hint, '<img src="https://example.invalid/tracker">');
+  assert.equal(card.name, '<img src="https://example.invalid/tracker">'.slice(0, 40));
 });
 
-test("each status maps to a theme colour role", () => {
-  assert.deepEqual(
-    ["red", "amber", "green", "idle", "anything"].map(Model.colorRole),
-    ["urgent", "warning", "foreground", "muted", "muted"],
-  );
+test("a learning progress without sane counts is dropped", () => {
+  const [card] = Model.parseStatus(status({ providers: [{ ...grok, learning: { seen: -1, needed: 20, text: "x" } }] })).providers;
+  assert.equal(card.learning, null);
+});
+
+test("sparkline geometry scales reply times and the normal range into the box, and breaks lines at gaps", () => {
+  const spark = { points: [1000, 2000, null, 3000, null, null, null, null, null, null, null, 1000], band: { lowMs: 1000, highMs: 2000, label: "" } };
+  const geometry = plainObject(Model.sparkGeometry(spark, 110, 50, 5));
+  assert.deepEqual(geometry.band, { top: 25, bottom: 45 });
+  assert.deepEqual(geometry.lines, [
+    [
+      { x: 5, y: 45 },
+      { x: 14.090909090909092, y: 25 },
+    ],
+    [{ x: 32.27272727272727, y: 5 }],
+    [{ x: 105, y: 45 }],
+  ]);
+  assert.equal(Model.sparkGeometry({ points: Array(12).fill(null), band: null }, 110, 50, 5), null);
+  const flat = plainObject(Model.sparkGeometry({ points: [800, 800, ...Array(10).fill(null)], band: null }, 110, 50, 5));
+  assert.deepEqual(flat.lines[0].map((p) => p.y), [25, 25]);
 });

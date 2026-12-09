@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -8,33 +9,64 @@ import "Model.js" as Model
 BarWidget {
   id: root
   moduleName: "tracefleet.health"
-  implicitWidth: row.implicitWidth
-  implicitHeight: row.implicitHeight
+  implicitWidth: button.implicitWidth
+  implicitHeight: button.implicitHeight
 
-  property var health: ({ ok: true, error: "", demo: false, providers: [] })
-  property bool loaded: false
+  property var health: Model.parseStatus(JSON.stringify({ dot: { color: "muted", hollow: true } }))
+  property var panelView: health
+  property string window: "15m"
+  property bool popupOpen: false
+  property bool panelQueued: false
+  property var expanded: ({})
+  property string themeGreen: ""
 
-  Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+  function close() { root.popupOpen = false }
 
-  function colorFor(status) {
-    var role = Model.colorRole(status)
+  onPopupOpenChanged: {
+    if (root.popupOpen) root.refreshPanel()
+    else root.expanded = ({})
+  }
+
+  function roleColor(role, fallback) {
+    if (role === "good") return root.themeGreen !== "" ? root.themeGreen : fallback
     if (role === "urgent") return Commons.Color.urgent
     if (role === "warning") return Commons.Color.warning
     if (role === "muted") return Commons.Color.muted
-    return root.bar ? root.bar.barForeground : Commons.Color.foreground
+    return fallback
   }
 
-  function placeholderTooltip() {
-    if (!root.health.ok) return strings.t("unavailable").arg(root.health.error)
-    return strings.t("empty")
+  function chooseWindow(window) {
+    if (window === root.window) return
+    root.window = window
+    root.refreshPanel()
   }
 
-  function tooltipFor(provider) {
-    return root.health.demo ? strings.t("demo") + "\n" + provider.tooltip : provider.tooltip
+  function toggleCard(id, open) {
+    var next = Object.assign({}, root.expanded)
+    next[id] = !open
+    root.expanded = next
   }
 
-  function openWatch() {
-    if (root.bar) root.bar.run("omarchy-launch-floating-terminal-with-presentation tracefleet-health watch")
+  function refreshPanel() {
+    if (panelProc.running) root.panelQueued = true
+    else panelProc.running = true
+  }
+
+  Translations { id: tr; directory: Qt.resolvedUrl("i18n") }
+
+  FileView {
+    path: Commons.Color.currentThemePath + "/colors.toml"
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.themeGreen = Model.themeGreen(text())
+    onFileChanged: reload()
+  }
+
+  ShellIpc {
+    target: "tracefleet.health"
+    function open(): void { root.popupOpen = true }
+    function close(): void { root.popupOpen = false }
+    function toggle(): void { root.popupOpen = !root.popupOpen }
   }
 
   Process {
@@ -42,16 +74,10 @@ BarWidget {
     command: ["tracefleet-health", "status"]
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: {
-        root.health = Model.parseStatus(text)
-        root.loaded = true
-      }
+      onStreamFinished: root.health = Model.parseStatus(text)
     }
     onExited: function(exitCode) {
-      if (exitCode !== 0) {
-        root.health = { ok: false, error: "tracefleet-health exited " + exitCode, demo: false, providers: [] }
-        root.loaded = true
-      }
+      if (exitCode !== 0) root.health = Model.unavailable("tracefleet-health exited " + exitCode)
     }
   }
 
@@ -63,34 +89,73 @@ BarWidget {
     onTriggered: if (!statusProc.running) statusProc.running = true
   }
 
-  Row {
-    id: row
-    anchors.fill: parent
-
-    Repeater {
-      model: root.health.providers
-
-      WidgetButton {
-        required property var modelData
-        bar: root.bar
-        text: "●"
-        foreground: root.colorFor(modelData.status)
-        useActiveColor: false
-        horizontalMargin: 4
-        tooltipText: root.tooltipFor(modelData)
-        onPressed: root.openWatch()
+  Process {
+    id: panelProc
+    command: ["tracefleet-health", "status", "--window", root.window]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var parsed = Model.parseStatus(text)
+        if (!parsed.ok || parsed.window === root.window) root.panelView = parsed
       }
     }
+    onExited: function(exitCode) {
+      if (exitCode !== 0) root.panelView = Model.unavailable("tracefleet-health exited " + exitCode)
+      if (root.panelQueued) {
+        root.panelQueued = false
+        Qt.callLater(root.refreshPanel)
+      }
+    }
+  }
 
-    WidgetButton {
-      visible: root.health.providers.length === 0
-      bar: root.bar
-      text: "○"
-      foreground: root.health.ok ? Commons.Color.muted : Commons.Color.urgent
-      useActiveColor: false
-      horizontalMargin: 4
-      tooltipText: root.placeholderTooltip()
-      onPressed: root.openWatch()
+  Timer {
+    interval: 5000
+    running: root.popupOpen
+    repeat: true
+    onTriggered: root.refreshPanel()
+  }
+
+  WidgetButton {
+    id: button
+    anchors.fill: parent
+    bar: root.bar
+    text: Model.glyph(root.health.dot)
+    foreground: root.roleColor(root.health.dot.color, root.bar ? root.bar.barForeground : Commons.Color.foreground)
+    useActiveColor: false
+    horizontalMargin: 4
+    tooltipText: root.popupOpen ? "" : (root.health.ok ? root.health.tooltip : tr.t("unavailable").arg(root.health.error))
+    onPressed: root.popupOpen = !root.popupOpen
+  }
+
+  PopupCard {
+    id: popup
+    anchorItem: root
+    bar: root.bar
+    owner: root
+    open: root.popupOpen
+    contentWidth: popup.fittedContentWidth(Style.space(470))
+    contentHeight: popup.fittedContentHeight(healthPanel.implicitHeight)
+
+    Flickable {
+      anchors.fill: parent
+      contentWidth: width
+      contentHeight: healthPanel.implicitHeight
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
+      interactive: contentHeight > height
+      ScrollIndicator.vertical: ScrollIndicator {}
+
+      HealthPanel {
+        id: healthPanel
+        width: parent.width
+        view: root.panelView
+        window: root.window
+        expanded: root.expanded
+        colorFor: function(role) { return root.roleColor(role, Commons.Color.popups.text) }
+        strings: tr
+        onWindowChosen: function(window) { root.chooseWindow(window) }
+        onCardToggled: function(id, open) { root.toggleCard(id, open) }
+      }
     }
   }
 }

@@ -8,6 +8,7 @@ import { readCalls } from "../src/store.js";
 
 const NOW = Date.parse("2026-12-08T12:00:00Z");
 const MINUTE = 60_000;
+const WINDOW = 15 * MINUTE;
 
 function call(overrides) {
   return {
@@ -30,60 +31,101 @@ function current(count, overrides = {}) {
   return Array.from({ length: count }, (_, i) => call({ atMs: NOW - i * 10_000, ...overrides }));
 }
 
-function onlyModel(calls) {
-  const [provider] = report(calls, NOW).providers;
+function onlyModel(calls, windowMs = WINDOW) {
+  const [provider] = report(calls, NOW, windowMs).providers;
   return provider.models[0];
 }
 
-test("current calls that match the baseline are green", () => {
+test("current calls that match the baseline are normal", () => {
   const model = onlyModel([...baseline(30), ...current(5)]);
-  assert.equal(model.status, "green");
-  assert.deepEqual(model.reasons, []);
+  assert.equal(model.state, "normal");
+  assert.deepEqual(model.verdicts, []);
   assert.equal(model.learning, false);
 });
 
-test("p95 latency at 1.5x the baseline is amber and at 2x is red", () => {
-  const amber = onlyModel([...baseline(30), ...current(5, { durationMs: 1600 })]);
-  assert.equal(amber.status, "amber");
-  assert.match(amber.reasons[0], /^p95 latency 1\.6x baseline \(1600ms vs 1000ms\)$/);
-  const red = onlyModel([...baseline(30), ...current(5, { durationMs: 2500 })]);
-  assert.equal(red.status, "red");
+test("slow replies at 1.5x the baseline are slower and at 2x are failing", () => {
+  const slower = onlyModel([...baseline(30), ...current(5, { durationMs: 1600 })]);
+  assert.equal(slower.state, "slower");
+  assert.deepEqual(slower.verdicts, [{ metric: "p95Ms", level: "amber", value: 1600, limit: 1000 }]);
+  assert.equal(onlyModel([...baseline(30), ...current(5, { durationMs: 2500 })]).state, "failing");
 });
 
 test("time to first token is compared with its own baseline", () => {
   const model = onlyModel([...baseline(30), ...current(5, { ttftMs: 1100 })]);
-  assert.equal(model.status, "red");
-  assert.match(model.reasons[0], /^time to first token 2\.2x baseline/);
+  assert.equal(model.state, "failing");
+  assert.equal(model.verdicts[0].metric, "ttftP50Ms");
 });
 
-test("error rate is judged on absolute thresholds, even without a baseline", () => {
-  const amber = onlyModel([...current(9), ...current(1, { ok: false })]);
-  assert.equal(amber.status, "amber");
-  assert.equal(amber.learning, true);
-  assert.deepEqual(amber.reasons, ["error rate 10%"]);
-  const red = onlyModel([...current(3), ...current(1, { ok: false })]);
-  assert.equal(red.status, "red");
+test("failure rate is judged on absolute thresholds, even while learning", () => {
+  const slower = onlyModel([...current(9), ...current(1, { ok: false })]);
+  assert.equal(slower.state, "slower");
+  assert.equal(slower.learning, true);
+  assert.deepEqual(slower.verdicts, [{ metric: "errorRate", level: "amber", value: 0.1, limit: null }]);
+  assert.equal(onlyModel([...current(3), ...current(1, { ok: false })]).state, "failing");
 });
 
-test("without enough baseline calls, slow calls stay green and the model is learning", () => {
+test("without enough baseline calls, slow calls are learning, never normal", () => {
   const model = onlyModel([...baseline(19), ...current(5, { durationMs: 9000 })]);
-  assert.equal(model.status, "green");
+  assert.equal(model.state, "learning");
   assert.equal(model.learning, true);
 });
 
-test("fewer than three current calls are never judged", () => {
-  const model = onlyModel([...baseline(30), ...current(2, { ok: false })]);
-  assert.equal(model.status, "green");
-  assert.deepEqual(model.reasons, ["too few calls to judge"]);
+test("only successful baseline calls count toward the minimum", () => {
+  const failedCall = { ok: false, durationMs: null, ttftMs: null };
+  const noSuccesses = [...baseline(25, failedCall), ...current(3, { durationMs: 1500 })];
+  const tooFew = [...baseline(25, failedCall), ...baseline(19), ...current(3, { durationMs: 9000 })];
+  const enough = [...baseline(25, failedCall), ...baseline(20), ...current(3)];
+  assert.equal(onlyModel(noSuccesses).state, "learning");
+  assert.equal(onlyModel(tooFew).state, "learning");
+  assert.equal(onlyModel(enough).state, "normal");
+  assert.equal(onlyModel(baseline(25, failedCall)).state, "learning");
+  const failing = onlyModel([...baseline(25, failedCall), ...current(2, failedCall)]);
+  assert.equal(failing.state, "failing");
+  assert.deepEqual(failing.verdicts, [{ metric: "errorRate", level: "red", value: 1, limit: null }]);
 });
 
-test("a model with no current calls is idle, and calls older than the baseline are ignored", () => {
-  const model = onlyModel([call({ atMs: NOW - 8 * 24 * 60 * MINUTE, durationMs: 99 }), ...baseline(25)]);
-  assert.equal(model.status, "idle");
+test("a new model with a few calls and no baseline is learning, not normal", () => {
+  assert.equal(onlyModel(current(2)).state, "learning");
+  assert.equal(onlyModel(current(5)).state, "learning");
+});
+
+test("a learning model with no calls in the window is still learning, and idle needs a full baseline", () => {
+  assert.equal(onlyModel(baseline(5)).state, "learning");
+  assert.equal(onlyModel(baseline(25)).state, "idle");
+});
+
+test("fewer than three current calls are judged on failures, never on speed", () => {
+  const failed = onlyModel([...baseline(30), ...current(2, { ok: false })]);
+  assert.equal(failed.state, "failing");
+  assert.deepEqual(failed.verdicts, [{ metric: "errorRate", level: "red", value: 1, limit: null }]);
+  const slow = onlyModel([...baseline(30), ...current(2, { durationMs: 9000, ttftMs: 9000 })]);
+  assert.equal(slow.state, "normal");
+  assert.deepEqual(slow.verdicts, []);
+});
+
+test("calls older than the 7 days before the window are ignored", () => {
+  const model = onlyModel([call({ atMs: NOW - WINDOW - 7 * 24 * 60 * MINUTE - MINUTE, durationMs: 99 }), ...baseline(25)]);
   assert.equal(model.baseline.calls, 25);
 });
 
-test("stats report p50, p95, ttft, error rate and cost for each window", () => {
+test("the baseline is the 7 days before the window, so a slow window cannot hide in it", () => {
+  const model = onlyModel([...baseline(200), ...current(40, { durationMs: 1700 })]);
+  assert.equal(model.baseline.calls, 200);
+  assert.equal(model.baseline.p95Ms, 1000);
+  assert.equal(model.state, "slower");
+});
+
+test("a wider window compares more calls against the 7 days before it", () => {
+  const calls = [...baseline(30), ...current(5, { durationMs: 1600 })];
+  const hour = onlyModel(calls, 60 * MINUTE);
+  assert.equal(hour.current.calls, 5);
+  assert.equal(hour.baseline.calls, 30);
+  const day = onlyModel(calls, 24 * 60 * MINUTE);
+  assert.equal(day.current.calls, 35);
+  assert.equal(day.state, "learning");
+});
+
+test("stats report the percentiles, failures and mean cost for the window", () => {
   const durations = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
   const calls = [
     ...durations.map((durationMs, i) => call({ atMs: NOW - i * 1000, durationMs, ttftMs: durationMs / 2, costUsd: 0.25 })),
@@ -92,28 +134,40 @@ test("stats report p50, p95, ttft, error rate and cost for each window", () => {
   const { current: stats } = onlyModel(calls);
   assert.deepEqual(stats, {
     calls: 11,
+    successes: 10,
     errors: 1,
     errorRate: 1 / 11,
+    p10Ms: 100,
     p50Ms: 500,
+    p90Ms: 900,
     p95Ms: 1000,
     ttftP50Ms: 250,
-    costUsd: 2.5,
+    costPerCallUsd: 0.25,
   });
 });
 
-test("a provider takes the worst status of its models, and providers and models are sorted", () => {
+test("the spark has 12 buckets across the window, each the median ok reply time, empty buckets null", () => {
   const calls = [
-    ...baseline(30, { model: "b-model" }),
-    ...current(5, { model: "b-model", durationMs: 1700 }),
-    ...current(5, { model: "a-model" }),
-    ...current(5, { provider: "xai", model: "grok" }),
+    call({ atMs: NOW - 14 * MINUTE, durationMs: 400 }),
+    call({ atMs: NOW - 14 * MINUTE + 1000, durationMs: 800 }),
+    call({ atMs: NOW - 14 * MINUTE + 2000, durationMs: 900 }),
+    call({ atMs: NOW - 10_000, durationMs: 2000 }),
+    call({ atMs: NOW - 5000, ok: false, durationMs: 9000 }),
   ];
-  const result = report(calls, NOW);
+  const { spark } = onlyModel(calls);
+  assert.equal(spark.length, 12);
+  assert.equal(spark[0], 800);
+  assert.equal(spark[11], 2000);
+  assert.deepEqual(spark.slice(1, 11), Array(10).fill(null));
+});
+
+test("providers and their models come back sorted by id", () => {
+  const calls = [...current(3, { provider: "xai", model: "grok" }), ...current(3, { model: "b" }), ...current(3, { model: "a" })];
   assert.deepEqual(
-    result.providers.map((p) => [p.provider, p.status, p.models.map((m) => `${m.model}:${m.status}`)]),
+    report(calls, NOW, WINDOW).providers.map((p) => [p.provider, p.models.map((m) => m.model)]),
     [
-      ["anthropic", "amber", ["a-model:green", "b-model:amber"]],
-      ["xai", "green", ["grok:green"]],
+      ["anthropic", ["a", "b"]],
+      ["xai", ["grok"]],
     ],
   );
 });
@@ -164,12 +218,12 @@ test("a failed call without a duration counts in the error rate and stays out of
   );
   const calls = await readCalls(storePath);
   assert.equal(calls.length, 3);
-  const [provider] = report(calls, NOW).providers;
+  const [provider] = report(calls, NOW, WINDOW).providers;
   const { current } = provider.models[0];
   assert.equal(current.calls, 3);
   assert.equal(current.errors, 1);
   assert.equal(current.errorRate, 1 / 3);
   assert.equal(current.p50Ms, 1000);
   assert.equal(current.p95Ms, 2000);
-  assert.equal(provider.models[0].status, "red");
+  assert.equal(provider.models[0].state, "failing");
 });

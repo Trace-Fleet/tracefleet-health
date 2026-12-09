@@ -1,31 +1,49 @@
-import { minutes, statsLine } from "./format.js";
+import { seconds } from "./view.js";
 
-const COLORS = { green: "32", amber: "33", red: "31", idle: "90" };
+const COLORS = { good: "32", warning: "33", urgent: "31", muted: "90", foreground: "37" };
+const BLOCKS = "▁▂▃▄▅▆▇█";
+const PROGRESS_WIDTH = 20;
 
-function paint(text, status, color) {
-  return color ? `\x1b[${COLORS[status]}m${text}\x1b[0m` : text;
+function paint(text, role, color) {
+  return color ? `\x1b[${COLORS[role]}m${text}\x1b[0m` : text;
 }
 
-function card(provider, healthReport, color) {
-  const lines = [`┌ ${paint("●", provider.status, color)} ${provider.provider}  ${paint(provider.status.toUpperCase(), provider.status, color)}`];
-  for (const model of provider.models) {
-    const notes = [...model.reasons];
-    if (model.learning) notes.push("learning baseline");
-    const suffix = notes.length === 0 ? "" : `  ${notes.join("; ")}`;
-    lines.push(`│ ${paint("●", model.status, color)} ${model.model}  ${paint(model.status, model.status, color)}${suffix}`);
-    lines.push(`│     last ${minutes(healthReport.currentMs).padEnd(4)} ${statsLine(model.current)}`);
-    lines.push(`│     baseline ${statsLine(model.baseline)}`);
-  }
-  lines.push("└");
-  return lines.join("\n");
+function sparkline({ points, band }) {
+  const values = [...points.filter((v) => v !== null), ...(band ? [band.lowMs, band.highMs] : [])];
+  const low = Math.min(...values);
+  const span = Math.max(1, Math.max(...values) - low);
+  const line = points.map((v) => (v === null ? " " : BLOCKS[Math.round(((v - low) / span) * (BLOCKS.length - 1))])).join("");
+  if (!band) return line;
+  const [from, to] = [seconds(band.lowMs), seconds(band.highMs)];
+  return `${line}  ${band.label} ${from === to ? from : `${from}–${to}`}`;
 }
 
-export function renderCards(healthReport, { demo = false, color = false, storePath = "" } = {}) {
-  const days = Math.round(healthReport.baselineMs / 86_400_000);
-  const title = `tracefleet-health  ${healthReport.at.replace("T", " ").slice(0, 19)}Z${demo ? "  DEMO" : ""}`;
-  const subtitle = `last ${minutes(healthReport.currentMs)} vs the ${days} days before  ·  ${storePath}`;
-  if (healthReport.providers.length === 0) {
-    return [title, subtitle, "", "No calls yet. Point Claude Code at the collector to see providers here."].join("\n");
-  }
-  return [title, subtitle, "", ...healthReport.providers.map((p) => card(p, healthReport, color))].join("\n");
+function progress({ seen, needed, text }) {
+  const filled = Math.round(Math.min(1, seen / needed) * PROGRESS_WIDTH);
+  return `${text}  ${"█".repeat(filled)}${"░".repeat(PROGRESS_WIDTH - filled)}`;
+}
+
+function details(items) {
+  const words = items.map((d) => `${d.label} ${d.value}`);
+  return [words.slice(0, 3).join(" · "), words.slice(3).join(" · ")];
+}
+
+function card(c, color) {
+  const subtitle = [c.maker, c.model, c.moreModels].filter((part) => part !== null).join(" · ");
+  const body = [
+    c.sentence,
+    c.spark === null ? null : sparkline(c.spark),
+    c.learning === null ? null : progress(c.learning),
+    c.status,
+    c.hint,
+    ...(c.open ? details(c.details) : []),
+  ].filter((line) => line !== null);
+  const dot = paint(c.dot.hollow ? "○" : "●", c.dot.color, color);
+  return [`┌ ${dot} ${c.name}  ${subtitle}  ${paint(c.pill.toUpperCase(), c.dot.color, color)}`, ...body.map((line) => `│ ${line}`), "└"].join("\n");
+}
+
+export function renderCards(view, { color = false, storePath = "" } = {}) {
+  const at = `${view.at.replace("T", " ").slice(0, 16)} UTC`;
+  const header = [view.title, `last ${view.window}`, at, storePath].filter(Boolean).join("  ·  ");
+  return [header, view.summary, "", ...view.providers.map((c) => card(c, color))].join("\n");
 }
