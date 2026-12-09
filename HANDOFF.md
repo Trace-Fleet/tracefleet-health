@@ -1,0 +1,59 @@
+# tracefleet-health — Handoff
+Owner: Ryan · Started 2026-12-08
+Source of truth: Git. This file is a plan in the repository, not a second store.
+
+## Goal
+Spot when an AI provider the fleet depends on degrades, explain each incident, and show it in a standalone Omarchy app that needs no Grafana or Tempo.
+
+## Decisions
+- Standalone Omarchy app. Terminal app first, then a Tauri desktop app. Both read one shared health engine, so nothing is built twice.
+- First providers: Grok and Claude. Then Codex (OpenAI, on the Lenovo) and Gemini (on the desktop).
+- Same standing rules as tracefleet: see `brain/standing-rules.md`, the comment ban, a regression test with every fix, and the merge gate in `CONTRIBUTING.md`.
+
+## Build order
+1. Repository, rules, CI and merge gate. This commit.
+2. Collector and normaliser for Grok and Claude: receive OTLP over HTTP and map each tool's records onto GenAI span names.
+3. Baselines per provider and model, and a Waybar dot per provider.
+4. Terminal app: provider cards and incidents.
+5. Codex and Gemini, canary runs, and the flight recorder.
+6. Tauri app: live fleet map and replay scrubber.
+
+## Health signals
+- Latency and time to first token per model.
+- Errors, rate limits and retries.
+- Tool-call success and tokens per finished task.
+- Canary runs: one small fixed prompt per provider on a schedule.
+- Provider status feeds: Anthropic, xAI, OpenAI, Google.
+
+## Making sense of it
+- Provider scorecard: speed, reliability, cost per finished task, tool success.
+- Incident grouping with before and after comparison.
+- Fallback hints for the chief-of-staff, traced as decisions.
+- Detection of quiet model swaps behind an unchanged name.
+- Cost burned per incident.
+
+## Bigger ideas
+- Decision quality: did the chief-of-staff pick the right worker the first time?
+- Replay with another model: fork a run at any step, pin tools to their recorded results, compare the two trees, and batch the same step across providers.
+- Flight recorder: an always-on ring buffer of recent spans, frozen by a crash, error spike, red provider, token burn or hotkey, with prompts scrubbed and files mode 0600.
+- Cost-aware routing: task classes, learned best fit, advice before autopilot, never route to an amber or red provider, a savings ledger.
+- Budget guardrails, prompt drift tracking, tool trust scores, a morning fleet weather briefing, opt-in community benchmarks.
+
+## Getting traces in
+- Gemini CLI: `~/.gemini/settings.json` telemetry block with `enabled`, `target: local`, `otlpEndpoint` and `otlpProtocol: http`. The default protocol is gRPC, so set it.
+- Codex: `~/.codex/config.toml` `[otel.trace_exporter.otlp-http]` with the full `/v1/traces` endpoint and `protocol = "binary"`. Keep `log_user_prompt = false`.
+- Check both against each tool's current documentation before relying on them.
+
+## Risks
+- Baselines raise false alarms until they have about a week of data.
+- Canary runs spend tokens on every check.
+- The Lenovo and desktop clocks must agree for span ordering.
+- Prompts stay scrubbed, and prompt logging stays off in every CLI.
+- Each CLI's telemetry format changes; pin a fixture test per version.
+
+## Prior art to evaluate
+Record each one in `NOTICE.md` before borrowing anything.
+- otel-tui (terminal OpenTelemetry viewer), otelite and otel-desktop-viewer (single-binary receivers), otel-viewer (collector, DuckDB and UI in one Tauri window).
+- ArgusLM and llmprobe (synthetic provider probes).
+- agent-observability (record once, replay offline).
+- ai-usagebar, clauchy, waybar-ai-usage (Waybar modules and Omarchy installers).

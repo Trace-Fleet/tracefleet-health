@@ -1,0 +1,45 @@
+# Contributing
+
+## Setup
+
+Install [mise](https://mise.jdx.dev/), then from the repository root:
+
+```sh
+mise install
+pnpm install
+pnpm test
+```
+
+`mise.toml` pins Node 26.14.0 and pnpm 12.26.0. `package.json` requires Node `>=26.14.0`.
+
+## Pull requests
+
+Open work as a draft. Do not mark a pull request ready, and do not merge it, until the merge gate below passes on that head commit.
+
+Use `docs:` or `chore:` for documentation and tooling that do not change runtime behavior. Use `fix:` only when the commit repairs a defect. A `fix` commit must include a regression test in the same pull request. The check is `.github/scripts/check-regression-test.sh`. A documentation-only or otherwise untestable fix uses the `no-regression-test` label instead of a test file.
+
+## CI
+
+On pull requests to `main`:
+
+| Workflow | What it checks |
+| --- | --- |
+| `.github/workflows/test.yml` | `pnpm test` |
+| `.github/workflows/comments.yml` | `node tools/check-comments.js` |
+| `.github/workflows/regression-test.yml` | `fix` commits include a regression test, unless the PR has `no-regression-test` |
+| `.github/workflows/codeql.yml` | CodeQL for `javascript-typescript` and `actions`, query suite `security-extended` |
+
+The comment check fails first-party code under `apps`, `packages`, `tools`, `adapters`, `.claude/hooks`, and `ops` when it finds a comment. Encode the constraint as a lint, a test, a type, or a clearer name instead.
+
+## Merge gate
+
+Checks being green is not enough. Immediately before marking a pull request ready or merging it, on that exact head:
+
+1. Unresolved Bugbot review threads are empty.
+2. Open code-scanning alerts on that head are empty.
+
+If either list is non-empty, stop. Do not mark the pull request ready and do not merge it until the findings are fixed or explicitly waived by a maintainer of the Trace-Fleet organization.
+
+## Secrets
+
+Do not commit `.env`, DSNs, tokens, prompts, or identity attributes. Report vulnerabilities through the [security policy](SECURITY.md), not in a public issue.
