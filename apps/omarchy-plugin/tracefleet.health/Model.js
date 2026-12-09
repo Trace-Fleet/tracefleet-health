@@ -1,10 +1,21 @@
-var STATUSES = ["idle", "green", "learning", "amber", "red"]
-var MAX_PROVIDERS = 8
-var MAX_TEXT = 40
-var MAX_TOOLTIP = 4000
+var ROLES = ["good", "warning", "urgent", "muted", "foreground"]
+var MAX_TOOLTIP = 300
 
 function plain(value, max) {
   return String(value).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, max)
+}
+
+function text(value, max) {
+  return typeof value === "string" ? plain(value, max) : ""
+}
+
+function unavailable(error) {
+  return { ok: false, error: error, demo: false, dot: { color: "urgent", hollow: true }, tooltip: "" }
+}
+
+function parseDot(raw) {
+  if (!raw || typeof raw !== "object" || ROLES.indexOf(raw.color) === -1 || typeof raw.hollow !== "boolean") return null
+  return { color: raw.color, hollow: raw.hollow }
 }
 
 function parseStatus(raw) {
@@ -12,32 +23,23 @@ function parseStatus(raw) {
   try {
     parsed = JSON.parse(String(raw || "").trim())
   } catch (e) {
-    return { ok: false, error: "status output is not JSON", demo: false, providers: [] }
+    return unavailable("status output is not JSON")
   }
-  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.providers)) {
-    return { ok: false, error: "status output has no providers", demo: false, providers: [] }
-  }
-  var providers = []
-  for (var i = 0; i < parsed.providers.length && providers.length < MAX_PROVIDERS; i++) {
-    var p = parsed.providers[i]
-    if (!p || typeof p.provider !== "string" || STATUSES.indexOf(p["class"]) === -1) continue
-    providers.push({
-      provider: plain(p.provider, MAX_TEXT),
-      text: plain(typeof p.text === "string" ? p.text : p.provider, MAX_TEXT),
-      tooltip: plain(typeof p.tooltip === "string" ? p.tooltip : p.provider, MAX_TOOLTIP),
-      status: p["class"]
-    })
-  }
-  return { ok: true, error: "", demo: parsed.demo === true, providers: providers }
+  var dot = parsed && typeof parsed === "object" ? parseDot(parsed.dot) : null
+  if (!dot) return unavailable("status output has no dot")
+  return { ok: true, error: "", demo: parsed.demo === true, dot: dot, tooltip: text(parsed.tooltip, MAX_TOOLTIP) }
 }
 
-function colorRole(status) {
-  if (status === "red") return "urgent"
-  if (status === "amber") return "warning"
-  if (status === "green" || status === "learning") return "foreground"
-  return "muted"
+function glyph(dot) {
+  return dot.hollow ? "○" : "●"
 }
 
-function dot(status) {
-  return status === "learning" ? "○" : "●"
+function themeGreen(colorsToml) {
+  var raw = String(colorsToml || "")
+  var keys = ["green", "color2"]
+  for (var i = 0; i < keys.length; i++) {
+    var match = raw.match(new RegExp("^\\s*" + keys[i] + "\\s*=\\s*[\"']?(#[0-9A-Fa-f]{6})", "m"))
+    if (match) return match[1]
+  }
+  return ""
 }

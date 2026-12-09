@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { report } from "./engine.js";
 import { readCalls } from "./store.js";
-import { statusJson } from "./status.js";
+import { panel, STATES, WINDOWS } from "./view.js";
 import { activeSource, demoPaths } from "./source.js";
 import { runDemo } from "./demo.js";
 import { renderCards } from "./cards.js";
@@ -11,15 +11,24 @@ import { renderCards } from "./cards.js";
 const USAGE = `usage: tracefleet-health <command>
 
   watch [--interval S]        live provider cards in the terminal, redrawn every S seconds (default 2)
-  status                      print provider health as JSON: { at, demo, class, providers: [{ provider, text, tooltip, class }] }
+  status [--window W]         print the health panel as JSON, comparing the last W (15m, 1h or 1d; default 15m)
+                              with the 7 days before it
   demo [--phase-seconds N]    replay a slow provider through an in-process collector: normal, slow (amber), failing (red);
                               while it runs, status reads the demo store
 
 Reads TRACEFLEET_HEALTH_STORE, else $XDG_STATE_HOME/tracefleet-health/calls.jsonl, else ~/.local/state/tracefleet-health/calls.jsonl.`;
 
-async function currentReport() {
+async function currentReport(window = "15m") {
   const source = await activeSource(process.env, homedir());
-  return { source, healthReport: report(await readCalls(source.storePath), Date.now()) };
+  return { source, healthReport: report(await readCalls(source.storePath), Date.now(), WINDOWS[window].ms) };
+}
+
+function windowOption(args) {
+  const index = args.indexOf("--window");
+  if (index === -1) return "15m";
+  const value = args[index + 1];
+  if (!Object.hasOwn(WINDOWS, value)) throw new Error(`--window takes ${Object.keys(WINDOWS).join(", ")}.`);
+  return value;
 }
 
 function secondsOption(args, name, fallback, min) {
@@ -46,9 +55,10 @@ async function watch(args) {
 
 const COMMANDS = {
   watch,
-  status: async () => {
-    const { source, healthReport } = await currentReport();
-    console.log(JSON.stringify(statusJson(healthReport, { demo: source.demo })));
+  status: async (args) => {
+    const window = windowOption(args);
+    const { source, healthReport } = await currentReport(window);
+    console.log(JSON.stringify(panel(healthReport, { window, demo: source.demo })));
   },
   demo: async (args) => {
     const phaseMs = secondsOption(args, "--phase-seconds", 20, 0) * 1000;
@@ -60,7 +70,7 @@ const COMMANDS = {
       sleep,
       onPhase: async (phase) => {
         const { healthReport } = await currentReport();
-        const line = healthReport.providers.flatMap((p) => p.models.map((m) => `${m.model} ${m.status}`));
+        const line = healthReport.providers.flatMap((p) => p.models.map((m) => `${m.model} ${STATES[m.state].pill}`));
         console.log(`phase ${phase.name}: ${line.join(", ")}`);
       },
     });

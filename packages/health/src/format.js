@@ -16,11 +16,5 @@ export function minutes(valueMs) {
 }
 
 export function statsLine(stats) {
-  return `${stats.calls} ${stats.calls === 1 ? "call" : "calls"}  p50 ${ms(stats.p50Ms)}  p95 ${ms(stats.p95Ms)}  ttft ${ms(stats.ttftP50Ms)}  errors ${percent(stats.errorRate)}  cost ${usd(stats.costUsd)}`;
-}
-
-export function modelLabel(model) {
-  const notes = [...model.reasons];
-  if (model.learning && model.status !== "learning") notes.push("learning baseline");
-  return notes.length === 0 ? `${model.model} ${model.status}` : `${model.model} ${model.status}: ${notes.join("; ")}`;
+  return `${stats.calls} ${stats.calls === 1 ? "call" : "calls"}  p50 ${ms(stats.p50Ms)}  p95 ${ms(stats.p95Ms)}  ttft ${ms(stats.ttftP50Ms)}  errors ${percent(stats.errorRate)}  cost/call ${usd(stats.costPerCallUsd)}`;
 }

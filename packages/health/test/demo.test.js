@@ -17,9 +17,9 @@ test("demo walks haiku from green to amber to red through the collector, then ha
 
   assert.deepEqual(stdout.trim().split("\n"), [
     `demo store ${join(dir, "demo", "calls.jsonl")}`,
-    "phase normal: claude-haiku-5-5 green, claude-sonnet-5-5 green",
-    "phase slow: claude-haiku-5-5 amber, claude-sonnet-5-5 green",
-    "phase failing: claude-haiku-5-5 red, claude-sonnet-5-5 green",
+    "phase normal: claude-haiku-5-5 Normal, claude-sonnet-5-5 Normal",
+    "phase slow: claude-haiku-5-5 Slower than usual, claude-sonnet-5-5 Normal",
+    "phase failing: claude-haiku-5-5 Failing, claude-sonnet-5-5 Normal",
     "demo done; status reads the real store again",
   ]);
 
@@ -30,7 +30,7 @@ test("demo walks haiku from green to amber to red through the collector, then ha
   await assert.rejects(access(join(dir, "calls.jsonl")));
 
   const { stdout: after } = await run(process.execPath, [MAIN, "status"], { env });
-  assert.deepEqual(JSON.parse(after).providers, []);
+  assert.equal(JSON.parse(after).state, "idle");
   assert.equal(JSON.parse(after).demo, false);
 });
 

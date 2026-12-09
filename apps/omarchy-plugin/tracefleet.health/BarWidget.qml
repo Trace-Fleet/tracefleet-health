@@ -8,29 +8,28 @@ import "Model.js" as Model
 BarWidget {
   id: root
   moduleName: "tracefleet.health"
-  implicitWidth: row.implicitWidth
-  implicitHeight: row.implicitHeight
+  implicitWidth: button.implicitWidth
+  implicitHeight: button.implicitHeight
 
-  property var health: ({ ok: true, error: "", demo: false, providers: [] })
-  property bool loaded: false
+  property var health: ({ ok: true, error: "", demo: false, dot: { color: "muted", hollow: true }, tooltip: "" })
+  property string themeGreen: ""
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
-  function colorFor(status) {
-    var role = Model.colorRole(status)
+  FileView {
+    path: Commons.Color.currentThemePath + "/colors.toml"
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.themeGreen = Model.themeGreen(text())
+    onFileChanged: reload()
+  }
+
+  function colorFor(role) {
+    if (role === "good") return root.themeGreen !== "" ? root.themeGreen : Commons.Color.foreground
     if (role === "urgent") return Commons.Color.urgent
     if (role === "warning") return Commons.Color.warning
     if (role === "muted") return Commons.Color.muted
     return root.bar ? root.bar.barForeground : Commons.Color.foreground
-  }
-
-  function placeholderTooltip() {
-    if (!root.health.ok) return strings.t("unavailable").arg(root.health.error)
-    return strings.t("empty")
-  }
-
-  function tooltipFor(provider) {
-    return root.health.demo ? strings.t("demo") + "\n" + provider.tooltip : provider.tooltip
   }
 
   function openWatch() {
@@ -42,16 +41,10 @@ BarWidget {
     command: ["tracefleet-health", "status"]
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: {
-        root.health = Model.parseStatus(text)
-        root.loaded = true
-      }
+      onStreamFinished: root.health = Model.parseStatus(text)
     }
     onExited: function(exitCode) {
-      if (exitCode !== 0) {
-        root.health = { ok: false, error: "tracefleet-health exited " + exitCode, demo: false, providers: [] }
-        root.loaded = true
-      }
+      if (exitCode !== 0) root.health = Model.unavailable("tracefleet-health exited " + exitCode)
     }
   }
 
@@ -63,34 +56,15 @@ BarWidget {
     onTriggered: if (!statusProc.running) statusProc.running = true
   }
 
-  Row {
-    id: row
+  WidgetButton {
+    id: button
     anchors.fill: parent
-
-    Repeater {
-      model: root.health.providers
-
-      WidgetButton {
-        required property var modelData
-        bar: root.bar
-        text: Model.dot(modelData.status)
-        foreground: root.colorFor(modelData.status)
-        useActiveColor: false
-        horizontalMargin: 4
-        tooltipText: root.tooltipFor(modelData)
-        onPressed: root.openWatch()
-      }
-    }
-
-    WidgetButton {
-      visible: root.health.providers.length === 0
-      bar: root.bar
-      text: "○"
-      foreground: root.health.ok ? Commons.Color.muted : Commons.Color.urgent
-      useActiveColor: false
-      horizontalMargin: 4
-      tooltipText: root.placeholderTooltip()
-      onPressed: root.openWatch()
-    }
+    bar: root.bar
+    text: Model.glyph(root.health.dot)
+    foreground: root.colorFor(root.health.dot.color)
+    useActiveColor: false
+    horizontalMargin: 4
+    tooltipText: root.health.ok ? root.health.tooltip : strings.t("unavailable").arg(root.health.error)
+    onPressed: root.openWatch()
   }
 }

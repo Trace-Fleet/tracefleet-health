@@ -4,66 +4,61 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("../tracefleet.health/Model.js", import.meta.url), "utf8");
-const Model = vm.runInNewContext(`${source}\n({ parseStatus, colorRole, dot })`);
+const Model = vm.runInNewContext(`${source}\n({ parseStatus, glyph, themeGreen })`);
 
-function status(providers, extra = {}) {
-  return JSON.stringify({ at: "2026-12-08T12:00:00Z", demo: false, class: "green", providers, ...extra });
+function plainObject(value) {
+  return JSON.parse(JSON.stringify(value));
 }
 
-test("parseStatus keeps each provider's text, tooltip and status", () => {
-  const result = Model.parseStatus(
-    status([{ provider: "anthropic", text: "anthropic", tooltip: "anthropic: amber\nhaiku amber", class: "amber" }], { demo: true }),
-  );
-  assert.equal(result.ok, true);
-  assert.equal(result.demo, true);
-  assert.deepEqual(JSON.parse(JSON.stringify(result.providers)), [
-    { provider: "anthropic", text: "anthropic", tooltip: "anthropic: amber\nhaiku amber", status: "amber" },
-  ]);
+function status(extra = {}) {
+  return JSON.stringify({
+    at: "2026-12-08T12:00:00Z",
+    demo: false,
+    window: "15m",
+    summary: "1 of 4 providers slower than usual",
+    tooltip: "1 of 4 providers slower than usual",
+    state: "slower",
+    dot: { color: "warning", hollow: false },
+    providers: [],
+    ...extra,
+  });
+}
+
+test("parseStatus keeps the bar dot, its tooltip and the demo flag", () => {
+  assert.deepEqual(plainObject(Model.parseStatus(status({ demo: true }))), {
+    ok: true,
+    error: "",
+    demo: true,
+    dot: { color: "warning", hollow: false },
+    tooltip: "1 of 4 providers slower than usual",
+  });
 });
 
 test("parseStatus reports output that is not status JSON", () => {
-  assert.deepEqual(JSON.parse(JSON.stringify(Model.parseStatus("node: not found"))), {
-    ok: false,
-    error: "status output is not JSON",
-    demo: false,
-    providers: [],
-  });
-  assert.equal(Model.parseStatus('{"class":"green"}').error, "status output has no providers");
+  const notJson = Model.parseStatus("node: not found");
+  assert.equal(notJson.ok, false);
+  assert.equal(notJson.error, "status output is not JSON");
+  assert.deepEqual(plainObject(notJson.dot), { color: "urgent", hollow: true });
+  assert.equal(Model.parseStatus('{"class":"green","providers":[]}').error, "status output has no dot");
+  assert.equal(Model.parseStatus(status({ dot: { color: "purple", hollow: false } })).ok, false);
+  assert.equal(Model.parseStatus(status({ dot: { color: "good", hollow: "yes" } })).ok, false);
 });
 
-test("parseStatus drops unknown classes and bounds count and lengths", () => {
-  const many = Array.from({ length: 12 }, (_, i) => ({ provider: `p${i}`, class: "green" }));
-  const result = Model.parseStatus(
-    status([
-      { provider: "x".repeat(100), tooltip: "t".repeat(9000), class: "red" },
-      { provider: "bad", class: "purple" },
-      { provider: 7, class: "green" },
-      ...many,
-    ]),
-  );
-  assert.equal(result.providers.length, 8);
-  assert.equal(result.providers[0].provider.length, 40);
-  assert.equal(result.providers[0].tooltip.length, 4000);
-  assert.equal(result.providers.some((p) => p.provider === "bad"), false);
-});
-
-test("markup-shaped text passes through as plain characters, with control characters removed", () => {
+test("the tooltip is bounded, and markup-shaped text stays plain with control characters removed", () => {
+  assert.equal(Model.parseStatus(status({ tooltip: "t".repeat(9000) })).tooltip.length, 300);
   const hostile = '<img src="https://example.invalid/tracker">\u0007';
-  const [p] = Model.parseStatus(status([{ provider: hostile, tooltip: hostile, class: "green" }])).providers;
-  assert.equal(p.tooltip, '<img src="https://example.invalid/tracker">');
-  assert.equal(p.text, '<img src="https://example.invalid/tracker">'.slice(0, 40));
+  assert.equal(Model.parseStatus(status({ tooltip: hostile })).tooltip, '<img src="https://example.invalid/tracker">');
+  assert.equal(Model.parseStatus(status({ tooltip: 7 })).tooltip, "");
 });
 
-test("each status maps to a theme colour role", () => {
-  assert.deepEqual(
-    ["red", "amber", "learning", "green", "idle", "anything"].map(Model.colorRole),
-    ["urgent", "warning", "foreground", "foreground", "muted", "muted"],
-  );
+test("a hollow dot is a ring and a filled dot is a disc", () => {
+  assert.equal(Model.glyph({ color: "foreground", hollow: true }), "○");
+  assert.equal(Model.glyph({ color: "good", hollow: false }), "●");
 });
 
-test("a learning provider stays on the bar as a hollow ring, never a filled dot", () => {
-  const [p] = Model.parseStatus(status([{ provider: "xai", class: "learning" }])).providers;
-  assert.equal(p.status, "learning");
-  assert.equal(Model.dot(p.status), "○");
-  assert.deepEqual(["green", "amber", "red", "idle"].map(Model.dot), ["●", "●", "●", "●"]);
+test("the normal colour is the theme's green, then color2, else nothing", () => {
+  assert.equal(Model.themeGreen('red = "#f7768e"\ngreen = "#9ece6a"\ncolor2 = "#000000"\n'), "#9ece6a");
+  assert.equal(Model.themeGreen("color2 = '#a8cd76' # comment\n"), "#a8cd76");
+  assert.equal(Model.themeGreen('bright_green = "#b9f27c"\n'), "");
+  assert.equal(Model.themeGreen(""), "");
 });

@@ -4,12 +4,12 @@
   "name": "Fleet health",
   "version": "0.1.0",
   "author": "tracefleet",
-  "description": "One dot per AI provider: green, amber or red against its baseline",
+  "description": "One dot for all AI providers: green, a ring while learning, amber, red or grey",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },
   "barWidget": {
     "displayName": "Fleet health",
-    "description": "One dot per AI provider: green, amber or red against its baseline",
+    "description": "One dot for all AI providers: green, a ring while learning, amber, red or grey",
     "category": "System",
     "allowMultiple": false,
     "defaultSection": "right"

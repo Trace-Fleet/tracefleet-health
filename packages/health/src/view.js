@@ -1,0 +1,168 @@
+import { POLICY } from "./engine.js";
+import { PROVIDERS } from "./providers.js";
+
+const MINUTE = 60_000;
+
+export const STATES = {
+  failing: { rank: 4, alert: true, pill: "Failing", phrase: "failing", dot: { color: "urgent", hollow: false } },
+  slower: { rank: 3, alert: true, pill: "Slower than usual", phrase: "slower than usual", dot: { color: "warning", hollow: false } },
+  learning: { rank: 2, alert: false, pill: "Still learning", phrase: "still learning", dot: { color: "foreground", hollow: true } },
+  normal: { rank: 1, alert: false, pill: "Normal", phrase: "normal", dot: { color: "good", hollow: false } },
+  idle: { rank: 0, alert: false, pill: "Not reporting", phrase: "not reporting", dot: { color: "muted", hollow: false } },
+};
+
+export const WINDOWS = {
+  "15m": { ms: 15 * MINUTE, words: "the last 15 minutes" },
+  "1h": { ms: 60 * MINUTE, words: "the last hour" },
+  "1d": { ms: 24 * 60 * MINUTE, words: "the last day" },
+};
+
+const LATENCY_SENTENCES = {
+  p95Ms: (value, usual) => `Slow replies take ${seconds(value)}, normally ${seconds(usual)}.`,
+  ttftP50Ms: (value, usual) => `Replies start after ${seconds(value)}, normally ${seconds(usual)}.`,
+};
+
+const DETAILS = [
+  { label: "Typical reply", help: "Half of replies finish faster than this.", value: (s) => seconds(s.p50Ms) },
+  { label: "Slow replies", help: "1 in 20 replies takes longer than this.", value: (s) => seconds(s.p95Ms) },
+  { label: "Starts answering", help: "How long a reply takes to begin arriving.", value: (s) => seconds(s.ttftP50Ms) },
+  { label: "Failed calls", help: "Calls that ended in an error, out of every call in this window.", value: (s) => `${s.errors} of ${s.calls}` },
+  { label: "Cost per call", help: "What one call costs on average, as the tool reports it.", value: (s) => cost(s.costPerCallUsd) },
+];
+
+export function seconds(ms) {
+  if (ms === null) return "–";
+  if (ms < 50) return "under 0.1 s";
+  return ms >= 10_000 ? `${Math.round(ms / 1000)} s` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+function cost(usd) {
+  if (usd === null) return "–";
+  const cents = usd * 100;
+  if (cents >= 100) return `≈ $${usd.toFixed(2)}`;
+  if (cents >= 10) return `≈ ${Math.round(cents)}¢`;
+  if (cents >= 1) return `≈ ${cents.toFixed(1)}¢`;
+  return cents >= 0.01 ? `≈ ${cents.toFixed(2)}¢` : "under 0.01¢";
+}
+
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+function listWords(words) {
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+}
+
+function failures({ calls, errors }) {
+  if (errors === 0) return "No failures.";
+  if (errors === calls) return calls === 1 ? "The only call failed." : `All ${calls} calls failed.`;
+  return `${errors} of ${calls} calls failed.`;
+}
+
+function sentence(model, windowWords) {
+  if (model === null || model.current.calls + model.baseline.calls === 0) return "No calls in the last 7 days.";
+  if (model.current.calls === 0) return `No calls in ${windowWords}.`;
+  const { current, baseline } = model;
+  const latency = model.verdicts.find((v) => v.metric in LATENCY_SENTENCES);
+  const typical =
+    current.p50Ms === null
+      ? ""
+      : model.learning
+        ? `Replies take ${seconds(current.p50Ms)}.`
+        : `Replies take ${seconds(current.p50Ms)}, normally ${seconds(baseline.p50Ms)}.`;
+  const speed = latency ? LATENCY_SENTENCES[latency.metric](latency.value, latency.limit) : typical;
+  return [speed, failures(current)].filter(Boolean).join(" ");
+}
+
+function leadModel(models) {
+  return models.reduce(
+    (lead, m) =>
+      lead === null ||
+      STATES[m.state].rank > STATES[lead.state].rank ||
+      (STATES[m.state].rank === STATES[lead.state].rank && m.current.calls > lead.current.calls)
+        ? m
+        : lead,
+    null,
+  );
+}
+
+function card(provider, models, windowWords) {
+  const lead = leadModel(models);
+  const state = lead === null ? "idle" : lead.state;
+  const others = models.filter((m) => m !== lead && m.current.calls + m.baseline.calls > 0).length;
+  const hasPoints = lead !== null && lead.spark.some((point) => point !== null);
+  return {
+    id: provider.id,
+    name: provider.name,
+    maker: provider.maker,
+    model: lead === null ? null : lead.model,
+    moreModels: others === 0 ? null : `+${plural(others, "model", "models")}`,
+    state,
+    pill: STATES[state].pill,
+    dot: STATES[state].dot,
+    open: STATES[state].alert,
+    sentence: sentence(lead, windowWords),
+    spark:
+      state === "learning" || !hasPoints
+        ? null
+        : {
+            points: lead.spark,
+            band: lead.learning ? null : { lowMs: lead.baseline.p10Ms, highMs: lead.baseline.p90Ms, label: "Normal range" },
+          },
+    learning:
+      state === "learning"
+        ? {
+            seen: lead.baseline.calls,
+            needed: POLICY.minBaselineCalls,
+            text: `Seen ${lead.baseline.calls} of ${POLICY.minBaselineCalls} calls`,
+          }
+        : null,
+    details: DETAILS.map((d) => ({ label: d.label, value: lead === null ? "–" : d.value(lead.current), help: d.help })),
+    status: null,
+    hint: null,
+  };
+}
+
+function hint(card, cards) {
+  if (!STATES[card.state].alert) return null;
+  const healthy = cards.filter((c) => c.state === "normal").map((c) => c.name);
+  if (healthy.length === 0) return null;
+  return `${listWords(healthy)} ${healthy.length === 1 ? "is" : "are"} working normally.`;
+}
+
+function summary(cards) {
+  const count = (state) => cards.filter((c) => c.state === state).length;
+  const total = cards.length;
+  const problems = ["failing", "slower", "learning"].filter((s) => count(s) > 0);
+  if (problems.length > 0) {
+    const [first, ...rest] = problems;
+    return [`${count(first)} of ${plural(total, "provider", "providers")} ${STATES[first].phrase}`, ...rest.map((s) => `${count(s)} ${STATES[s].phrase}`)].join(", ");
+  }
+  const normal = count("normal");
+  if (normal === total) return `All ${plural(total, "provider", "providers")} normal`;
+  if (normal === 0) return "No provider is reporting";
+  return `${normal} of ${plural(total, "provider", "providers")} normal, ${total - normal} not reporting`;
+}
+
+export function panel(healthReport, { window, demo = false }) {
+  const byId = new Map(healthReport.providers.map((p) => [p.provider, p.models]));
+  const known = new Set(PROVIDERS.map((p) => p.id));
+  const unknown = [...byId.keys()].filter((id) => !known.has(id)).map((id) => ({ id, name: id, maker: id }));
+  const windowWords = WINDOWS[window].words;
+  const unsorted = [...PROVIDERS, ...unknown].map((p) => card(p, byId.get(p.id) ?? [], windowWords));
+  const cards = unsorted.toSorted((a, b) => STATES[b.state].rank - STATES[a.state].rank);
+  const state = cards.reduce((worst, c) => (STATES[c.state].rank > STATES[worst].rank ? c.state : worst), "idle");
+  const line = summary(cards);
+  return {
+    at: healthReport.at,
+    demo,
+    window,
+    windows: Object.keys(WINDOWS),
+    title: "AI providers",
+    summary: line,
+    tooltip: demo ? `Demo data. ${line}` : line,
+    state,
+    dot: STATES[state].dot,
+    providers: cards.map((c) => ({ ...c, hint: hint(c, cards) })),
+  };
+}

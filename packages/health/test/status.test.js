@@ -31,40 +31,57 @@ async function storeWith(calls) {
   return storePath;
 }
 
-async function status(storePath) {
-  const { stdout } = await run(process.execPath, [MAIN, "status"], {
+async function status(storePath, args = []) {
+  const { stdout } = await run(process.execPath, [MAIN, "status", ...args], {
     env: { ...process.env, TRACEFLEET_HEALTH_STORE: storePath },
   });
   return JSON.parse(stdout);
 }
 
-test("status prints one entry per provider with text, tooltip and class", async () => {
+test("status prints the panel: worst state, summary and a card per provider", async () => {
   const baseline = Array.from({ length: 25 }, (_, i) => apiCall(3600 + i * 60));
   const slow = Array.from({ length: 4 }, (_, i) => apiCall(i * 30, { durationMs: 2000 }));
   const grok = Array.from({ length: 3 }, (_, i) => apiCall(i * 30, { provider: "xai", model: "grok-5" }));
   const result = await status(await storeWith([...baseline, ...slow, ...grok]));
 
-  assert.equal(result.class, "red");
+  assert.equal(result.window, "15m");
+  assert.equal(result.state, "failing");
+  assert.deepEqual(result.dot, { color: "urgent", hollow: false });
+  assert.equal(result.summary, "1 of 4 providers failing, 1 still learning");
   assert.deepEqual(
-    result.providers.map(({ provider, text, class: c }) => [provider, text, c]),
+    result.providers.map((p) => [p.name, p.state]),
     [
-      ["anthropic", "anthropic", "red"],
-      ["xai", "xai", "learning"],
+      ["Claude", "failing"],
+      ["Grok", "learning"],
+      ["Codex", "idle"],
+      ["Gemini", "idle"],
     ],
   );
-  const lines = result.providers[0].tooltip.split("\n");
-  assert.equal(lines[0], "anthropic: red");
-  assert.equal(lines[1], "claude-haiku-5-5 red: p95 latency 2.2x baseline (2000ms vs 900ms)");
-  assert.equal(lines[2], "  last 15m: 4 calls  p50 2.0s  p95 2.0s  ttft 800ms  errors 0%  cost $0.0040");
-  assert.equal(lines[3], "  baseline 7d: 25 calls  p50 900ms  p95 900ms  ttft 800ms  errors 0%  cost $0.0250");
-  assert.equal(result.providers[1].tooltip.split("\n")[1], "grok-5 learning");
+  assert.equal(result.providers[0].sentence, "Slow replies take 2.0 s, normally 0.9 s. No failures.");
+  assert.equal(result.providers[0].spark.points.length, 12);
 });
 
-test("status with no store prints no providers and class idle", async () => {
+test("--window changes the comparison window", async () => {
+  const older = Array.from({ length: 25 }, (_, i) => apiCall(2 * 86_400 + i * 60));
+  const lastHalfHour = Array.from({ length: 4 }, (_, i) => apiCall(1800 + i * 30));
+  const store = await storeWith([...older, ...lastHalfHour]);
+  assert.equal((await status(store)).providers[0].sentence, "No calls in the last 15 minutes.");
+  const hour = await status(store, ["--window", "1h"]);
+  assert.equal(hour.window, "1h");
+  assert.equal(hour.providers[0].state, "normal");
+  await assert.rejects(run(process.execPath, [MAIN, "status", "--window", "2w"], { env: { ...process.env, TRACEFLEET_HEALTH_STORE: store } }), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /--window takes 15m, 1h, 1d/);
+    return true;
+  });
+});
+
+test("status with no store reports every provider as not reporting", async () => {
   const dir = await mkdtemp(join(tmpdir(), "tfh-status-"));
   const result = await status(join(dir, "missing.jsonl"));
-  assert.equal(result.class, "idle");
-  assert.deepEqual(result.providers, []);
+  assert.equal(result.state, "idle");
+  assert.equal(result.summary, "No provider is reporting");
+  assert.deepEqual(result.providers.map((p) => p.state), ["idle", "idle", "idle", "idle"]);
 });
 
 test("an unknown command prints usage and exits 2", async () => {
