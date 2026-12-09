@@ -185,6 +185,8 @@ importers:
 
   .: {}
 
+  apps/omarchy-plugin: {}
+
   packages/collector: {}
 
   packages/health:
