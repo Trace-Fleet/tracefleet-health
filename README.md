@@ -16,6 +16,10 @@ Status: early, and working for Claude Code, Grok Build and Antigravity CLI on on
 
 Codex, canary runs and the Tauri app are not built yet. See [HANDOFF.md](HANDOFF.md) for the plan and the build order.
 
+## Help
+
+The [help docs](docs/README.md) cover installing, reading the panel, an FAQ and troubleshooting.
+
 ## Run
 
 [mise](https://mise.jdx.dev/) reads [`mise.toml`](mise.toml), which pins Node 26.14.0 and pnpm 12.26.0.
