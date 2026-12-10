@@ -11,6 +11,7 @@ import { parseLogsRequest } from "../src/otlp.js";
 
 const FIXTURES = new URL("./fixtures/claude-code-2.1.340/", import.meta.url);
 const GROK_FIXTURES = new URL("./fixtures/grok-1.0.106/", import.meta.url);
+const ANTIGRAVITY_FIXTURES = new URL("./fixtures/antigravity-1.5.27/", import.meta.url);
 const IDENTITY_KEYS = [
   "user.id",
   "user.email",
@@ -28,6 +29,39 @@ async function fixture(name) {
 async function grokFixture(name) {
   return readFile(new URL(name, GROK_FIXTURES));
 }
+
+async function antigravityFixture(name) {
+  return readFile(new URL(name, ANTIGRAVITY_FIXTURES));
+}
+
+function antigravityCall(fields) {
+  return {
+    source: "antigravity",
+    provider: "google",
+    model: "gemini-4-neon",
+    ok: true,
+    cacheCreationTokens: 0,
+    costUsd: null,
+    statusCode: null,
+    error: null,
+    attempt: null,
+    ...fields,
+  };
+}
+
+const ANTIGRAVITY_FAILURE = {
+  ok: false,
+  at: "2026-12-10T00:04:07.108Z",
+  durationMs: null,
+  ttftMs: null,
+  inputTokens: 0,
+  outputTokens: 0,
+  reasoningTokens: 0,
+  cacheReadTokens: 0,
+  error: "generator_error",
+  sessionId: "00000000-0000-4000-8000-000000000009",
+  requestId: null,
+};
 
 async function startCollector(t) {
   const dir = await mkdtemp(join(tmpdir(), "tfh-collector-"));
@@ -377,6 +411,62 @@ test("real Grok protobuf metrics are accepted and store nothing", async (t) => {
   const response = await collector.post("/v1/metrics", await grokFixture("metrics.pb"), "application/x-protobuf");
   assert.equal(response.status, 200);
   assert.equal(await collector.readStore(), "");
+});
+
+test("real Antigravity usage logs store one google call each, from protobuf and from JSON", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post("/v1/logs", await antigravityFixture("logs-plain.pb"), "application/x-protobuf");
+  await collector.post("/v1/logs", await antigravityFixture("logs-tool.json"));
+
+  assert.deepEqual(await collector.storedCalls(), [
+    antigravityCall({
+      at: "2026-12-10T00:02:57.170Z",
+      durationMs: 2072,
+      ttftMs: 2028,
+      inputTokens: 15164,
+      outputTokens: 15,
+      reasoningTokens: 13,
+      cacheReadTokens: 0,
+      sessionId: "00000000-0000-4000-8000-000000000001",
+      requestId: "fake4-fake4-fake4-fake4",
+    }),
+    antigravityCall({
+      at: "2026-12-10T00:03:11.490Z",
+      durationMs: 3348,
+      ttftMs: 3170,
+      inputTokens: 2399,
+      outputTokens: 81,
+      reasoningTokens: 30,
+      cacheReadTokens: 12961,
+      sessionId: "00000000-0000-4000-8000-000000000005",
+      requestId: "fake8-fake8-fake8-fake8",
+    }),
+  ]);
+});
+
+test("a failed Antigravity call is stored under the model name an earlier success gave its placeholder", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post("/v1/logs", await antigravityFixture("logs-tool.json"));
+  await collector.post("/v1/logs", await antigravityFixture("logs-error.json"));
+  const calls = await collector.storedCalls();
+  assert.deepEqual(calls[1], antigravityCall(ANTIGRAVITY_FAILURE));
+});
+
+test("a failed Antigravity call before any success keeps the placeholder model name", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post("/v1/logs", await antigravityFixture("logs-error.json"));
+  assert.deepEqual(await collector.storedCalls(), [antigravityCall({ ...ANTIGRAVITY_FAILURE, model: "MODEL_PLACEHOLDER_M534" })]);
+});
+
+test("an Antigravity reply with no streaming time takes as long as its first token", async (t) => {
+  const collector = await startCollector(t);
+  const body = JSON.parse(await antigravityFixture("logs-tool.json"));
+  for (const record of body.resourceLogs.flatMap((r) => r.scopeLogs.flatMap((s) => s.logRecords))) {
+    record.attributes = record.attributes.filter((a) => a.key !== "antigravity.streaming_duration_ms");
+  }
+  await collector.post("/v1/logs", JSON.stringify(body));
+  const [call] = await collector.storedCalls();
+  assert.deepEqual([call.ok, call.durationMs, call.ttftMs], [true, 3170, 3170]);
 });
 
 test("truncated protobuf logs get 400 and store nothing", async (t) => {

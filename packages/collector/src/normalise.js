@@ -77,6 +77,44 @@ function grokCodeCall(event, outcome) {
   });
 }
 
+function antigravityModel(attributes, modelNames) {
+  const requested = stringOrNull(attributes["gen_ai.request.model"]);
+  const responded = stringOrNull(attributes["gen_ai.response.model"]);
+  if (requested === null || responded === null) return responded;
+  if (responded === requested) return modelNames.get(requested) ?? responded;
+  modelNames.set(requested, responded);
+  return responded;
+}
+
+function antigravityCall(event, modelNames) {
+  const attributes = event.attributes;
+  const error = cappedError(attributes["error.type"]);
+  const ttftMs = numberOrNull(attributes["gen_ai.server.time_to_first_token_ms"]) || null;
+  const shared = {
+    model: antigravityModel(attributes, modelNames),
+    duration_ms: ttftMs === null ? null : ttftMs + (numberOrNull(attributes["antigravity.streaming_duration_ms"]) ?? 0),
+    input_tokens: attributes["gen_ai.usage.input_tokens"],
+    output_tokens: attributes["gen_ai.usage.output_tokens"],
+    cache_read_tokens: attributes["gen_ai.usage.cache_read.input_tokens"],
+    cache_creation_tokens: attributes["gen_ai.usage.cache_creation.input_tokens"],
+    "session.id": attributes["gen_ai.conversation.id"],
+  };
+  return apiCall(
+    { ...event, attributes: shared },
+    {
+      source: "antigravity",
+      provider: "google",
+      ok: error === null,
+      ttftMs,
+      reasoningTokens: numberOrNull(attributes["antigravity.usage.thinking_output_tokens"]),
+      costUsd: null,
+      error,
+      attempt: null,
+      requestId: stringOrNull(attributes["gen_ai.response.id"]),
+    },
+  );
+}
+
 function microsToUsd(value) {
   const micros = numberOrNull(value);
   return micros === null ? null : micros / 1e6;
@@ -95,12 +133,13 @@ const API_CALL_FROM_EVENT = {
     grokCodeCall(event, { ok: true, costUsd: microsToUsd(event.attributes.cost_usd_micros), error: null }),
   "grok_code.api_error": (event) =>
     grokCodeCall(event, { ok: false, costUsd: null, error: cappedError(event.attributes.error_category) }),
+  "antigravity.gen_ai.usage": antigravityCall,
 };
 
-export function toApiCalls(events) {
+export function toApiCalls(events, modelNames = new Map()) {
   return events.flatMap((event) => {
     if (!Object.hasOwn(API_CALL_FROM_EVENT, event.name)) return [];
-    const call = API_CALL_FROM_EVENT[event.name](event);
+    const call = API_CALL_FROM_EVENT[event.name](event, modelNames);
     return call === null ? [] : [call];
   });
 }

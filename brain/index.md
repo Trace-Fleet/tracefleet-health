@@ -1,6 +1,7 @@
 # Brain
 
 ## Codebase
+- [[codebase/antigravity-otlp]]
 - [[codebase/api-call]]
 - [[codebase/claude-code-otlp]]
 - [[codebase/grok-otlp]]
