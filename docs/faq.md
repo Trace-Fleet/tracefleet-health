@@ -10,7 +10,7 @@ That tool has sent no calls to the collector. Either you have not used it yet, o
 
 ## Does it store my prompts or replies?
 
-No. The collector keeps one line per call with these fields only: the tool, the provider, the model, whether the call worked, the error message (at most 500 characters), timings, token counts, cost, and session and request IDs. It drops user and organization identity before anything is written. Claude Code sends no prompt text unless you turn that on, and the installer turns off Grok's settings that would send prompts, replies, or tool content.
+No. The collector keeps one line per call with these fields only: the tool, the provider, the model, whether the call worked, the error message (at most 500 characters), timings, token counts, cost, and session and request IDs. It drops user and organization identity before anything is written. Claude Code sends no prompt text unless you turn that on, the installer turns off Grok's settings that would send prompts, replies, or tool content, and Antigravity's call events carry no prompt or reply text.
 
 ## Where is the data kept?
 
@@ -30,7 +30,9 @@ Each provider needs 20 successful calls in the last 7 days. With normal daily us
 
 ## Which tools does it watch?
 
-Today it watches Claude Code and Grok Build. The panel also has cards for Codex and Gemini, which show "Not reporting" until support for them is added.
+Today it watches Claude Code (the Claude card), Grok Build (the Grok card), and Antigravity CLI (the Gemini card). The Codex card shows "Not reporting" until support for Codex is added.
+
+Antigravity can also run Claude models. Those calls go through Google, so they appear on the Gemini card with the Claude model's name.
 
 ## Why does the dot not change when I use the 1d toggle?
 

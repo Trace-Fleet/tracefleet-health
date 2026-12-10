@@ -19,10 +19,11 @@
 
 	- **Claude Code.** `~/.claude/settings.json` has an `env` block with `CLAUDE_CODE_ENABLE_TELEMETRY` set to `"1"` and `OTEL_EXPORTER_OTLP_ENDPOINT` set to `"http://127.0.0.1:4318"`. Start a new Claude Code session after any change.
 	- **Grok Build.** `~/.grok/config.toml` has a `[telemetry]` table with `otel_enabled = true` and `otel_endpoint = "http://127.0.0.1:4318"`.
+	- **Antigravity CLI.** `~/.config/uwsm/env.d/50-tracefleet-health` exists, and `echo $ANTIGRAVITY_OTEL_ENABLED` in a new terminal prints `1`. If it prints nothing, log out and back in.
 
 4. If a setting is missing, run `./ops/install.sh` again from the repository folder.
 
-Codex and Gemini show "Not reporting" until support for them is added.
+Codex shows "Not reporting" until support for it is added.
 
 ## The command `tracefleet-health` is not found
 
