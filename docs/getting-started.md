@@ -38,14 +38,15 @@ You can run the installer again at any time. It changes only what is different a
 | `~/.claude/settings.json` | Adds four keys to its `env` block, so Claude Code sends its telemetry to the collector. Your other settings stay as they are. |
 | `~/.grok/config.toml` | Adds telemetry keys to its `[telemetry]` table, so Grok Build sends its telemetry to the collector. The installer skips this step if `~/.grok` does not exist. |
 | `~/.config/uwsm/env.d/50-tracefleet-health` | Adds the settings that make Antigravity CLI send its telemetry to the collector. Antigravity reads them only from your login environment, so log out and back in once after installing. The installer skips this step if `~/.gemini/antigravity-cli` does not exist. |
+| `~/.codex/config.toml` | Adds two keys to its `[otel]` table, so Codex CLI sends its telemetry to the collector with prompts left out. The installer skips this step if `~/.codex` does not exist. |
 | `~/.config/omarchy/plugins/tracefleet.health` | Links the bar widget into Omarchy and puts it on the right side of the bar. |
 
-Claude Code does not send prompt text unless you turn that on yourself, and the installer turns off Grok's settings that would send prompts, replies, or tool content. Only call details reach the collector.
+Claude Code does not send prompt text unless you turn that on yourself, and the installer turns off Grok's settings that would send prompts, replies, or tool content. Codex sends the arguments and output of its tools along with the call details, and has prompts turned off. The collector keeps only call details and drops the rest.
 
 ## Check that it works
 
 1. Look at the Omarchy bar. A dot appears near the tray.
-2. Make one call with Claude Code, Grok Build, or Antigravity CLI.
+2. Make one call with Claude Code, Grok Build, Antigravity CLI, or Codex CLI.
 3. Run:
 
 	```sh
@@ -72,6 +73,6 @@ While the demo runs, the panel reads demo data, and its title says so. When the 
 ./ops/install.sh --uninstall
 ```
 
-The uninstall removes the command, the service, the bar widget, the four Claude Code keys, the Grok telemetry keys, and the Antigravity login settings file. It keeps your recorded calls in `~/.local/state/tracefleet-health/`. Delete that folder if you want them gone too.
+The uninstall removes the command, the service, the bar widget, the four Claude Code keys, the Grok telemetry keys, the Antigravity login settings file, and the two Codex keys. It keeps your recorded calls in `~/.local/state/tracefleet-health/`. Delete that folder if you want them gone too.
 
 Add `--dry-run` to preview the uninstall first.
