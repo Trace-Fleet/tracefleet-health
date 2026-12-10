@@ -12,7 +12,7 @@ Status: early, and working for Claude Code, Grok Build, Antigravity CLI and Code
 - `tracefleet-health demo` replays a provider going slow and then failing, so you can watch the alerts without a real outage.
 - An Omarchy bar widget shows one dot for all providers, coloured by the worst one: green when all is normal, a hollow ring while still learning, amber when slower or failing more often than usual, red when failing or very slow, and grey when nothing is reporting.
 - Clicking the dot opens a popup with a card per provider, worst first. Each card says in a plain sentence how replies compare with normal, and the 15m, 1h and 1d toggle changes the window. Amber and red cards open with their details, what the provider's own status page says, and the names of the providers that are working normally.
-- `ops/install.sh` sets up the collector as a user service, the `tracefleet-health` command, the bar widget and the Grok and Antigravity telemetry settings. `--uninstall` removes them.
+- `ops/install.sh` sets up the collector as a user service, the `tracefleet-health` command, the bar widget and the Grok, Antigravity and Codex telemetry settings. `--uninstall` removes them.
 
 Canary runs and the Tauri app are not built yet. See [HANDOFF.md](HANDOFF.md) for the plan and the build order.
 
@@ -79,6 +79,8 @@ exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/logs", protocol 
 Claude Code calls are stored with provider `anthropic`, Grok calls with `xai`, Antigravity calls with `google` and Codex calls with `openai`. Antigravity calls show on the Gemini card.
 
 `ops/install.sh` makes this permanent: it puts the Grok settings under `[telemetry]` in `~/.grok/config.toml` (or `$GROK_HOME/config.toml`), with every content gate off, and `--uninstall` removes only those keys. Environment variables still win over the file.
+
+It does the same for Codex: the two `[otel]` keys above go into `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`), unless that folder is missing.
 
 Antigravity has no settings file for telemetry, so `ops/install.sh` puts its variables in `~/.config/uwsm/env.d/50-tracefleet-health`, which Omarchy reads at login. `--uninstall` removes that file.
 
