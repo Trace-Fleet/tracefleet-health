@@ -123,6 +123,17 @@ test("an oversized feed is unavailable", async (t) => {
   assert.deepEqual(result, { anthropic: null });
 });
 
+test("a feed whose connection drops partway is unavailable", async (t) => {
+  const server = await feedServer((_, response) => {
+    response.writeHead(200, { "content-length": "5000" });
+    response.write("{", () => setTimeout(() => response.destroy(), 20));
+  });
+  t.after(server.close);
+  const dir = join(await mkdtemp(join(tmpdir(), "tfh-feeds-")), "feeds");
+  const result = await providerStatuses([provider(server.url)], { dir, nowMs: NOW });
+  assert.deepEqual(result, { anthropic: null });
+});
+
 test("providers without a feed are skipped", async () => {
   const dir = join(await mkdtemp(join(tmpdir(), "tfh-feeds-")), "feeds");
   assert.deepEqual(await providerStatuses([{ id: "mistral", maker: "mistral" }], { dir, nowMs: NOW }), {});
