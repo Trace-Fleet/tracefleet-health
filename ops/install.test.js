@@ -53,6 +53,7 @@ async function sandbox() {
   delete env.XDG_STATE_HOME;
   delete env.TRACEFLEET_HEALTH_STORE;
   delete env.GROK_HOME;
+  delete env.CODEX_HOME;
   const install = (...args) => run("bash", [SCRIPT, ...args], { env });
   const calls = () => readFile(log, "utf8").then((t) => t.trim().split("\n"), () => []);
   return { home, bin, env, install, calls };
@@ -363,3 +364,79 @@ test("install skips Antigravity when there is no Antigravity home", async () => 
   assert.match(stdout, /skipped Antigravity telemetry: .*antigravity-cli not found/);
   await assert.rejects(stat(join(home, ".config/uwsm")));
 });
+
+const CODEX_KEYS = `log_user_prompt = false
+exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/logs", protocol = "json" } }`;
+
+const CODEX_CONFIG = `model = "gpt-6.2-astra"
+model_reasoning_effort = "high"
+[tui]
+screen_reader_detection_done = true
+`;
+
+async function withCodexConfig(text) {
+  const box = await sandbox();
+  await mkdir(join(box.home, ".codex"));
+  const path = join(box.home, ".codex/config.toml");
+  if (text !== null) await writeFile(path, text, { mode: 0o600 });
+  return { ...box, path };
+}
+
+test("install adds Codex's otel table, a second run changes nothing, and uninstall restores the file", async () => {
+  const { install, path } = await withCodexConfig(CODEX_CONFIG);
+  const dry = await install("--dry-run");
+  assert.match(dry.stdout, /^\+\[otel\]$/m);
+  assert.equal(await readFile(path, "utf8"), CODEX_CONFIG);
+
+  await install();
+  assert.deepEqual(await modeAndText(path), { mode: 0o600, text: `${CODEX_CONFIG}\n[otel]\n${CODEX_KEYS}\n` });
+  const second = await install();
+  assert.match(second.stdout, /unchanged .*\.codex\/config\.toml/);
+
+  await install("--uninstall");
+  assert.deepEqual(await modeAndText(path), { mode: 0o600, text: CODEX_CONFIG });
+});
+
+test("install keeps the user's other otel keys, and so does uninstall", async () => {
+  const { install, path } = await withCodexConfig(`[otel]\nenvironment = "home"\nlog_user_prompt = true\n\n[tui]\nx = 1\n`);
+  await install();
+  const [prompt, exporter] = CODEX_KEYS.split("\n");
+  assert.equal(await readFile(path, "utf8"), `[otel]\nenvironment = "home"\n${prompt}\n${exporter}\n\n[tui]\nx = 1\n`);
+  await install("--uninstall");
+  assert.equal(await readFile(path, "utf8"), `[otel]\nenvironment = "home"\n\n[tui]\nx = 1\n`);
+});
+
+test("install creates a private Codex config when there is none, and uninstall removes it again", async () => {
+  const { install, path } = await withCodexConfig(null);
+  await install();
+  assert.deepEqual(await modeAndText(path), { mode: 0o600, text: `[otel]\n${CODEX_KEYS}\n` });
+  await install("--uninstall");
+  await assert.rejects(stat(path));
+});
+
+test("install skips Codex when there is no Codex home", async () => {
+  const { home, install } = await sandbox();
+  const { stdout } = await install();
+  assert.match(stdout, /skipped Codex telemetry: .*\.codex not found/);
+  await assert.rejects(stat(join(home, ".codex")));
+  assert.match((await install("--uninstall")).stdout, /absent .*\.codex\/config\.toml/);
+});
+
+for (const text of [
+  `otel.environment = "home"\n`,
+  `otel = { environment = "home" }\n`,
+  `[otel]\nenvironment = "home"\n[otel.exporter."otlp-http"]\nendpoint = "http://elsewhere/v1/logs"\n`,
+  `[ otel . exporter . otlp-http ]\nendpoint = "http://elsewhere/v1/logs"\n`,
+  `[otel]\nexporter.otlp-http.endpoint = "http://elsewhere/v1/logs"\n`,
+]) {
+  test(`a Codex exporter set another way stops install before anything is written: ${text.split("\n").at(-2)} (${text.length})`, async () => {
+    const { home, install, path } = await withCodexConfig(text);
+    await assert.rejects(install(), (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /\.codex\/config\.toml sets otel outside a \[otel\] table/);
+      return true;
+    });
+    assert.equal(await readFile(path, "utf8"), text);
+    await assert.rejects(stat(join(home, ".local/bin/tracefleet-health")));
+  });
+}
