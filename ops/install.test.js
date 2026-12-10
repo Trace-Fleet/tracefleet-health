@@ -313,3 +313,53 @@ test("--dry-run shows the Grok config diff and writes nothing", async () => {
   assert.match(stdout, /^\+otel_protocol = "http\/protobuf"$/m);
   assert.equal(await readFile(path, "utf8"), GROK_CONFIG);
 });
+
+const AGY_ENV = `export ANTIGRAVITY_OTEL_ENABLED=1
+export ANTIGRAVITY_OTEL_LOGS_EXPORTER=otlp
+export ANTIGRAVITY_OTEL_TRACES_EXPORTER=none
+export ANTIGRAVITY_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+`;
+
+async function withAntigravity() {
+  const box = await sandbox();
+  await mkdir(join(box.home, ".gemini/antigravity-cli"), { recursive: true });
+  return { ...box, path: join(box.home, ".config/uwsm/env.d/50-tracefleet-health") };
+}
+
+test("install writes Antigravity's session variables, a second run changes nothing, and uninstall removes the file", async () => {
+  const { home, install, path } = await withAntigravity();
+  const neighbour = join(home, ".config/uwsm/env.d/20-mine");
+  await mkdir(join(home, ".config/uwsm/env.d"), { recursive: true });
+  await writeFile(neighbour, "export MINE=1\n");
+
+  const first = await install();
+  assert.match(first.stdout, /updated .*uwsm\/env\.d\/50-tracefleet-health/);
+  assert.match(first.stdout, /log out and back in/);
+  assert.deepEqual(await modeAndText(path), { mode: 0o644, text: AGY_ENV });
+  const { stdout } = await run("sh", ["-euc", `. "${path}"; echo $ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT`]);
+  assert.equal(stdout, "http://127.0.0.1:4318\n");
+
+  const second = await install();
+  assert.match(second.stdout, /unchanged .*50-tracefleet-health/);
+
+  await install("--uninstall");
+  await assert.rejects(stat(path));
+  assert.equal(await readFile(neighbour, "utf8"), "export MINE=1\n");
+  const again = await install("--uninstall");
+  assert.match(again.stdout, /absent .*50-tracefleet-health/);
+});
+
+test("--dry-run shows the Antigravity variables and writes nothing", async () => {
+  const { install, path } = await withAntigravity();
+  const { stdout } = await install("--dry-run");
+  assert.match(stdout, /^\+export ANTIGRAVITY_OTEL_ENABLED=1$/m);
+  await assert.rejects(stat(path));
+});
+
+test("install skips Antigravity when there is no Antigravity home", async () => {
+  const { home, install } = await sandbox();
+  const { stdout } = await install();
+  assert.match(stdout, /skipped Antigravity telemetry: .*antigravity-cli not found/);
+  await assert.rejects(stat(join(home, ".config/uwsm")));
+});
