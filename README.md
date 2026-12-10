@@ -4,17 +4,17 @@ tracefleet-health watches the AI providers a multi-agent fleet depends on, such 
 
 It is a standalone app for the [Omarchy](https://omarchy.org) desktop. It does not need Grafana or Tempo. A terminal app comes first, then a Tauri desktop app, and both read one shared health engine. It is a sibling of [tracefleet](https://github.com/Trace-Fleet/tracefleet), which records and replays chief-of-staff to worker runs.
 
-Status: early, and working for Claude Code and Grok Build on one machine. What works today:
+Status: early, and working for Claude Code, Grok Build and Antigravity CLI on one machine. What works today:
 
-- The collector stores every Claude Code and Grok Build API call it receives.
+- The collector stores every Claude Code, Grok Build and Antigravity CLI API call it receives.
 - The health engine compares each model's last 15 minutes, hour or day with the 7 days before it and rates it normal, slower than usual or failing. A model with fewer than 20 successful calls to compare with is still learning, never normal.
 - `tracefleet-health watch` shows provider cards in the terminal, and `tracefleet-health status` prints the same health as JSON.
 - `tracefleet-health demo` replays a provider going slow and then failing, so you can watch the alerts without a real outage.
 - An Omarchy bar widget shows one dot for all providers, coloured by the worst one: green when all is normal, a hollow ring while still learning, amber when slower or failing more often than usual, red when failing or very slow, and grey when nothing is reporting.
 - Clicking the dot opens a popup with a card per provider, worst first. Each card says in a plain sentence how replies compare with normal, and the 15m, 1h and 1d toggle changes the window. Amber and red cards open with their details, what the provider's own status page says, and the names of the providers that are working normally.
-- `ops/install.sh` sets up the collector as a user service, the `tracefleet-health` command, the bar widget and Grok's telemetry settings. `--uninstall` removes them.
+- `ops/install.sh` sets up the collector as a user service, the `tracefleet-health` command, the bar widget and the Grok and Antigravity telemetry settings. `--uninstall` removes them.
 
-Codex, Gemini, canary runs and the Tauri app are not built yet. See [HANDOFF.md](HANDOFF.md) for the plan and the build order.
+Codex, canary runs and the Tauri app are not built yet. See [HANDOFF.md](HANDOFF.md) for the plan and the build order.
 
 ## Run
 
@@ -58,9 +58,21 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 ```
 
-Claude Code calls are stored with provider `anthropic` and Grok calls with provider `xai`.
+Point Antigravity CLI at it:
+
+```sh
+export ANTIGRAVITY_OTEL_ENABLED=1
+export ANTIGRAVITY_OTEL_LOGS_EXPORTER=otlp
+export ANTIGRAVITY_OTEL_TRACES_EXPORTER=none
+export ANTIGRAVITY_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+```
+
+Claude Code calls are stored with provider `anthropic`, Grok calls with `xai` and Antigravity calls with `google`. Antigravity calls show on the Gemini card.
 
 `ops/install.sh` makes this permanent: it puts the Grok settings under `[telemetry]` in `~/.grok/config.toml` (or `$GROK_HOME/config.toml`), with every content gate off, and `--uninstall` removes only those keys. Environment variables still win over the file.
+
+Antigravity has no settings file for telemetry, so `ops/install.sh` puts its variables in `~/.config/uwsm/env.d/50-tracefleet-health`, which Omarchy reads at login. `--uninstall` removes that file.
 
 ## How it fits together
 
@@ -69,7 +81,7 @@ flowchart LR
   grok["Grok Build"] --> collector
   claude["Claude Code"] --> collector
   codex["Codex, over Tailscale"] --> collector
-  gemini["Gemini CLI"] --> collector
+  gemini["Antigravity CLI"] --> collector
   collector["Collector and normaliser: OTLP in, GenAI span names out"] --> store["Local span store"]
   store --> engine["Health engine: baselines, incidents, routing, flight recorder"]
   canaries["Canaries and provider status feeds"] --> engine

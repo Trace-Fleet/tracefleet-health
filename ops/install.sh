@@ -21,6 +21,8 @@ SETTINGS="$HOME/.claude/settings.json"
 PORT=4318
 GROK_DIR="${GROK_HOME:-$HOME/.grok}"
 GROK_CONFIG="$GROK_DIR/config.toml"
+AGY_DIR="$HOME/.gemini/antigravity-cli"
+AGY_ENV="$HOME/.config/uwsm/env.d/50-tracefleet-health"
 GROK_KEYS="otel_enabled = true
 otel_logs_exporter = \"otlp\"
 otel_metrics_exporter = \"none\"
@@ -137,6 +139,16 @@ grok_config_conflict() {
   awk '/^[ \t]*\[/ { exit 1 } /^[ \t]*"?telemetry"?[ \t]*[.=]/ { found = 1; exit 0 } END { exit !found }' "$GROK_CONFIG"
 }
 
+agy_env() {
+  cat <<EOF
+export ANTIGRAVITY_OTEL_ENABLED=1
+export ANTIGRAVITY_OTEL_LOGS_EXPORTER=otlp
+export ANTIGRAVITY_OTEL_TRACES_EXPORTER=none
+export ANTIGRAVITY_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:$PORT
+EOF
+}
+
 CHANGED=()
 
 sync_file() {
@@ -231,6 +243,7 @@ uninstall() {
   else
     sync_file "$GROK_CONFIG" 644 grok_config_without_otel
   fi
+  remove_path "$AGY_ENV"
   $DRY_RUN && echo "dry run: nothing was written"
   return 0
 }
@@ -254,6 +267,11 @@ if [[ -d "$GROK_DIR" ]]; then
 else
   echo "skipped Grok telemetry: $GROK_DIR not found"
 fi
+if [[ -d "$AGY_DIR" ]]; then
+  sync_file "$AGY_ENV" 644 agy_env
+else
+  echo "skipped Antigravity telemetry: $AGY_DIR not found"
+fi
 
 if $DRY_RUN; then
   echo "would run: systemctl --user daemon-reload (if the unit changed), systemctl --user enable --now $UNIT_NAME"
@@ -272,3 +290,6 @@ else
 fi
 omarchy bar put tracefleet.health --section right
 echo "installed; start new Claude Code and Grok sessions to pick up the telemetry settings"
+if [[ " ${CHANGED[*]} " == *" $AGY_ENV "* ]]; then
+  echo "log out and back in for Antigravity to pick up its settings"
+fi

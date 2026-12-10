@@ -17,6 +17,8 @@ verify-collector claude   <run> [prompt]   run real Claude Code (claude -p, haik
                                            via env and --settings so ~/.claude/settings.json cannot redirect it
 verify-collector grok     <run> [prompt]   run real Grok Build (grok -p) exporting OTLP protobuf logs and metrics to the instance,
                                            with every content gate off and a leader socket inside the run dir
+verify-collector antigravity <run> [prompt]
+                                           run real Antigravity CLI (agy -p, gemini-4-neon-low) exporting OTLP protobuf logs to the instance
 verify-collector store    <run>            print the instance's calls.jsonl and copy it into evidence
 verify-collector cleanup  <run>            stop the instance this run started; keeps <run>/evidence
 EOF
@@ -203,6 +205,36 @@ cmd_grok() {
   echo "evidence $dir"
 }
 
+cmd_antigravity() {
+  local run port dir prompt code
+  run=$(run_dir "${1:-}")
+  prompt="${2:-Reply with exactly the word: ok}"
+  command -v agy >/dev/null || die "agy CLI is not on PATH"
+  port=$(cat "$run/port")
+  dir=$(next_evidence "$run" "antigravity")
+  echo "$prompt" >"$dir/prompt.txt"
+  agy --version >"$dir/agy-version.txt"
+  local telemetry=(
+    ANTIGRAVITY_OTEL_ENABLED=1
+    ANTIGRAVITY_OTEL_LOGS_EXPORTER=otlp
+    ANTIGRAVITY_OTEL_TRACES_EXPORTER=none
+    ANTIGRAVITY_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+    ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$port"
+    ANTIGRAVITY_OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf
+    ANTIGRAVITY_OTEL_EXPORTER_OTLP_LOGS_ENDPOINT="http://127.0.0.1:$port/v1/logs"
+  )
+  printf '%s\n' "${telemetry[@]}" >"$dir/env.txt"
+  set +e
+  (cd "$dir" && env "${telemetry[@]}" agy --model gemini-4-neon-low -p "$prompt") \
+    </dev/null >"$dir/stdout.txt" 2>"$dir/stderr.txt"
+  code=$?
+  set -e
+  echo "$code" >"$dir/exit_code"
+  sleep 2
+  echo "agy exit $code, stdout: $(head -c 200 "$dir/stdout.txt")"
+  echo "evidence $dir"
+}
+
 cmd_store() {
   local run store dir
   run=$(run_dir "${1:-}")
@@ -235,6 +267,7 @@ case "${1:-}" in
   post) shift; cmd_post "$@" ;;
   claude) shift; cmd_claude "$@" ;;
   grok) shift; cmd_grok "$@" ;;
+  antigravity) shift; cmd_antigravity "$@" ;;
   store) shift; cmd_store "$@" ;;
   cleanup) shift; cmd_cleanup "$@" ;;
   *) usage; exit 2 ;;
