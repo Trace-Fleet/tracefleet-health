@@ -12,6 +12,7 @@ import { parseLogsRequest } from "../src/otlp.js";
 const FIXTURES = new URL("./fixtures/claude-code-2.1.340/", import.meta.url);
 const GROK_FIXTURES = new URL("./fixtures/grok-1.0.106/", import.meta.url);
 const ANTIGRAVITY_FIXTURES = new URL("./fixtures/antigravity-1.5.27/", import.meta.url);
+const CODEX_FIXTURES = new URL("./fixtures/codex-0.175.0/", import.meta.url);
 const IDENTITY_KEYS = [
   "user.id",
   "user.email",
@@ -62,6 +63,31 @@ const ANTIGRAVITY_FAILURE = {
   sessionId: "00000000-0000-4000-8000-000000000009",
   requestId: null,
 };
+
+async function codexFixture(name) {
+  return readFile(new URL(name, CODEX_FIXTURES), "utf8");
+}
+
+function codexCall(fields) {
+  return {
+    source: "codex",
+    provider: "openai",
+    model: "gpt-6.2-astra",
+    ok: true,
+    inputTokens: null,
+    outputTokens: null,
+    reasoningTokens: null,
+    cacheReadTokens: null,
+    cacheCreationTokens: null,
+    ttftMs: null,
+    costUsd: null,
+    statusCode: null,
+    error: null,
+    attempt: null,
+    requestId: null,
+    ...fields,
+  };
+}
 
 async function startCollector(t) {
   const dir = await mkdtemp(join(tmpdir(), "tfh-collector-"));
@@ -467,6 +493,96 @@ test("an Antigravity reply with no streaming time takes as long as its first tok
   await collector.post("/v1/logs", JSON.stringify(body));
   const [call] = await collector.storedCalls();
   assert.deepEqual([call.ok, call.durationMs, call.ttftMs], [true, 3170, 3170]);
+});
+
+test("a real Codex call split across two requests is timed from its request, and the warm-up is not a call", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post("/v1/logs", await codexFixture("plain-request.json"));
+  assert.deepEqual(await collector.storedCalls(), []);
+  await collector.post("/v1/logs", await codexFixture("plain-reply.json"));
+  assert.deepEqual(await collector.storedCalls(), [
+    codexCall({
+      at: "2026-12-10T21:42:41.655Z",
+      durationMs: 2079,
+      ttftMs: 2021,
+      inputTokens: 21254,
+      outputTokens: 5,
+      reasoningTokens: 0,
+      cacheReadTokens: 13568,
+      cacheCreationTokens: 0,
+      sessionId: "00000000-0000-4000-8000-000000000001",
+    }),
+  ]);
+});
+
+test("a real Codex turn with a tool stores one call per model request and none of the tool's text", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post("/v1/logs", await codexFixture("tool.json"));
+  const calls = await collector.storedCalls();
+  assert.deepEqual(
+    calls.map((call) => [call.ok, call.at, call.durationMs, call.ttftMs, call.outputTokens]),
+    [
+      [true, "2026-12-10T21:42:52.077Z", 3239, 2810, 36],
+      [true, "2026-12-10T21:42:54.174Z", 2004, 1900, 6],
+    ],
+  );
+  const text = await collector.readStore();
+  for (const key of ["email", "account", "arguments", "output\"", "prompt"]) assert.ok(!text.includes(key), `store holds ${key}`);
+});
+
+test("a real Codex call the model refuses is a failed call with its message", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post("/v1/logs", await codexFixture("refused.json"));
+  assert.deepEqual(await collector.storedCalls(), [
+    codexCall({
+      model: "gpt-6.2-nonexistent",
+      ok: false,
+      at: "2026-12-10T21:43:57.442Z",
+      durationMs: 297,
+      error: "The 'gpt-6.2-nonexistent' model is not supported when using Codex with a ChatGPT account.",
+      sessionId: "00000000-0000-4000-8000-000000000004",
+    }),
+  ]);
+});
+
+test("a real Codex reply that drops partway fails, and so does each HTTPS retry, but not a WebSocket reconnect", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post("/v1/logs", await codexFixture("dropped.json"));
+  const calls = await collector.storedCalls();
+  assert.deepEqual(
+    calls.map((call) => [call.ok, call.at, call.durationMs, call.attempt, call.error.slice(0, 37)]),
+    [
+      [false, "2026-12-10T21:44:23.599Z", 5833, null, "stream disconnected before completion"],
+      [false, "2026-12-10T21:44:29.788Z", 10, 1, "error sending request"],
+      [false, "2026-12-10T21:44:30.003Z", 0, 2, "error sending request"],
+    ],
+  );
+});
+
+test("a Codex call over HTTPS is timed from when its request was sent, and model list fetches are not calls", async (t) => {
+  const collector = await startCollector(t);
+  const event = (attributes) => ({
+    timeUnixNano: "0",
+    eventName: "event otel/src/events/session_telemetry.rs:1",
+    attributes: Object.entries(attributes).map(([key, value]) => ({ key, value: { stringValue: value } })),
+  });
+  const shared = { model: "gpt-6.2-astra", "conversation.id": "c1" };
+  const request = { ...shared, "event.name": "codex.api_request", endpoint: "/responses" };
+  const logRecords = [
+    event({ "event.name": "codex.api_request", endpoint: "/models", duration_ms: "900", "error.message": "error sending request" }),
+    event({ ...request, "event.timestamp": "2026-12-10T10:00:01.000Z", duration_ms: "400", "http.response.status_code": "503", attempt: "0" }),
+    event({ ...request, "event.timestamp": "2026-12-10T10:00:02.000Z", duration_ms: "300", "http.response.status_code": "200", attempt: "1" }),
+    event({ ...shared, "event.name": "codex.sse_event", "event.kind": "response.completed", "event.timestamp": "2026-12-10T10:00:03.000Z", ttft_ms: "500" }),
+  ];
+  await collector.post("/v1/logs", JSON.stringify({ resourceLogs: [{ scopeLogs: [{ logRecords }] }] }));
+  const calls = await collector.storedCalls();
+  assert.deepEqual(
+    calls.map((call) => [call.ok, call.durationMs, call.statusCode, call.attempt, call.error]),
+    [
+      [false, 400, 503, 1, null],
+      [true, 1300, null, null, null],
+    ],
+  );
 });
 
 test("truncated protobuf logs get 400 and store nothing", async (t) => {

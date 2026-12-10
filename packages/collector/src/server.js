@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { parseLogsRequest } from "./otlp.js";
-import { toApiCalls } from "./normalise.js";
+import { createMemory, toApiCalls } from "./normalise.js";
 import { decodeLogsRequest } from "./protobuf.js";
 
 const PROTOCOL_FIX =
@@ -49,9 +49,9 @@ async function readBody(request) {
   return Buffer.concat(chunks);
 }
 
-function apiCallsFrom(format, body, modelNames) {
+function apiCallsFrom(format, body, memory) {
   try {
-    return toApiCalls(parseLogsRequest(format.logsRequest(body)), modelNames);
+    return toApiCalls(parseLogsRequest(format.logsRequest(body)), memory);
   } catch (error) {
     if (error instanceof BadRequest) throw error;
     throw new BadRequest("Body is not an OTLP logs request.");
@@ -66,13 +66,13 @@ async function appendCalls(storePath, calls) {
 }
 
 export function createCollector({ storePath }) {
-  const modelNames = new Map();
+  const memory = createMemory();
   const ignore = async (request, format) => {
     format.check(await readBody(request));
   };
   const routes = {
     "POST /v1/logs": async (request, format) => {
-      await appendCalls(storePath, apiCallsFrom(format, await readBody(request), modelNames));
+      await appendCalls(storePath, apiCallsFrom(format, await readBody(request), memory));
     },
     "POST /v1/metrics": ignore,
     "POST /v1/traces": ignore,
