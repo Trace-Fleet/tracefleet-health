@@ -1,0 +1,9 @@
+{
+  "Could not read provider health.": "Kunne ikke læse udbydernes tilstand.",
+  "No provider is reporting.": "Ingen udbyder rapporterer.",
+  "Quit": "Afslut",
+  "Refresh": "Opdater",
+  "Refresh the board": "Opdater tavlen",
+  "Show or hide the shortcuts": "Vis eller skjul genvejene",
+  "The status was not JSON.": "Statussen var ikke JSON."
+}

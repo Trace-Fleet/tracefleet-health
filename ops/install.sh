@@ -17,6 +17,11 @@ LAUNCHER="$HOME/.local/bin/tracefleet-health"
 UNIT="$HOME/.config/systemd/user/$UNIT_NAME"
 PLUGIN_LINK="$HOME/.config/omarchy/plugins/tracefleet.health"
 PLUGIN_DIR="$REPO/apps/omarchy-plugin/tracefleet.health"
+APP_DIR="$REPO/apps/fleet-health"
+FLEET_BIN="$HOME/.local/bin/fleet-health"
+FLEET_DESKTOP="$HOME/.local/share/applications/fleet-health.desktop"
+FLEET_ICON="$HOME/.local/share/icons/hicolor/scalable/apps/fleet-health.svg"
+FLEET_LICENSE="$HOME/.local/share/licenses/fleet-health/LICENSE"
 SETTINGS="$HOME/.claude/settings.json"
 COLLECTOR_PORT=4318
 AGENT_INGEST_PORT=4320
@@ -480,6 +485,73 @@ sync_file() {
   echo "updated $target"
 }
 
+sync_copy() {
+  local target="$1" mode="$2" source="$3" current=""
+  if [[ ! -f "$source" ]]; then
+    echo "missing $source" >&2
+    exit 1
+  fi
+  if [[ -f "$target" ]]; then
+    current="$(stat -c %a "$target")"
+  fi
+  if [[ -f "$target" && "$current" == "$mode" ]] && cmp -s "$target" "$source"; then
+    echo "unchanged $target"
+    return
+  fi
+  if $DRY_RUN; then
+    if [[ -n "$current" && "$current" != "$mode" ]] && cmp -s "$target" "$source"; then
+      echo "would chmod $mode $target"
+      return
+    fi
+    diff -u --label "$target (now)" --label "$target (after install)" "$( [[ -f "$target" ]] && echo "$target" || echo /dev/null )" "$source" || true
+    return
+  fi
+  mkdir -p "$(dirname "$target")"
+  install -m "$mode" "$source" "$target"
+  CHANGED+=("$target")
+  echo "updated $target"
+}
+
+DESKTOP=skip
+
+preflight_plugin() {
+  if [[ -e "$PLUGIN_LINK" && ! -L "$PLUGIN_LINK" ]]; then
+    echo "$PLUGIN_LINK exists and is not a link; move it away and run again" >&2
+    exit 1
+  fi
+}
+
+prepare_desktop() {
+  if [[ ! -x "$APP_DIR/bin/build" ]]; then
+    echo "skipped Fleet Health app: $APP_DIR not found"
+    return
+  fi
+  local source
+  for source in "$APP_DIR/share/fleet-health.desktop" "$APP_DIR/share/fleet-health.svg" "$APP_DIR/LICENSE"; do
+    if [[ ! -f "$source" ]]; then
+      echo "missing $source" >&2
+      exit 1
+    fi
+  done
+  if $DRY_RUN; then
+    echo "would build $APP_DIR and install fleet-health under $HOME/.local"
+    return
+  fi
+  "$APP_DIR/bin/build"
+  DESKTOP=ready
+}
+
+install_desktop() {
+  if [[ "$DESKTOP" != ready ]]; then
+    return
+  fi
+  local build="${FLEET_HEALTH_BUILD_DIR:-$APP_DIR/build}"
+  sync_copy "$FLEET_BIN" 755 "$build/fleet-health"
+  sync_copy "$FLEET_DESKTOP" 644 "$APP_DIR/share/fleet-health.desktop"
+  sync_copy "$FLEET_ICON" 644 "$APP_DIR/share/fleet-health.svg"
+  sync_copy "$FLEET_LICENSE" 644 "$APP_DIR/LICENSE"
+}
+
 sync_link() {
   if [[ -L "$PLUGIN_LINK" && "$(readlink "$PLUGIN_LINK")" == "$PLUGIN_DIR" ]]; then
     echo "unchanged $PLUGIN_LINK -> $PLUGIN_DIR"
@@ -570,6 +642,10 @@ uninstall() {
     echo "removed $UNIT"
   fi
   remove_path "$LAUNCHER"
+  remove_path "$FLEET_BIN"
+  remove_path "$FLEET_DESKTOP"
+  remove_path "$FLEET_ICON"
+  remove_path "$FLEET_LICENSE"
   remove_path "$PLUGIN_LINK"
   if [[ -s "$SETTINGS" ]]; then
     sync_file "$SETTINGS" 600 settings_without_env
@@ -590,6 +666,8 @@ toml_preflight "$GROK_CONFIG" telemetry "$GROK_KEYS"
 toml_preflight "$CODEX_CONFIG" otel "$CODEX_KEYS"
 require_tomllib
 require_mise
+preflight_plugin
+prepare_desktop
 sync_file "$LAUNCHER" 755 launcher
 sync_file "$UNIT" 644 unit
 sync_file "$SETTINGS" 600 settings
@@ -601,6 +679,7 @@ if [[ -d "$AGY_DIR" ]]; then
 else
   echo "skipped Antigravity telemetry: $AGY_DIR not found"
 fi
+install_desktop
 
 if $DRY_RUN; then
   echo "would run: systemctl --user daemon-reload (if the unit changed), systemctl --user enable --now $UNIT_NAME"

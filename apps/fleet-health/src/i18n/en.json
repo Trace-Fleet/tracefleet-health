@@ -1,0 +1,9 @@
+{
+  "Could not read provider health.": "Could not read provider health.",
+  "No provider is reporting.": "No provider is reporting.",
+  "Quit": "Quit",
+  "Refresh": "Refresh",
+  "Refresh the board": "Refresh the board",
+  "Show or hide the shortcuts": "Show or hide the shortcuts",
+  "The status was not JSON.": "The status was not JSON."
+}

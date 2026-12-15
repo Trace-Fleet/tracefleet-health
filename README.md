@@ -2,7 +2,7 @@
 
 tracefleet-health watches the AI providers a multi-agent fleet depends on, such as Grok, Claude, Codex and Gemini, and shows when one of them degrades. It reads the OpenTelemetry traces the fleet already emits, keeps a baseline for each provider and model, and groups degraded runs into incidents.
 
-It is a standalone app for the [Omarchy](https://omarchy.org) desktop. It does not need Grafana or Tempo. A terminal app comes first, then a Tauri desktop app, and both read one shared health engine. It is a sibling of [tracefleet](https://github.com/Trace-Fleet/tracefleet), which records and replays chief-of-staff to worker runs.
+It is a standalone app for the [Omarchy](https://omarchy.org) desktop. It does not need Grafana or Tempo. The terminal, the bar panel, and the Fleet Health window read one shared health engine. It is a sibling of [tracefleet](https://github.com/Trace-Fleet/tracefleet), which records and replays chief-of-staff to worker runs.
 
 Status: early, and working for Claude Code, Grok Build, Antigravity CLI and Codex CLI on one machine. What works today:
 
@@ -11,10 +11,10 @@ Status: early, and working for Claude Code, Grok Build, Antigravity CLI and Code
 - `tracefleet-health watch` shows provider cards in the terminal, and `tracefleet-health status` prints the same health as JSON.
 - `tracefleet-health demo` replays a provider going slow and then failing, so you can watch the alerts without a real outage.
 - An Omarchy bar widget shows one dot for all providers, coloured by the worst one: green when all is normal, a hollow ring while still learning, amber when slower or failing more often than usual, red when failing or very slow, and grey when nothing is reporting.
-- Clicking the dot opens a popup with a card per provider, worst first. Each card says in a plain sentence how replies compare with normal, and the 15m, 1h and 1d toggle changes the window. Amber and red cards open with their details, what the provider's own status page says, and the names of the providers that are working normally.
-- `ops/install.sh` sets up the collector as a user service, the `tracefleet-health` command, the bar widget and the Grok, Antigravity and Codex telemetry settings. `--uninstall` removes them.
+- Clicking the dot opens a popup with a card per provider, worst first. Each card says in a plain sentence how replies compare with normal, and the 15m, 1h and 1d toggle changes the window. Amber and red cards open with their details, what the provider's own status page says, and the names of the providers that are working normally. Open launches the Fleet Health window.
+- `ops/install.sh` sets up the collector as a user service, the `tracefleet-health` command, the Fleet Health launcher app, the bar widget and the Grok, Antigravity and Codex telemetry settings. `--uninstall` removes them.
 
-Canary runs and the Tauri app are not built yet. See [HANDOFF.md](HANDOFF.md) for the plan and the build order.
+Canary runs and the live fleet map are not built yet. See [HANDOFF.md](HANDOFF.md) for the plan and the build order.
 
 ## Run
 
@@ -100,7 +100,7 @@ flowchart LR
   store --> engine["Health engine: baselines, incidents, routing, flight recorder"]
   canaries["Canaries and provider status feeds"] --> engine
   engine --> tui["Terminal app"]
-  engine --> tauri["Tauri desktop app"]
+  engine --> window["Fleet Health window"]
   engine --> hooks["Waybar, Mako, Walker"]
   engine --> briefing["Morning briefing"]
 ```

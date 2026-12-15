@@ -2,6 +2,10 @@
 
 This file records what was copied, what was only used as prior art, and the licenses involved. It is not a second license for the whole repository. The project license is [LICENSE](LICENSE): MIT, `Copyright (c) 2026 Trace Fleet`.
 
+## Copied from the Omarchy app templates
+
+`apps/fleet-health` started from the Omarchy app scaffold (the shared theme, translator, window test, and build scripts used by Omacut, Monologue, and the other Omarchy apps). MIT. Copyright for those starter files is recorded in [apps/fleet-health/LICENSE](apps/fleet-health/LICENSE): Copyright (c) David Heinemeier Hansson, and Copyright (c) 2026 The authors for this app.
+
 ## Copied from Trace-Fleet/tracefleet
 
 The scaffold was copied from [`Trace-Fleet/tracefleet`](https://github.com/Trace-Fleet/tracefleet) at commit `4b249cf` (`chore: add CODEOWNERS naming @il00k (#12)`). Same owner, same MIT license. Copied files:

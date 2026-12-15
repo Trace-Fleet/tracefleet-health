@@ -40,6 +40,16 @@ async function sandbox() {
       `exit 0`,
     ].join("\n"),
     mise: `[ "$1" = exec ] && [ "$2" = -C ] && [ "$4" = -- ] || exit 9\nshift 4\nexec "$@"`,
+    cmake: [
+      `if [ "$1" = "--build" ]; then`,
+      `  mkdir -p "$2"`,
+      `  tmp="$2/fleet-health.new.$$"`,
+      `  printf '%s\\n' '#!/bin/sh' 'exit 0' > "$tmp"`,
+      `  chmod 755 "$tmp"`,
+      `  mv -f "$tmp" "$2/fleet-health"`,
+      `fi`,
+      `exit 0`,
+    ].join("\n"),
   };
   for (const [name, body] of Object.entries(stubs)) {
     await writeFile(join(bin, name), `#!/bin/sh\n${body}\n`);
@@ -51,7 +61,12 @@ async function sandbox() {
     JSON.stringify({ theme: "auto", env: { KEEP_ME: "yes", OTEL_LOGS_EXPORTER: "none" } }, null, 2) + "\n",
     { mode: 0o644 },
   );
-  const env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}` };
+  const env = {
+    ...process.env,
+    HOME: home,
+    PATH: `${bin}:${process.env.PATH}`,
+    FLEET_HEALTH_BUILD_DIR: join(home, "app-build"),
+  };
   delete env.XDG_STATE_HOME;
   delete env.TRACEFLEET_HEALTH_STORE;
   delete env.GROK_HOME;
@@ -134,7 +149,10 @@ test("install writes launcher, unit, env and plugin link, then a second run chan
 
   const second = await install();
   assert.doesNotMatch(second.stdout, /updated|linked|restarted/);
-  assert.equal((second.stdout.match(/^unchanged /gm) ?? []).length, 4);
+  assert.equal((second.stdout.match(/^unchanged /gm) ?? []).length, 8);
+  const desktop = join(home, ".local/share/applications/fleet-health.desktop");
+  assert.equal(await readFile(desktop, "utf8"), await readFile(join(REPO, "apps/fleet-health/share/fleet-health.desktop"), "utf8"));
+  assert.equal((await stat(join(home, ".local/bin/fleet-health"))).mode & 0o777, 0o755);
   assert.deepEqual((await calls()).slice(4), [
     "systemctl --user enable --now tracefleet-health-collector.service",
     "omarchy bar put tracefleet.health --section right",
@@ -148,9 +166,11 @@ test("--dry-run prints diffs and writes nothing", async () => {
   assert.match(stdout, /^\+ExecStart=/m);
   assert.match(stdout, /^\+    "OTEL_EXPORTER_OTLP_ENDPOINT": "http:\/\/127\.0\.0\.1:4320"/m);
   assert.match(stdout, /would link .*tracefleet\.health/);
+  assert.match(stdout, /would build .*apps\/fleet-health and install fleet-health under /);
   assert.match(stdout, /dry run: nothing was written$/m);
   assert.equal(await readFile(join(home, ".claude/settings.json"), "utf8"), before);
   await assert.rejects(stat(join(home, ".local/bin/tracefleet-health")));
+  await assert.rejects(stat(join(home, ".local/share/applications/fleet-health.desktop")));
   assert.deepEqual(await calls(), []);
 });
 
@@ -162,6 +182,19 @@ test("a real directory where the plugin link goes is left alone", async () => {
     assert.match(error.stderr, /exists and is not a link/);
     return true;
   });
+  await assert.rejects(stat(join(home, ".local/bin/tracefleet-health")));
+  await assert.rejects(stat(join(home, ".local/bin/fleet-health")));
+  await assert.rejects(stat(join(home, "app-build")));
+});
+
+test("a second install makes the Fleet Health binary executable again", async () => {
+  const { home, install } = await sandbox();
+  await install();
+  const bin = join(home, ".local/bin/fleet-health");
+  await chmod(bin, 0o644);
+  const second = await install();
+  assert.match(second.stdout, /updated .*\.local\/bin\/fleet-health/);
+  assert.equal((await stat(bin)).mode & 0o777, 0o755);
 });
 
 test("uninstall removes what install added, keeps other settings, and a second uninstall does nothing", async () => {
@@ -172,6 +205,8 @@ test("uninstall removes what install added, keeps other settings, and a second u
   const dry = await install("--uninstall", "--dry-run");
   assert.match(dry.stdout, /would run: omarchy plugin disable tracefleet\.health/);
   assert.match(dry.stdout, /would remove .*\.local\/bin\/tracefleet-health/);
+  assert.match(dry.stdout, /would remove .*\.local\/bin\/fleet-health/);
+  assert.match(dry.stdout, /would remove .*\.local\/share\/applications\/fleet-health\.desktop/);
   assert.match(dry.stdout, /^-    "OTEL_EXPORTER_OTLP_ENDPOINT"/m);
   assert.match(dry.stdout, /^\+\+\+ .*settings\.json \(after uninstall\)$/m);
   assert.equal((await calls()).length, installCalls);
@@ -183,7 +218,15 @@ test("uninstall removes what install added, keeps other settings, and a second u
     "systemctl --user disable --now tracefleet-health-collector.service",
     "systemctl --user daemon-reload",
   ]);
-  for (const path of [".local/bin/tracefleet-health", ".config/systemd/user/tracefleet-health-collector.service", ".config/omarchy/plugins/tracefleet.health"]) {
+  for (const path of [
+    ".local/bin/tracefleet-health",
+    ".local/bin/fleet-health",
+    ".local/share/applications/fleet-health.desktop",
+    ".local/share/icons/hicolor/scalable/apps/fleet-health.svg",
+    ".local/share/licenses/fleet-health/LICENSE",
+    ".config/systemd/user/tracefleet-health-collector.service",
+    ".config/omarchy/plugins/tracefleet.health",
+  ]) {
     await assert.rejects(lstat(join(home, path)), path);
   }
   assert.deepEqual(JSON.parse(await readFile(join(home, ".claude/settings.json"), "utf8")), {
