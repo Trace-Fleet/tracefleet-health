@@ -287,6 +287,7 @@ toml_conflict() {
     next
   }
   if (!headers && (toml_key($0) == table || index(toml_key($0), table ".") == 1)) { found = 1; exit }
+  if (inside && $0 ~ /^[ \t]*#/) next
   if (inside && key_raw($0) ~ /\\/) { found = 1; exit }
   if (inside && below_ours(toml_key($0))) { found = 1; exit }
 }

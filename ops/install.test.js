@@ -591,6 +591,21 @@ trace_exporter = { otlp-http = { endpoint = "https://corp.example/v1/traces", pr
   assert.equal(await readFile(path, "utf8"), foreign);
 });
 
+test("a backslash in an [otel] comment does not refuse install", async () => {
+  const before = `[otel]
+# keep C:\\Users\\codex paths alone
+environment = "home"
+exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/logs", protocol = "binary" } }
+`;
+  const { install, path } = await withCodexConfig(before);
+  await install();
+  await assertCodexOtel(path, {
+    environment: "home",
+    exporter: { "otlp-http": { endpoint: "http://127.0.0.1:4318/v1/logs", protocol: "binary" } },
+  });
+  assert.match(await readFile(path, "utf8"), /# keep C:\\Users\\codex paths alone/);
+});
+
 test("uninstall refuses unsafe Codex shapes before removing the launcher", async () => {
   const { home, install, path } = await withCodexConfig(CODEX_CONFIG);
   await install();
