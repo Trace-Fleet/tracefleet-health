@@ -196,8 +196,34 @@ test("readCalls keeps valid ApiCall lines and skips malformed ones", async () =>
   ];
   await writeFile(storePath, lines.join("\n") + "\n");
   assert.deepEqual(await readCalls(storePath), [
-    { provider: "anthropic", model: "claude-haiku-5-5", ok: true, atMs: NOW - MINUTE, durationMs: 828, ttftMs: 799, costUsd: 0.003 },
-    { provider: "anthropic", model: "claude-haiku-5-5", ok: false, atMs: NOW - MINUTE, durationMs: 828, ttftMs: null, costUsd: null },
+    {
+      provider: "anthropic",
+      model: "claude-haiku-5-5",
+      ok: true,
+      atMs: NOW - MINUTE,
+      durationMs: 828,
+      ttftMs: 799,
+      costUsd: 0.003,
+      sessionId: "s",
+      inputTokens: null,
+      outputTokens: null,
+      cacheReadTokens: null,
+      cacheCreationTokens: null,
+    },
+    {
+      provider: "anthropic",
+      model: "claude-haiku-5-5",
+      ok: false,
+      atMs: NOW - MINUTE,
+      durationMs: 828,
+      ttftMs: null,
+      costUsd: null,
+      sessionId: "s",
+      inputTokens: null,
+      outputTokens: null,
+      cacheReadTokens: null,
+      cacheCreationTokens: null,
+    },
   ]);
   assert.deepEqual(await readCalls(join(dir, "missing.jsonl")), []);
 });
