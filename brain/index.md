@@ -6,9 +6,11 @@
 - [[codebase/claude-code-otlp]]
 - [[codebase/grok-otlp]]
 - [[codebase/omarchy-plugin]]
+- [[codebase/otlp-fanout]]
 - [[codebase/status-feeds]]
 
 ## Plans
+- [[plans/01-codex-traces-installer]]
 - [[plans/fleet-health]]
 
 ## Principles

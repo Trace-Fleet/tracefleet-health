@@ -4,17 +4,17 @@ tracefleet-health watches the AI providers a multi-agent fleet depends on, such 
 
 It is a standalone app for the [Omarchy](https://omarchy.org) desktop. It does not need Grafana or Tempo. A terminal app comes first, then a Tauri desktop app, and both read one shared health engine. It is a sibling of [tracefleet](https://github.com/Trace-Fleet/tracefleet), which records and replays chief-of-staff to worker runs.
 
-Status: early, and working for Claude Code, Grok Build and Antigravity CLI on one machine. What works today:
+Status: early, and working for Claude Code, Grok Build, Antigravity CLI and Codex CLI on one machine. What works today:
 
-- The collector stores every Claude Code, Grok Build and Antigravity CLI API call it receives.
+- The collector stores every Claude Code, Grok Build, Antigravity CLI and Codex CLI API call it receives.
 - The health engine compares each model's last 15 minutes, hour or day with the 7 days before it and rates it normal, slower than usual or failing. A model with fewer than 20 successful calls to compare with is still learning, never normal.
 - `tracefleet-health watch` shows provider cards in the terminal, and `tracefleet-health status` prints the same health as JSON.
 - `tracefleet-health demo` replays a provider going slow and then failing, so you can watch the alerts without a real outage.
 - An Omarchy bar widget shows one dot for all providers, coloured by the worst one: green when all is normal, a hollow ring while still learning, amber when slower or failing more often than usual, red when failing or very slow, and grey when nothing is reporting.
 - Clicking the dot opens a popup with a card per provider, worst first. Each card says in a plain sentence how replies compare with normal, and the 15m, 1h and 1d toggle changes the window. Amber and red cards open with their details, what the provider's own status page says, and the names of the providers that are working normally.
-- `ops/install.sh` sets up the collector as a user service, the `tracefleet-health` command, the bar widget and the Grok and Antigravity telemetry settings. `--uninstall` removes them.
+- `ops/install.sh` sets up the collector as a user service, the `tracefleet-health` command, the bar widget and the Grok, Antigravity and Codex telemetry settings. `--uninstall` removes them.
 
-Codex, canary runs and the Tauri app are not built yet. See [HANDOFF.md](HANDOFF.md) for the plan and the build order.
+Canary runs and the Tauri app are not built yet. See [HANDOFF.md](HANDOFF.md) for the plan and the build order.
 
 ## Run
 
@@ -38,39 +38,51 @@ pnpm --filter @tracefleet-health/collector start
 
 It listens on port 4318 and writes to `$XDG_STATE_HOME/tracefleet-health/calls.jsonl`, or `~/.local/state/tracefleet-health/calls.jsonl` if `XDG_STATE_HOME` is unset or empty. Set `TRACEFLEET_HEALTH_PORT` or `TRACEFLEET_HEALTH_STORE` to change them.
 
-Point Claude Code at it:
+Agents send OTLP to the fanout relay at `http://127.0.0.1:4320`. The relay copies each signal to this collector on `4318` and to Grafana on `14318`. Pointing an agent at `4318` skips Grafana.
+
+Point Claude Code at the relay:
 
 ```sh
 export CLAUDE_CODE_ENABLE_TELEMETRY=1
 export OTEL_LOGS_EXPORTER=otlp
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4320
 ```
 
 Any other content type gets status 415. The collector does not accept gRPC.
 
-Point Grok Build at it. Grok sends protobuf only:
+Point Grok Build at the relay. Grok sends protobuf only:
 
 ```sh
 export GROK_EXTERNAL_OTEL=1
 export OTEL_LOGS_EXPORTER=otlp
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4320
 ```
 
-Point Antigravity CLI at it:
+Point Antigravity CLI at the relay:
 
 ```sh
 export ANTIGRAVITY_OTEL_ENABLED=1
 export ANTIGRAVITY_OTEL_LOGS_EXPORTER=otlp
 export ANTIGRAVITY_OTEL_TRACES_EXPORTER=none
 export ANTIGRAVITY_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4320
 ```
 
-Claude Code calls are stored with provider `anthropic`, Grok calls with `xai` and Antigravity calls with `google`. Antigravity calls show on the Gemini card.
+Claude Code calls are stored with provider `anthropic`, Grok calls with `xai` and Antigravity calls with `google`. Antigravity calls show on the Gemini card. Codex calls are stored from `run_sampling_request` spans with provider `openai`.
 
-`ops/install.sh` makes this permanent: it puts the Grok settings under `[telemetry]` in `~/.grok/config.toml` (or `$GROK_HOME/config.toml`), with every content gate off, and `--uninstall` removes only those keys. Environment variables still win over the file.
+Point Codex CLI at the relay in `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`):
+
+```toml
+[otel]
+log_user_prompt = false
+trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4320/v1/traces", protocol = "binary" } }
+```
+
+`ops/install.sh` makes this permanent: it puts the Grok settings under `[telemetry]` in `~/.grok/config.toml` (or `$GROK_HOME/config.toml`), with every content gate off, and `--uninstall` removes only those keys. Environment variables still win over the file. Every agent endpoint comes from one `AGENT_INGEST` value (`http://127.0.0.1:4320`).
+
+It does the same for Codex: the two `[otel]` keys above go into `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`), unless that folder is missing. It does not add or change a logs `exporter`.
 
 Antigravity has no settings file for telemetry, so `ops/install.sh` puts its variables in `~/.config/uwsm/env.d/50-tracefleet-health`, which Omarchy reads at login. `--uninstall` removes that file.
 
@@ -78,11 +90,13 @@ Antigravity has no settings file for telemetry, so `ops/install.sh` puts its var
 
 ```mermaid
 flowchart LR
-  grok["Grok Build"] --> collector
-  claude["Claude Code"] --> collector
-  codex["Codex, over Tailscale"] --> collector
-  gemini["Antigravity CLI"] --> collector
-  collector["Collector and normaliser: OTLP in, GenAI span names out"] --> store["Local span store"]
+  grok["Grok Build"] --> relay
+  claude["Claude Code"] --> relay
+  codex["Codex, over Tailscale"] --> relay
+  gemini["Antigravity CLI"] --> relay
+  relay["Fanout relay :4320"] --> collector
+  relay --> grafana["Grafana :14318"]
+  collector["Collector :4318"] --> store["Local span store"]
   store --> engine["Health engine: baselines, incidents, routing, flight recorder"]
   canaries["Canaries and provider status feeds"] --> engine
   engine --> tui["Terminal app"]
