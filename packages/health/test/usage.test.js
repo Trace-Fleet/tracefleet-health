@@ -4,7 +4,14 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { aggregateUsage, callTokens, queryUsage } from "../src/usage.js";
-import { parseLimitsRecord, paceForWindow, windowSpanMs, windowTitle } from "../src/limits.js";
+import {
+  formatResetAtLocal,
+  formatResetCountdown,
+  parseLimitsRecord,
+  paceForWindow,
+  windowSpanMs,
+  windowTitle,
+} from "../src/limits.js";
 import { costUsdForTokens, modelRates, PRICING } from "../src/pricing.js";
 import { iconIdForProvider } from "../src/provider-icons.js";
 import { parseCall } from "../src/store.js";
@@ -187,16 +194,19 @@ test("limits classify session and weekly windows and derive pace", () => {
     "under",
   );
 
+  const sessionAt = NOW + 4 * HOUR;
+  const weeklyAt = NOW + (2 * 24 + 4) * HOUR;
   const vendor = parseLimitsRecord(
     {
       id: "claude",
       limits: [
-        { label: "Session (5-hour)", percent: 0.04, resetsAt: new Date(NOW + 4 * HOUR).toISOString() },
-        { label: "Weekly (7-day)", percent: 0.02, resetsAt: new Date(NOW + 3 * 24 * HOUR).toISOString() },
+        { label: "Session (5-hour)", percent: 0.04, resetsAt: new Date(sessionAt).toISOString() },
+        { label: "Weekly (7-day)", percent: 0.02, resetsAt: new Date(weeklyAt).toISOString() },
       ],
       limitsStale: false,
     },
     NOW,
+    { timeZone: "UTC" },
   );
   assert.equal(vendor.provider, "anthropic");
   assert.equal(vendor.iconId, "claude");
@@ -204,6 +214,36 @@ test("limits classify session and weekly windows and derive pace", () => {
   assert.equal(vendor.session.percent, 0.04);
   assert.equal(vendor.weekly.percent, 0.02);
   assert.ok(["ahead", "on", "under"].includes(vendor.session.pace));
+  assert.equal(vendor.session.resetsIn, "4h 0m");
+  assert.equal(vendor.weekly.resetsIn, "2d 4h");
+  assert.equal(vendor.session.resetsAtLocal, formatResetAtLocal(sessionAt, { timeZone: "UTC" }));
+  assert.equal(vendor.weekly.resetsAtLocal, formatResetAtLocal(weeklyAt, { timeZone: "UTC" }));
+  assert.notEqual(vendor.session.resetsAtLocal, "unknown");
+  assert.notEqual(vendor.weekly.resetsAtLocal, "unknown");
+});
+
+test("reset countdown and local time are unknown when the vendor omits resetsAt", () => {
+  assert.equal(formatResetCountdown(null, NOW), "unknown");
+  assert.equal(formatResetCountdown(NOW - 1000, NOW), "unknown");
+  assert.equal(formatResetAtLocal(null), "unknown");
+  assert.equal(formatResetCountdown(NOW + (2 * 24 + 4) * HOUR, NOW), "2d 4h");
+
+  const vendor = parseLimitsRecord(
+    {
+      id: "claude",
+      limits: [
+        { label: "Session (5-hour)", percent: 0.1, resetsAt: "" },
+        { label: "Weekly (7-day)", percent: 0.2 },
+      ],
+    },
+    NOW,
+    { timeZone: "UTC" },
+  );
+  assert.equal(vendor.session.resetsAtMs, null);
+  assert.equal(vendor.session.resetsIn, "unknown");
+  assert.equal(vendor.session.resetsAtLocal, "unknown");
+  assert.equal(vendor.weekly.resetsIn, "unknown");
+  assert.equal(vendor.weekly.resetsAtLocal, "unknown");
 });
 
 test("empty omarchy limits are unavailable", () => {

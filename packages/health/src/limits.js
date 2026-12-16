@@ -49,6 +49,25 @@ export function paceForWindow({ percent, resetsAtMs, label, title, nowMs }) {
   return "on";
 }
 
+export function formatResetCountdown(resetsAtMs, nowMs) {
+  if (resetsAtMs === null || !(resetsAtMs > nowMs)) return "unknown";
+  const remaining = resetsAtMs - nowMs;
+  const totalMinutes = Math.floor(remaining / 60_000);
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${Math.max(1, minutes)}m`;
+}
+
+export function formatResetAtLocal(resetsAtMs, { timeZone } = {}) {
+  if (resetsAtMs === null) return "unknown";
+  const options = { dateStyle: "medium", timeStyle: "short" };
+  if (typeof timeZone === "string" && timeZone !== "") options.timeZone = timeZone;
+  return new Intl.DateTimeFormat(undefined, options).format(new Date(resetsAtMs));
+}
+
 function normalizeWindow(entry, nowMs) {
   const label = String(entry?.label || "");
   const title = String(entry?.title || "") !== "" ? String(entry.title) : windowTitle(label);
@@ -68,16 +87,19 @@ function pickKind(windows, kind) {
   return windows.find((w) => w.title === kind) ?? null;
 }
 
-function meterFrom(window, nowMs) {
+function meterFrom(window, nowMs, { timeZone } = {}) {
   if (window === null) return null;
+  const resetsAtMs = window.resetsAtMs;
   return {
     percent: window.percent,
-    resetsAtMs: window.resetsAtMs,
+    resetsAtMs,
+    resetsIn: formatResetCountdown(resetsAtMs, nowMs),
+    resetsAtLocal: formatResetAtLocal(resetsAtMs, { timeZone }),
     pace: paceForWindow({ ...window, nowMs }),
   };
 }
 
-export function parseLimitsRecord(raw, nowMs) {
+export function parseLimitsRecord(raw, nowMs, options = {}) {
   const omarchyId = typeof raw?.id === "string" ? raw.id : null;
   if (omarchyId === null) return null;
   const provider = healthProviderForOmarchyId(omarchyId);
@@ -91,12 +113,12 @@ export function parseLimitsRecord(raw, nowMs) {
     provider,
     iconId: iconIdForProvider(provider),
     status: empty ? "unavailable" : stale ? "stale" : "ok",
-    session: meterFrom(session, nowMs),
-    weekly: meterFrom(weekly, nowMs),
+    session: meterFrom(session, nowMs, options),
+    weekly: meterFrom(weekly, nowMs, options),
   };
 }
 
-export async function readVendorLimits(limitsDir, nowMs) {
+export async function readVendorLimits(limitsDir, nowMs, options = {}) {
   let names;
   try {
     names = await readdir(limitsDir);
@@ -115,7 +137,7 @@ export async function readVendorLimits(limitsDir, nowMs) {
     }
     if (raw === null || typeof raw !== "object") continue;
     if (typeof raw.id !== "string") raw = { ...raw, id: name.replace(/\.json$/, "") };
-    const parsed = parseLimitsRecord(raw, nowMs);
+    const parsed = parseLimitsRecord(raw, nowMs, options);
     if (parsed !== null) out.push(parsed);
   }
   return out.sort((a, b) => a.provider.localeCompare(b.provider));
