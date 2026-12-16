@@ -47,6 +47,13 @@ require_mise() {
   MISE="$(command -v mise)" || { echo "mise is not on PATH; it provides the repo's pinned Node" >&2; exit 1; }
 }
 
+require_tomllib() {
+  python3 -I -c 'import tomllib' 2>/dev/null || {
+    echo "python3 with tomllib is required (Python 3.11+); install it and run again" >&2
+    exit 1
+  }
+}
+
 systemd_arg() {
   local value="${1//\\/\\\\}"
   value="${value//\"/\\\"}"
@@ -230,10 +237,34 @@ END {
 }'
 }
 
+toml_matching_keys() {
+  python3 -I -c '
+import sys, tomllib
+path, table, keys = sys.argv[1], sys.argv[2], sys.argv[3]
+want = tomllib.loads(f"[{table}]\n{keys}\n")[table]
+with open(path, "rb") as f:
+    data = tomllib.load(f)
+have = data.get(table)
+if not isinstance(have, dict):
+    raise SystemExit(0)
+for key, value in want.items():
+    if have.get(key) == value:
+        print(f"{key} = true")
+' "$1" "$2" "$3"
+}
+
 toml_without_keys() {
-  local by_key=0
-  [[ "$2" == "telemetry" ]] && by_key=1
-  toml_text "$1" | awk -v table="$2" -v keys="$3" -v by_key="$by_key" "$TOML_KEY"'
+  local by_key=0 keys="$3"
+  if [[ "$2" == "telemetry" ]]; then
+    by_key=1
+  elif [[ -f "$1" ]]; then
+    by_key=1
+    keys="$(toml_matching_keys "$1" "$2" "$3")" || {
+      echo "failed to compare managed keys in $1" >&2
+      exit 1
+    }
+  fi
+  toml_text "$1" | awk -v table="$2" -v keys="$keys" -v by_key="$by_key" "$TOML_KEY"'
 function emit_blanks() { while (blanks > 0) { print ""; blanks-- } }
 function close_table(at_end,   i, keep) {
   keep = 0

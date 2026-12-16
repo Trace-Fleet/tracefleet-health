@@ -225,7 +225,7 @@ test("uninstall works without mise on PATH", async () => {
   await install();
   const tools = join(home, "tools");
   await mkdir(tools);
-  for (const name of ["bash", "dirname", "mktemp", "rm", "jq", "cat", "cmp", "diff", "stat", "mkdir", "install", "basename", "readlink", "ln", "sh"]) {
+  for (const name of ["bash", "dirname", "mktemp", "rm", "jq", "cat", "cmp", "diff", "stat", "mkdir", "install", "basename", "readlink", "ln", "sh", "python3"]) {
     const { stdout } = await run("bash", ["-c", `command -v ${name}`]);
     await run("ln", ["-s", stdout.trim(), join(tools, name)]);
   }
