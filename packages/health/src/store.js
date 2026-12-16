@@ -4,6 +4,10 @@ function finiteOrNull(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function stringOrNull(value) {
+  return typeof value === "string" ? value : null;
+}
+
 export function parseCall(line) {
   let raw;
   try {
@@ -24,6 +28,11 @@ export function parseCall(line) {
     durationMs,
     ttftMs: finiteOrNull(raw.ttftMs),
     costUsd: finiteOrNull(raw.costUsd),
+    sessionId: stringOrNull(raw.sessionId),
+    inputTokens: finiteOrNull(raw.inputTokens),
+    outputTokens: finiteOrNull(raw.outputTokens),
+    cacheReadTokens: finiteOrNull(raw.cacheReadTokens),
+    cacheCreationTokens: finiteOrNull(raw.cacheCreationTokens),
   };
 }
 

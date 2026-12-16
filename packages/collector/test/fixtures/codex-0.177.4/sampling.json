@@ -1,0 +1,41 @@
+{
+  "resourceSpans": [
+    {
+      "scopeSpans": [
+        {
+          "spans": [
+            {
+              "name": "try_run_sampling_request",
+              "startTimeUnixNano": "1797345030440000000",
+              "endTimeUnixNano": "1797345031872000000",
+              "attributes": [
+                { "key": "model", "value": { "stringValue": "gpt-6.3-astra" } }
+              ]
+            },
+            {
+              "name": "run_sampling_request",
+              "startTimeUnixNano": "1797345030440000000",
+              "endTimeUnixNano": "1797345031872000000",
+              "attributes": [
+                { "key": "model", "value": { "stringValue": "gpt-6.3-astra" } },
+                { "key": "turn_id", "value": { "stringValue": "00000000-0000-4000-8000-000000000030" } },
+                { "key": "cwd", "value": { "stringValue": "/tmp/secret-project" } },
+                { "key": "user.email", "value": { "stringValue": "fake@example.invalid" } },
+                { "key": "prompt", "value": { "stringValue": "Reply with exactly the word: ok" } }
+              ]
+            },
+            {
+              "name": "run_sampling_request",
+              "startTimeUnixNano": "1797345031872000000",
+              "endTimeUnixNano": "1797345032000000000",
+              "attributes": [
+                { "key": "model", "value": { "stringValue": "gpt-6.3-astra" } },
+                { "key": "turn_id", "value": { "stringValue": "00000000-0000-4000-8000-000000000031" } }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

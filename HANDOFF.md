@@ -6,7 +6,7 @@ Source of truth: Git. This file is a plan in the repository, not a second store.
 Spot when an AI provider the fleet depends on degrades, explain each incident, and show it in a standalone Omarchy app that needs no Grafana or Tempo.
 
 ## Decisions
-- Standalone Omarchy app. Terminal app first, then a Tauri desktop app. Both read one shared health engine, so nothing is built twice.
+- Standalone Omarchy app. The terminal, the bar panel, and the Fleet Health window in `apps/fleet-health` read one shared health engine, so nothing is built twice.
 - First providers: Grok and Claude. Then Codex (OpenAI, on the Lenovo) and Gemini (on the desktop).
 - Same standing rules as tracefleet: see `brain/standing-rules.md`, the comment ban, a regression test with every fix, and the merge gate in `CONTRIBUTING.md`.
 
@@ -17,7 +17,7 @@ Spot when an AI provider the fleet depends on degrades, explain each incident, a
 4. Terminal app: provider cards and incidents. Done (#5).
 5. Health panel: a single bar dot, provider cards, and each provider's own status note. Next.
 6. Codex and Gemini, canary runs, and the flight recorder.
-7. Tauri app: live fleet map and replay scrubber.
+7. Fleet Health window in `apps/fleet-health`, installed by `ops/install.sh`. The live fleet map and replay scrubber come after it.
 
 ## Health signals
 - Latency and time to first token per model.
@@ -42,7 +42,8 @@ Spot when an AI provider the fleet depends on degrades, explain each incident, a
 
 ## Getting traces in
 - Gemini CLI: `~/.gemini/settings.json` telemetry block with `enabled`, `target: local`, `otlpEndpoint` and `otlpProtocol: http`. The default protocol is gRPC, so set it.
-- Codex: `~/.codex/config.toml` `[otel.trace_exporter.otlp-http]` with the full `/v1/traces` endpoint and `protocol = "binary"`. Keep `log_user_prompt = false`.
+- Agents (Claude, Grok, Antigravity, Codex) send OTLP to the fanout relay at `http://127.0.0.1:4320`. Only the relay talks to the collector on `4318` (and Grafana on `14318`). See `brain/codebase/otlp-fanout.md`.
+- Codex: `ops/install.sh` writes `log_user_prompt = false` and a one-line `trace_exporter` under `[otel]` in `~/.codex/config.toml` (`http://127.0.0.1:4320/v1/traces`, `protocol = "binary"`). Dotted tables such as `[otel.trace_exporter.otlp-http]` must be converted first or install aborts. The installer does not manage the logs `exporter`.
 - Check both against each tool's current documentation before relying on them.
 
 ## Risks

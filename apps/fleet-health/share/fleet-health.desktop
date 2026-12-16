@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Fleet Health
+Comment=Provider health for the agent fleet
+Name[da]=Flådesundhed
+Comment[da]=Udbydernes tilstand for agentflåden
+Exec=fleet-health %f
+Icon=fleet-health
+Terminal=false
+Categories=Utility;
+StartupWMClass=fleet-health

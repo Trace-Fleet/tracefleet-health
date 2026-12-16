@@ -4,12 +4,21 @@
 - [[codebase/antigravity-otlp]]
 - [[codebase/api-call]]
 - [[codebase/claude-code-otlp]]
+- [[codebase/codex-otlp]]
 - [[codebase/grok-otlp]]
 - [[codebase/omarchy-plugin]]
+- [[codebase/otlp-fanout]]
 - [[codebase/status-feeds]]
+- [[codebase/usage-aggregation]]
 
 ## Plans
+- [[plans/01-codex-traces-installer]]
 - [[plans/fleet-health]]
+- [[plans/one-app/overview]]
+- [[plans/one-app/phase-1-events]]
+- [[plans/one-app/phase-2-window]]
+- [[plans/one-app/phase-3-board]]
+- [[plans/one-app/phase-4-tree]]
 
 ## Principles
 - [[principles]]

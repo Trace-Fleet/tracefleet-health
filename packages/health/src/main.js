@@ -9,6 +9,7 @@ import { PROVIDERS } from "./providers.js";
 import { activeSource, demoPaths, feedsDir } from "./source.js";
 import { runDemo } from "./demo.js";
 import { renderCards } from "./cards.js";
+import { limitsDirFrom, queryUsage, USAGE_RANGES } from "./usage.js";
 
 const USAGE = `usage: tracefleet-health <command>
 
@@ -16,10 +17,14 @@ const USAGE = `usage: tracefleet-health <command>
                               the same provider cards in the terminal, redrawn every S seconds (default 2)
   status [--window W]         print the health panel as JSON, comparing the last W (15m, 1h or 1d; default 15m)
                               with the 7 days before it
+  usage [--range R] [--provider P]
+                              print usage aggregation as JSON for range R (24h, 7d, 30d or 90d; default 24h),
+                              optionally filtered to provider P; cost is an API estimate from the pricing table
   demo [--phase-seconds N]    replay a slow provider through an in-process collector: normal, slow (amber), failing (red);
                               while it runs, status reads the demo store
 
-Reads TRACEFLEET_HEALTH_STORE, else $XDG_STATE_HOME/tracefleet-health/calls.jsonl, else ~/.local/state/tracefleet-health/calls.jsonl.`;
+Reads TRACEFLEET_HEALTH_STORE, else $XDG_STATE_HOME/tracefleet-health/calls.jsonl, else ~/.local/state/tracefleet-health/calls.jsonl.
+usage also reads $XDG_STATE_HOME/omarchy/agents/usage/*.json for vendor limits (read-only).`;
 
 async function currentReport(window = "15m") {
   const source = await activeSource(process.env, homedir());
@@ -42,6 +47,22 @@ function windowOption(args) {
   if (index === -1) return "15m";
   const value = args[index + 1];
   if (!Object.hasOwn(WINDOWS, value)) throw new Error(`--window takes ${Object.keys(WINDOWS).join(", ")}.`);
+  return value;
+}
+
+function rangeOption(args) {
+  const index = args.indexOf("--range");
+  if (index === -1) return "24h";
+  const value = args[index + 1];
+  if (!Object.hasOwn(USAGE_RANGES, value)) throw new Error(`--range takes ${Object.keys(USAGE_RANGES).join(", ")}.`);
+  return value;
+}
+
+function providerOption(args) {
+  const index = args.indexOf("--provider");
+  if (index === -1) return "all";
+  const value = args[index + 1];
+  if (typeof value !== "string" || value === "") throw new Error("--provider needs a provider id, or omit it for all.");
   return value;
 }
 
@@ -73,6 +94,17 @@ const COMMANDS = {
   status: async (args) => {
     const { view } = await currentPanel(windowOption(args));
     console.log(JSON.stringify(view));
+  },
+  usage: async (args) => {
+    const source = await activeSource(process.env, homedir());
+    const snapshot = await queryUsage({
+      storePath: source.storePath,
+      limitsDir: limitsDirFrom(process.env, homedir()),
+      range: rangeOption(args),
+      provider: providerOption(args),
+      nowMs: Date.now(),
+    });
+    console.log(JSON.stringify(snapshot));
   },
   demo: async (args) => {
     const phaseMs = secondsOption(args, "--phase-seconds", 20, 0) * 1000;
