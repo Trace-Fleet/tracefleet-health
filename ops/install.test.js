@@ -197,6 +197,21 @@ test("a second install makes the Fleet Health binary executable again", async ()
   assert.equal((await stat(bin)).mode & 0o777, 0o755);
 });
 
+test("a directory where the Fleet Health binary goes is left alone", async () => {
+  const { home, install } = await sandbox();
+  const bin = join(home, ".local/bin/fleet-health");
+  await mkdir(bin, { recursive: true });
+  await assert.rejects(install(), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /exists and is not a regular file/);
+    return true;
+  });
+  assert.equal((await stat(bin)).isDirectory(), true);
+  await assert.rejects(stat(join(bin, "fleet-health")));
+  await assert.rejects(stat(join(home, ".local/bin/tracefleet-health")));
+  await assert.rejects(stat(join(home, "app-build")));
+});
+
 test("uninstall removes what install added, keeps other settings, and a second uninstall does nothing", async () => {
   const { home, install, calls } = await sandbox();
   await install();

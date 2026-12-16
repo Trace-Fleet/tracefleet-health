@@ -491,6 +491,7 @@ sync_copy() {
     echo "missing $source" >&2
     exit 1
   fi
+  require_copy_target "$target"
   if [[ -f "$target" ]]; then
     current="$(stat -c %a "$target")"
   fi
@@ -521,6 +522,14 @@ preflight_plugin() {
   fi
 }
 
+require_copy_target() {
+  local target="$1"
+  if [[ -e "$target" || -L "$target" ]] && [[ ! -f "$target" ]]; then
+    echo "$target exists and is not a regular file; move it away and run again" >&2
+    exit 1
+  fi
+}
+
 prepare_desktop() {
   if [[ ! -x "$APP_DIR/bin/build" ]]; then
     echo "skipped Fleet Health app: $APP_DIR not found"
@@ -533,6 +542,10 @@ prepare_desktop() {
       exit 1
     fi
   done
+  require_copy_target "$FLEET_BIN"
+  require_copy_target "$FLEET_DESKTOP"
+  require_copy_target "$FLEET_ICON"
+  require_copy_target "$FLEET_LICENSE"
   if $DRY_RUN; then
     echo "would build $APP_DIR and install fleet-health under $HOME/.local"
     return
