@@ -167,7 +167,7 @@ test("--dry-run prints diffs and writes nothing", async () => {
   assert.match(stdout, /^\+    "OTEL_EXPORTER_OTLP_ENDPOINT": "http:\/\/127\.0\.0\.1:4320"/m);
   assert.match(stdout, /would link .*tracefleet\.health/);
   assert.match(stdout, /would build .*apps\/fleet-health and install fleet-health under /);
-  assert.match(stdout, /would install .*\.local\/bin\/fleet-health from a fresh build/);
+  assert.match(stdout, /would rebuild and install .*\.local\/bin\/fleet-health/);
   assert.match(stdout, /^\+\[Desktop Entry\]/m);
   assert.match(stdout, /dry run: nothing was written$/m);
   assert.equal(await readFile(join(home, ".claude/settings.json"), "utf8"), before);
@@ -197,6 +197,19 @@ test("a second install makes the Fleet Health binary executable again", async ()
   const second = await install();
   assert.match(second.stdout, /updated .*\.local\/bin\/fleet-health/);
   assert.equal((await stat(bin)).mode & 0o777, 0o755);
+});
+
+test("dry-run does not treat a leftover build binary as unchanged", async () => {
+  const { home, env, install } = await sandbox();
+  await install();
+  const installed = join(home, ".local/bin/fleet-health");
+  const buildDir = env.FLEET_HEALTH_BUILD_DIR;
+  await mkdir(buildDir, { recursive: true });
+  await writeFile(join(buildDir, "fleet-health"), await readFile(installed));
+  await chmod(join(buildDir, "fleet-health"), 0o755);
+  const { stdout } = await install("--dry-run");
+  assert.match(stdout, /would rebuild and install .*\.local\/bin\/fleet-health/);
+  assert.doesNotMatch(stdout, /unchanged .*\.local\/bin\/fleet-health/);
 });
 
 test("a directory where the Fleet Health binary goes is left alone", async () => {

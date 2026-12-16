@@ -570,8 +570,9 @@ install_desktop() {
     return
   fi
   local build="${FLEET_HEALTH_BUILD_DIR:-$APP_DIR/build}"
-  if $DRY_RUN && [[ ! -f "$build/fleet-health" ]]; then
-    echo "would install $FLEET_BIN from a fresh build"
+  # Dry-run never compares a leftover build artifact: a real install rebuilds first.
+  if $DRY_RUN; then
+    echo "would rebuild and install $FLEET_BIN"
   else
     sync_copy "$FLEET_BIN" 755 "$build/fleet-health"
   fi
