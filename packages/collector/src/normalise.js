@@ -127,6 +127,7 @@ function costUsd(attributes) {
 function nano(value) {
   if (typeof value === "bigint") return value;
   if (typeof value === "string" && /^\d+$/.test(value)) return BigInt(value);
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) return BigInt(Math.trunc(value));
   return null;
 }
 

@@ -350,6 +350,24 @@ test("a Codex sampling span stores one openai call and ignores the nested attemp
   assert.ok(!text.includes("/tmp/secret-project"));
 });
 
+test("Codex sampling spans with numeric JSON timestamps still store calls", async (t) => {
+  const collector = await startCollector(t);
+  const body = JSON.parse(await readFile(new URL("sampling.json", CODEX_FIXTURES), "utf8"));
+  for (const span of body.resourceSpans[0].scopeSpans[0].spans) {
+    span.startTimeUnixNano = Number(span.startTimeUnixNano);
+    span.endTimeUnixNano = Number(span.endTimeUnixNano);
+  }
+  const response = await collector.post("/v1/traces", JSON.stringify(body));
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    (await collector.storedCalls()).map((call) => ({ model: call.model, ok: call.ok, durationMs: call.durationMs, requestId: call.requestId })),
+    [
+      { model: "gpt-6.3-astra", ok: true, durationMs: 1432, requestId: "00000000-0000-4000-8000-000000000030" },
+      { model: "gpt-6.3-astra", ok: false, durationMs: 128, requestId: "00000000-0000-4000-8000-000000000031" },
+    ],
+  );
+});
+
 test("real Grok protobuf logs decode to event names, attributes and times", async () => {
   const events = parseLogsRequest(decodeLogsRequest(await grokFixture("logs-tool.pb")));
   assert.deepEqual(
