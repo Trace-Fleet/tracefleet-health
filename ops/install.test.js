@@ -444,7 +444,7 @@ test("--dry-run shows the Grok config diff and writes nothing", async () => {
 
 const AGY_ENV = `export ANTIGRAVITY_OTEL_ENABLED=1
 export ANTIGRAVITY_OTEL_LOGS_EXPORTER=otlp
-export ANTIGRAVITY_OTEL_TRACES_EXPORTER=none
+export ANTIGRAVITY_OTEL_TRACES_EXPORTER=otlp
 export ANTIGRAVITY_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4320
 `;
@@ -482,7 +482,33 @@ test("--dry-run shows the Antigravity variables and writes nothing", async () =>
   const { install, path } = await withAntigravity();
   const { stdout } = await install("--dry-run");
   assert.match(stdout, /^\+export ANTIGRAVITY_OTEL_ENABLED=1$/m);
+  assert.match(stdout, /^\+export ANTIGRAVITY_OTEL_TRACES_EXPORTER=otlp$/m);
   await assert.rejects(stat(path));
+});
+
+test("install upgrades an existing Antigravity env from traces none to otlp", async () => {
+  const { install, path } = await withAntigravity();
+  const previous = AGY_ENV.replace(
+    "export ANTIGRAVITY_OTEL_TRACES_EXPORTER=otlp\n",
+    "export ANTIGRAVITY_OTEL_TRACES_EXPORTER=none\n",
+  );
+  await mkdir(join(path, ".."), { recursive: true });
+  await writeFile(path, previous, { mode: 0o600 });
+
+  const dry = await install("--dry-run");
+  assert.match(dry.stdout, /^-export ANTIGRAVITY_OTEL_TRACES_EXPORTER=none$/m);
+  assert.match(dry.stdout, /^\+export ANTIGRAVITY_OTEL_TRACES_EXPORTER=otlp$/m);
+  assert.equal(await readFile(path, "utf8"), previous);
+
+  const first = await install();
+  assert.match(first.stdout, /updated .*uwsm\/env\.d\/50-tracefleet-health/);
+  assert.match(first.stdout, /log out and back in/);
+  assert.deepEqual(await modeAndText(path), { mode: 0o600, text: AGY_ENV });
+  const { stdout } = await run("sh", [
+    "-euc",
+    `. "${path}"; printf '%s\\n' "$ANTIGRAVITY_OTEL_TRACES_EXPORTER" "$ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT"`,
+  ]);
+  assert.equal(stdout, "otlp\nhttp://127.0.0.1:4320\n");
 });
 
 test("install skips Antigravity when there is no Antigravity home", async () => {
@@ -950,6 +976,7 @@ test("installer points every agent at the fanout relay, not the collector", asyn
 
   const agy = await readFile(join(home, ".config/uwsm/env.d/50-tracefleet-health"), "utf8");
   assert.ok(agy.split("\n").includes(`export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=${AGENT_INGEST}`));
+  assert.ok(agy.split("\n").includes("export ANTIGRAVITY_OTEL_TRACES_EXPORTER=otlp"));
   assert.doesNotMatch(agy, /:4318\b/);
 
   await assertCodexOtel(join(home, ".codex/config.toml"), {});
