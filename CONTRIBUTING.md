@@ -28,8 +28,9 @@ On pull requests to `main`:
 | `.github/workflows/comments.yml` | `node tools/check-comments.js` |
 | `.github/workflows/regression-test.yml` | `fix` commits include a regression test, unless the PR has `no-regression-test` |
 | `.github/workflows/codeql.yml` | CodeQL for `javascript-typescript`, `actions`, and `python`, query suite `security-extended` |
-| `.github/workflows/shellcheck.yml` | ShellCheck on tracked `*.sh` files (including `ops/install.sh`) and other shebang shell scripts, severity `error` |
+| `.github/workflows/shellcheck.yml` | ShellCheck on tracked `*.sh` files (including `ops/install.sh`) and other shebang shell scripts (`sh`/`bash`, including `env -S`), severity `error` |
 | `.github/workflows/dependency-review.yml` | Dependency review on pull request dependency changes |
+| `.github/workflows/semgrep.yml` | Semgrep on pull requests (skipped for Dependabot) |
 
 The comment check fails first-party code under `apps`, `packages`, `tools`, `adapters`, `.claude/hooks`, and `ops` when it finds a comment. Encode the constraint as a lint, a test, a type, or a clearer name instead.
 

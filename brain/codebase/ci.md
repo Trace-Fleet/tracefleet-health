@@ -8,8 +8,9 @@ Aligned with `Trace-Fleet/tracefleet`. Contributor table of record: repository `
 - `comments.yml` — `node tools/check-comments.js`
 - `regression-test.yml` — `fix` commits need a regression test (or `no-regression-test`)
 - `codeql.yml` — `javascript-typescript`, `actions`, `python`; `security-extended`
-- `shellcheck.yml` — tracked `*.sh` (incl. `ops/install.sh`) + shebang shells; `-S error`
+- `shellcheck.yml` — tracked `*.sh` (incl. `ops/install.sh`) + shebang `sh`/`bash` (incl. `env -S`); `-S error`
 - `dependency-review.yml` — dependency review action on PRs to `main`
+- `semgrep.yml` — Semgrep on PRs (skips Dependabot)
 
 ## Labels (Dependabot / language)
 
