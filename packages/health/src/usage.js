@@ -198,23 +198,22 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
       ),
     }));
 
-  const allPriced = unpricedTokens === 0;
   const byTypeOut = {
     input: {
-      tokens: allPriced ? byType.input.tokens : totals.uncachedInput,
-      costUsd: allPriced ? byType.input.costUsd : null,
+      tokens: totals.uncachedInput,
+      costUsd: pricedUsd > 0 ? byType.input.costUsd : null,
     },
     cacheRead: {
-      tokens: allPriced ? byType.cacheRead.tokens : totals.cachedInput,
-      costUsd: allPriced ? byType.cacheRead.costUsd : null,
+      tokens: totals.cachedInput,
+      costUsd: pricedUsd > 0 ? byType.cacheRead.costUsd : null,
     },
     cacheWrite: {
-      tokens: allPriced ? byType.cacheWrite.tokens : totals.cacheCreation,
-      costUsd: allPriced ? byType.cacheWrite.costUsd : null,
+      tokens: totals.cacheCreation,
+      costUsd: pricedUsd > 0 ? byType.cacheWrite.costUsd : null,
     },
     output: {
-      tokens: allPriced ? byType.output.tokens : totals.output,
-      costUsd: allPriced ? byType.output.costUsd : null,
+      tokens: totals.output,
+      costUsd: pricedUsd > 0 ? byType.output.costUsd : null,
     },
   };
 

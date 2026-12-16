@@ -187,6 +187,54 @@ private slots:
         QVERIFY(backend.summary().isEmpty());
     }
 
+    void usageBecomesTheUsagePage() {
+        Backend backend;
+        backend.applyUsage(R"({
+            "range":"24h",
+            "providerFilter":"all",
+            "sessionCount":2,
+            "totals":{"uncachedInput":10,"cachedInput":20,"cacheCreation":5,"output":3,"processed":38},
+            "totalCost":{"kind":"priced","usd":1.25},
+            "unpricedTokens":0,
+            "cacheSavingsUsd":0.5,
+            "vendors":[{"provider":"anthropic","iconId":"claude","sessions":2,"tokens":{"processed":38},"cost":{"kind":"priced","usd":1.25},"share":1}],
+            "series":[],
+            "byType":{"input":{"tokens":10,"costUsd":0.1},"cacheRead":{"tokens":20,"costUsd":0.2},"cacheWrite":{"tokens":5,"costUsd":0.05},"output":{"tokens":3,"costUsd":0.9}},
+            "breakdown":[{"mode":"model","model":"claude-haiku-5-5","provider":"anthropic","tokens":{"processed":38},"cost":{"kind":"priced","usd":1.25},"sessions":2}],
+            "limits":[{"provider":"anthropic","iconId":"claude","status":"ok","session":{"percent":0.1,"resetsIn":"2d 4h","resetsAtLocal":"Dec 18, 2026, 4:00 PM","pace":"under"},"weekly":null}]
+        })");
+        QCOMPARE(backend.usageError(), QString());
+        QCOMPARE(backend.usage().value("sessionCount").toInt(), 2);
+        QCOMPARE(backend.usage().value("totalCost").toMap().value("usd").toDouble(), 1.25);
+        QCOMPARE(backend.usage().value("limits").toList().at(0).toMap().value("session").toMap().value("resetsIn").toString(),
+                 QString("2d 4h"));
+        QCOMPARE(backend.providerLabel("anthropic"), QString("Claude"));
+        QCOMPARE(backend.providerLabel("google"), QString("Gemini"));
+    }
+
+    void junkUsageIsAnError() {
+        Backend backend;
+        backend.applyUsage("not json");
+        QCOMPARE(backend.usageError(), QString("The usage was not JSON."));
+        QVERIFY(backend.usage().isEmpty());
+    }
+
+    void iconCandidatesPreferOmarchyAssets() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath("claude.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>\n"));
+        QVERIFY(write(dir.filePath("claude-light.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>\n"));
+        qputenv("FLEET_HEALTH_ICON_ASSETS", dir.path().toUtf8());
+        Backend backend;
+        const QStringList light = backend.iconCandidates("claude", true);
+        QCOMPARE(light.size(), 2);
+        QVERIFY(light.at(0).contains("claude-light.svg"));
+        QVERIFY(light.at(1).contains("claude.svg"));
+        const QStringList dark = backend.iconCandidates("claude", false);
+        QCOMPARE(dark.size(), 1);
+        QVERIFY(dark.at(0).contains("claude.svg"));
+        qunsetenv("FLEET_HEALTH_ICON_ASSETS");
+    }
+
     void destroyingBackendWhileStatusRunsDoesNotTouchTheBoard() {
         QTemporaryDir dir;
         const QString script = dir.filePath("slow-status");
@@ -437,6 +485,28 @@ private slots:
         QVERIFY(button);
         QCOMPARE(button->property("contentItem").value<QQuickItem *>()->property("color").value<QColor>(),
                  theme.accentForeground());
+
+        backend.setPage("usage");
+        backend.setUsageMetric("cost");
+        backend.applyUsage(R"({
+            "range":"24h","providerFilter":"all","sessionCount":1,
+            "totals":{"uncachedInput":1000,"cachedInput":0,"cacheCreation":0,"output":0,"processed":1000},
+            "totalCost":{"kind":"priced","usd":0.1},"unpricedTokens":0,"cacheSavingsUsd":null,
+            "vendors":[{"provider":"anthropic","iconId":"claude","sessions":1,"tokens":{"processed":1000},"cost":{"kind":"priced","usd":0.1},"share":1}],
+            "series":[],"byType":{"input":{"tokens":1000,"costUsd":0.1},"cacheRead":{"tokens":0,"costUsd":0},"cacheWrite":{"tokens":0,"costUsd":0},"output":{"tokens":0,"costUsd":0}},
+            "breakdown":[{"mode":"model","model":"claude-haiku-5-5","provider":"anthropic","tokens":{"processed":1000},"cost":{"kind":"priced","usd":0.1},"sessions":1}],
+            "limits":[{"provider":"anthropic","iconId":"claude","status":"ok",
+                "session":{"percent":0.04,"resetsIn":"4h 0m","resetsAtLocal":"Dec 16, 2026, 4:00 PM","pace":"under"},
+                "weekly":{"percent":0.02,"resetsIn":"2d 4h","resetsAtLocal":"Dec 18, 2026, 4:00 PM","pace":"on"}}]
+        })");
+        QTRY_VERIFY(item(window->contentItem(), "usagePage")->isVisible());
+        auto *headline = item(window->contentItem(), "usageHeadline");
+        QVERIFY(headline);
+        QVERIFY(headline->property("text").toString().contains("API estimate"));
+        backend.setUsageMetric("limits");
+        QTRY_VERIFY(item(window->contentItem(), "limitsPanel")->isVisible());
+        QTRY_VERIFY(item(window->contentItem(), "resetLine"));
+        QVERIFY(item(window->contentItem(), "resetLine")->property("text").toString().contains("resets in"));
 
         auto *help = window->findChild<QObject *>("help");
         QTest::keyClick(window, '?');

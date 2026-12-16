@@ -44,7 +44,16 @@ int main(int argc, char *argv[]) {
     if (engine.rootObjects().isEmpty())
         return 1;
 
+    if (const QString page = qEnvironmentVariable("FLEET_HEALTH_LOOK_PAGE"); !page.isEmpty())
+        backend.setPage(page);
+    if (const QString metric = qEnvironmentVariable("FLEET_HEALTH_LOOK_METRIC"); !metric.isEmpty())
+        backend.setUsageMetric(metric);
+    if (const QString range = qEnvironmentVariable("FLEET_HEALTH_LOOK_RANGE"); !range.isEmpty())
+        backend.setUsageRange(range);
+
     backend.reload();
+    if (backend.page() == QLatin1String("usage"))
+        backend.reloadUsage();
 
     // `omarchy agent look app` runs the app offscreen with these set, to see
     // the window without a display: size it to OMARCHY_LOOK_SIZE when given,
@@ -67,7 +76,7 @@ int main(int argc, char *argv[]) {
                 }
             });
         }
-        const int delay = qEnvironmentVariableIsSet("OMARCHY_LOOK_DELAY_MS") ? qEnvironmentVariableIntValue("OMARCHY_LOOK_DELAY_MS") : 1500;
+        const int delay = qEnvironmentVariableIsSet("OMARCHY_LOOK_DELAY_MS") ? qEnvironmentVariableIntValue("OMARCHY_LOOK_DELAY_MS") : 2500;
         QTimer::singleShot(800 + keys.size() * 300 + delay, &app, [&engine, shot] {
             if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()))
                 window->grabWindow().save(shot);
