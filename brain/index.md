@@ -6,6 +6,7 @@
 - [[codebase/claude-code-otlp]]
 - [[codebase/grok-otlp]]
 - [[codebase/omarchy-plugin]]
+- [[codebase/otlp-fanout]]
 - [[codebase/status-feeds]]
 
 ## Plans

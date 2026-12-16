@@ -18,7 +18,9 @@ UNIT="$HOME/.config/systemd/user/$UNIT_NAME"
 PLUGIN_LINK="$HOME/.config/omarchy/plugins/tracefleet.health"
 PLUGIN_DIR="$REPO/apps/omarchy-plugin/tracefleet.health"
 SETTINGS="$HOME/.claude/settings.json"
-PORT=4318
+COLLECTOR_PORT=4318
+AGENT_INGEST_PORT=4320
+AGENT_INGEST="http://127.0.0.1:$AGENT_INGEST_PORT"
 GROK_DIR="${GROK_HOME:-$HOME/.grok}"
 GROK_CONFIG="$GROK_DIR/config.toml"
 AGY_DIR="$HOME/.gemini/antigravity-cli"
@@ -26,7 +28,7 @@ AGY_ENV="$HOME/.config/uwsm/env.d/50-tracefleet-health"
 GROK_KEYS="otel_enabled = true
 otel_logs_exporter = \"otlp\"
 otel_metrics_exporter = \"none\"
-otel_endpoint = \"http://127.0.0.1:$PORT\"
+otel_endpoint = \"$AGENT_INGEST\"
 otel_protocol = \"http/protobuf\"
 otel_log_user_prompts = false
 otel_log_assistant_responses = false
@@ -36,9 +38,9 @@ otel_log_tool_content = false"
 CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
 CODEX_CONFIG="$CODEX_DIR/config.toml"
 CODEX_KEYS="log_user_prompt = false
-trace_exporter = { otlp-http = { endpoint = \"http://127.0.0.1:$PORT/v1/traces\", protocol = \"binary\" } }"
+trace_exporter = { otlp-http = { endpoint = \"$AGENT_INGEST/v1/traces\", protocol = \"binary\" } }"
 
-ENV_KEYS='["CLAUDE_CODE_ENABLE_TELEMETRY","OTEL_LOGS_EXPORTER","OTEL_EXPORTER_OTLP_PROTOCOL","OTEL_EXPORTER_OTLP_ENDPOINT"]'
+ENV_KEYS='["CLAUDE_CODE_ENABLE_TELEMETRY","OTEL_LOGS_EXPORTER","OTEL_EXPORTER_OTLP_PROTOCOL","OTEL_EXPORTER_OTLP_ENDPOINT","OTEL_EXPORTER_OTLP_LOGS_ENDPOINT","OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"]'
 MISE=""
 
 require_mise() {
@@ -62,13 +64,13 @@ launcher() {
 unit() {
   cat <<EOF
 [Unit]
-Description=tracefleet-health OTLP collector on 127.0.0.1:$PORT
+Description=tracefleet-health OTLP collector on 127.0.0.1:$COLLECTOR_PORT
 
 [Service]
 Type=simple
 WorkingDirectory=${REPO//%/%%}
 ExecStart=$(systemd_arg "$MISE") exec -C $(systemd_arg "$REPO") -- node $(systemd_arg "$REPO/packages/collector/src/main.js")
-Environment=TRACEFLEET_HEALTH_PORT=$PORT
+Environment=TRACEFLEET_HEALTH_PORT=$COLLECTOR_PORT
 Restart=on-failure
 RestartSec=2
 
@@ -80,11 +82,13 @@ EOF
 settings() {
   local current='{}'
   [[ -s "$SETTINGS" ]] && current="$(cat "$SETTINGS")"
-  jq --arg endpoint "http://127.0.0.1:$PORT" '.env = ((.env // {}) + {
+  jq --arg endpoint "$AGENT_INGEST" --arg logs "$AGENT_INGEST/v1/logs" '.env = ((.env // {}) + {
     CLAUDE_CODE_ENABLE_TELEMETRY: "1",
     OTEL_LOGS_EXPORTER: "otlp",
     OTEL_EXPORTER_OTLP_PROTOCOL: "http/json",
-    OTEL_EXPORTER_OTLP_ENDPOINT: $endpoint
+    OTEL_EXPORTER_OTLP_ENDPOINT: $endpoint,
+    OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: "http/json",
+    OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: $logs
   })' <<<"$current"
 }
 
@@ -418,7 +422,7 @@ export ANTIGRAVITY_OTEL_ENABLED=1
 export ANTIGRAVITY_OTEL_LOGS_EXPORTER=otlp
 export ANTIGRAVITY_OTEL_TRACES_EXPORTER=none
 export ANTIGRAVITY_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:$PORT
+export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=$AGENT_INGEST
 EOF
 }
 

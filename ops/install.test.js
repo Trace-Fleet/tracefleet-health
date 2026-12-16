@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("./install.sh", import.meta.url));
 const REPO = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
+const AGENT_INGEST = "http://127.0.0.1:4320";
+const COLLECTOR_PORT = "4318";
 const run = promisify(execFile);
 
 async function modeAndText(path) {
@@ -76,7 +78,7 @@ async function assertCodexOtel(path, expected) {
   const parsed = await parseToml(text);
   assert.equal(parsed.otel?.log_user_prompt, false);
   assert.deepEqual(parsed.otel?.trace_exporter, {
-    "otlp-http": { endpoint: "http://127.0.0.1:4318/v1/traces", protocol: "binary" },
+    "otlp-http": { endpoint: "http://127.0.0.1:4320/v1/traces", protocol: "binary" },
   });
   for (const [key, value] of Object.entries(expected)) {
     assert.deepEqual(parsed.otel?.[key], value);
@@ -121,7 +123,9 @@ test("install writes launcher, unit, env and plugin link, then a second run chan
       OTEL_LOGS_EXPORTER: "otlp",
       CLAUDE_CODE_ENABLE_TELEMETRY: "1",
       OTEL_EXPORTER_OTLP_PROTOCOL: "http/json",
-      OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4318",
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4320",
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: "http/json",
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: "http://127.0.0.1:4320/v1/logs",
     },
   });
 
@@ -142,7 +146,7 @@ test("--dry-run prints diffs and writes nothing", async () => {
   const before = await readFile(join(home, ".claude/settings.json"), "utf8");
   const { stdout } = await install("--dry-run");
   assert.match(stdout, /^\+ExecStart=/m);
-  assert.match(stdout, /^\+    "OTEL_EXPORTER_OTLP_ENDPOINT": "http:\/\/127\.0\.0\.1:4318"/m);
+  assert.match(stdout, /^\+    "OTEL_EXPORTER_OTLP_ENDPOINT": "http:\/\/127\.0\.0\.1:4320"/m);
   assert.match(stdout, /would link .*tracefleet\.health/);
   assert.match(stdout, /dry run: nothing was written$/m);
   assert.equal(await readFile(join(home, ".claude/settings.json"), "utf8"), before);
@@ -250,7 +254,7 @@ const GROK_KEYS = [
   "otel_enabled = true",
   'otel_logs_exporter = "otlp"',
   'otel_metrics_exporter = "none"',
-  'otel_endpoint = "http://127.0.0.1:4318"',
+  'otel_endpoint = "http://127.0.0.1:4320"',
   'otel_protocol = "http/protobuf"',
   "otel_log_user_prompts = false",
   "otel_log_assistant_responses = false",
@@ -284,7 +288,7 @@ test("install adds Grok's telemetry table, a second run changes nothing, and uni
   assert.match(second.stdout, /unchanged .*\.grok\/config\.toml/);
 
   const dry = await install("--uninstall", "--dry-run");
-  assert.match(dry.stdout, /^-otel_endpoint = "http:\/\/127\.0\.0\.1:4318"$/m);
+  assert.match(dry.stdout, /^-otel_endpoint = "http:\/\/127\.0\.0\.1:4320"$/m);
   await install("--uninstall");
   assert.equal(await readFile(path, "utf8"), GROK_CONFIG);
 });
@@ -344,7 +348,7 @@ const AGY_ENV = `export ANTIGRAVITY_OTEL_ENABLED=1
 export ANTIGRAVITY_OTEL_LOGS_EXPORTER=otlp
 export ANTIGRAVITY_OTEL_TRACES_EXPORTER=none
 export ANTIGRAVITY_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4320
 `;
 
 async function withAntigravity() {
@@ -364,7 +368,7 @@ test("install writes Antigravity's session variables, a second run changes nothi
   assert.match(first.stdout, /log out and back in/);
   assert.deepEqual(await modeAndText(path), { mode: 0o644, text: AGY_ENV });
   const { stdout } = await run("sh", ["-euc", `. "${path}"; echo $ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT`]);
-  assert.equal(stdout, "http://127.0.0.1:4318\n");
+  assert.equal(stdout, "http://127.0.0.1:4320\n");
 
   const second = await install();
   assert.match(second.stdout, /unchanged .*50-tracefleet-health/);
@@ -391,7 +395,7 @@ test("install skips Antigravity when there is no Antigravity home", async () => 
 });
 
 const CODEX_KEYS = `log_user_prompt = false
-trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/traces", protocol = "binary" } }`;
+trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4320/v1/traces", protocol = "binary" } }`;
 
 const CODEX_CONFIG = `model = "gpt-6.2-astra"
 model_reasoning_effort = "high"
@@ -413,7 +417,7 @@ test("install adds Codex's otel table, a second run changes nothing, and uninsta
   const { install, path } = await withCodexConfig(CODEX_CONFIG);
   const dry = await install("--dry-run");
   assert.match(dry.stdout, /^\+\[otel\]$/m);
-  assert.match(dry.stdout, /^\+trace_exporter = \{ otlp-http = \{ endpoint = "http:\/\/127\.0\.0\.1:4318\/v1\/traces", protocol = "binary" \} \}$/m);
+  assert.match(dry.stdout, /^\+trace_exporter = \{ otlp-http = \{ endpoint = "http:\/\/127\.0\.0\.1:4320\/v1\/traces", protocol = "binary" \} \}$/m);
   assert.equal(await readFile(path, "utf8"), CODEX_CONFIG);
 
   await install();
@@ -699,12 +703,38 @@ test("a Codex config whose managed values already match is left byte-identical",
   const already = `[otel]
 # keep the comment
 log_user_prompt = false  # trailing
-trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/traces", protocol = "binary" } }
+trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4320/v1/traces", protocol = "binary" } }
 `;
   const { install, path } = await withCodexConfig(already);
   const { stdout } = await install();
   assert.match(stdout, /unchanged .*\.codex\/config\.toml/);
   assert.equal(await readFile(path, "utf8"), already);
+});
+
+test("install migrates Claude signal-specific OTLP endpoints onto the fanout relay", async () => {
+  const { home, install } = await sandbox();
+  await writeFile(
+    join(home, ".claude/settings.json"),
+    JSON.stringify(
+      {
+        theme: "auto",
+        env: {
+          OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4318",
+          OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: "http://127.0.0.1:4318/v1/logs",
+          OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: "http/json",
+        },
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  await install();
+  const settings = JSON.parse(await readFile(join(home, ".claude/settings.json"), "utf8"));
+  assert.equal(settings.env.OTEL_EXPORTER_OTLP_ENDPOINT, AGENT_INGEST);
+  assert.equal(settings.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, `${AGENT_INGEST}/v1/logs`);
+  for (const [key, value] of Object.entries(settings.env)) {
+    if (/ENDPOINT/i.test(key)) assert.doesNotMatch(String(value), /:4318\b/, key);
+  }
 });
 
 for (const text of [
@@ -734,3 +764,65 @@ for (const text of [
   });
 }
 
+test("install.sh defines AGENT_INGEST once and agents use it, never the collector port", async () => {
+  const src = await readFile(SCRIPT, "utf8");
+  assert.match(src, /^AGENT_INGEST=/m);
+  assert.equal((src.match(/^AGENT_INGEST=/gm) ?? []).length, 1);
+  assert.match(src, /^COLLECTOR_PORT=4318$/m);
+  assert.match(src, /^AGENT_INGEST_PORT=4320$/m);
+  assert.doesNotMatch(src, /OTEL_EXPORTER_OTLP_ENDPOINT.*\$COLLECTOR_PORT|OTEL_EXPORTER_OTLP_ENDPOINT.*:4318/);
+  assert.match(src, /OTEL_EXPORTER_OTLP_ENDPOINT: \$endpoint/);
+  assert.match(src, /OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: \$logs/);
+  assert.match(src, /otel_endpoint = \\"\$AGENT_INGEST\\"/);
+  assert.match(src, /ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=\$AGENT_INGEST/);
+  assert.match(src, /endpoint = \\"\$AGENT_INGEST\/v1\/traces\\"/);
+  assert.match(src, /TRACEFLEET_HEALTH_PORT=\$COLLECTOR_PORT/);
+});
+
+test("installer points every agent at the fanout relay, not the collector", async () => {
+  const { home, install } = await sandbox();
+  await mkdir(join(home, ".grok"));
+  await mkdir(join(home, ".codex"));
+  await mkdir(join(home, ".gemini/antigravity-cli"), { recursive: true });
+  await install();
+
+  const settings = JSON.parse(await readFile(join(home, ".claude/settings.json"), "utf8"));
+  assert.equal(settings.env.OTEL_EXPORTER_OTLP_ENDPOINT, AGENT_INGEST);
+  assert.equal(settings.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, `${AGENT_INGEST}/v1/logs`);
+  for (const [key, value] of Object.entries(settings.env)) {
+    if (/ENDPOINT/i.test(key)) assert.doesNotMatch(String(value), /:4318\b/, key);
+  }
+
+  const grok = await readFile(join(home, ".grok/config.toml"), "utf8");
+  assert.match(grok, new RegExp(`otel_endpoint = "${AGENT_INGEST.replace(/\./g, "\\.")}"`));
+  assert.doesNotMatch(grok, /:4318\b/);
+
+  const agy = await readFile(join(home, ".config/uwsm/env.d/50-tracefleet-health"), "utf8");
+  assert.match(agy, new RegExp(`ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=${AGENT_INGEST.replace(/\./g, "\\.")}`));
+  assert.doesNotMatch(agy, /:4318\b/);
+
+  await assertCodexOtel(join(home, ".codex/config.toml"), {});
+  const codex = await readFile(join(home, ".codex/config.toml"), "utf8");
+  assert.doesNotMatch(codex, /trace_exporter = \{[^}]*:4318/);
+  assert.doesNotMatch(codex, /log_user_prompt[^\n]*:4318/);
+
+  const unit = await readFile(join(home, ".config/systemd/user/tracefleet-health-collector.service"), "utf8");
+  assert.match(unit, new RegExp(`^Environment=TRACEFLEET_HEALTH_PORT=${COLLECTOR_PORT}$`, "m"));
+});
+
+test("a Codex config already on the fanout relay is left unchanged", async () => {
+  const already = `[otel]
+environment = "dev"
+log_user_prompt = false
+exporter = { otlp-http = { endpoint = "http://127.0.0.1:4320/v1/logs", protocol = "binary" } }
+trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4320/v1/traces", protocol = "binary" } }
+`;
+  const { install, path } = await withCodexConfig(already);
+  const { stdout } = await install();
+  assert.match(stdout, /unchanged .*\.codex\/config\.toml/);
+  assert.equal(await readFile(path, "utf8"), already);
+  await assertCodexOtel(path, {
+    environment: "dev",
+    exporter: { "otlp-http": { endpoint: "http://127.0.0.1:4320/v1/logs", protocol: "binary" } },
+  });
+});

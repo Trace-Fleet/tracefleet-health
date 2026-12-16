@@ -4,17 +4,17 @@
 
 Codex already sends OTLP when `~/.codex/config.toml` is edited by hand under `[otel]`. The collector stores Codex ApiCalls from `run_sampling_request` spans on `/v1/traces`. `ops/install.sh` already makes Claude, Grok, and Antigravity permanent the same way. Codex is missing from the installer. This plan makes the traces endpoint permanent — it does not change the logs `exporter`.
 
-Hand-set shape:
+Hand-set shape (agents use the fanout relay on `4320`, not the collector on `4318`):
 
 ```toml
 [otel]
 environment = "dev"
 log_user_prompt = false
-exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/logs", protocol = "binary" } }
-trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/traces", protocol = "binary" } }
+exporter = { otlp-http = { endpoint = "http://127.0.0.1:4320/v1/logs", protocol = "binary" } }
+trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4320/v1/traces", protocol = "binary" } }
 ```
 
-This change manages **traces + prompt gate only**. Leave any existing logs `exporter` untouched.
+This change manages **traces + prompt gate only**. Leave any existing logs `exporter` untouched. Installer agent endpoints come from one `AGENT_INGEST` constant (`http://127.0.0.1:4320`).
 
 ## Scope
 
@@ -53,7 +53,7 @@ This change manages **traces + prompt gate only**. Leave any existing logs `expo
 ### Managed keys (convergent end state under exact `[otel]`)
 
 - `log_user_prompt = false`
-- `trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/traces", protocol = "binary" } }` (single line)
+- `trace_exporter = { otlp-http = { endpoint = "$AGENT_INGEST/v1/traces", protocol = "binary" } }` (single line; `AGENT_INGEST` is `http://127.0.0.1:4320`)
 
 Leave `environment`, any existing `exporter`, and all other Codex tables alone — except abort when those forms make line editing unsafe.
 
@@ -105,7 +105,7 @@ Abort with a clear message before any write when any of these appear:
 
 ## Acceptance criteria
 
-1. Fresh Codex home: install writes managed keys with `http://127.0.0.1:4318/v1/traces` and binary protocol; `log_user_prompt` is false; logs `exporter` is not added or changed by the installer.
+1. Fresh Codex home: install writes managed keys with `http://127.0.0.1:4320/v1/traces` and binary protocol; `log_user_prompt` is false; logs `exporter` is not added or changed by the installer.
 2. Re-install is a no-op when already correct; success paths parse as TOML with the decoded managed values.
 3. Uninstall removes only managed keys; strip failure never deletes the file.
 4. Verification never modifies real `~/.codex`, never reaches live `systemctl`/`omarchy`, never restarts the collector; main checkout untouched; inherited `CODEX_HOME` cleared in sandbox.
