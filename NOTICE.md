@@ -17,7 +17,7 @@ The scaffold was copied from [`Trace-Fleet/tracefleet`](https://github.com/Trace
 - `.github/scripts/check-regression-test.sh`, `.github/workflows/codeql.yml`, `comments.yml`, `regression-test.yml`, `.github/pull_request_template.md`, `.github/dependabot.yml`, `.github/ISSUE_TEMPLATE/`.
 - `CLAUDE.md`, `AGENTS.md`, `CODEOWNERS`, `LICENSE`, `.gitignore`, `CODE_OF_CONDUCT.md`.
 
-Later copied from the same repository at commit `922d2b6` (`chore(ci): add CodeQL Python, dependency review, and ShellCheck (#26)`): `.github/workflows/dependency-review.yml` and `.github/workflows/shellcheck.yml`. `shellcheck.yml` was then adapted here to call `.github/scripts/list-shellcheck-files.sh`.
+Later copied from the same repository at commit `922d2b6` (`chore(ci): add CodeQL Python, dependency review, and ShellCheck (#26)`): `.github/workflows/dependency-review.yml` and `.github/workflows/shellcheck.yml`. `shellcheck.yml` was then adapted here to call `.github/scripts/list-shellcheck-files.sh`. In the same alignment, `.github/workflows/codeql.yml` gained `python` in its language matrix (that matrix entry is also in `922d2b6`).
 
 Edited after the copy: the security-advisory links in `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/bug.md` and `.github/ISSUE_TEMPLATE/config.yml` point at this repository.
 
