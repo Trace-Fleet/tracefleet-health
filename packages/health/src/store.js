@@ -19,7 +19,8 @@ export function parseCall(line) {
   const atMs = Date.parse(raw.at);
   const durationMs = finiteOrNull(raw.durationMs);
   if (typeof raw.provider !== "string" || typeof raw.model !== "string") return null;
-  if (typeof raw.ok !== "boolean" || Number.isNaN(atMs) || (durationMs === null && raw.ok)) return null;
+  if (typeof raw.ok !== "boolean" || Number.isNaN(atMs)) return null;
+  if (durationMs === null && raw.ok && raw.provider !== "openai") return null;
   return {
     provider: raw.provider,
     model: raw.model,

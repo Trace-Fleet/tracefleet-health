@@ -112,20 +112,33 @@ test("Grok input tokens already include cache reads", () => {
   assert.equal(tokens.processed, 1303 + 165504 + 308);
 });
 
-test("Codex input tokens already include cache reads", () => {
+test("Codex input tokens already include cache reads and cache writes", () => {
   const tokens = callTokens(
     call({
       provider: "openai",
-      model: "gpt-6.3-astra",
+      model: "gpt-6.2-astra",
+      inputTokens: 1000,
+      cacheReadTokens: 0,
+      outputTokens: 10,
+      cacheCreationTokens: 900,
+    }),
+  );
+  assert.equal(tokens.uncachedInput, 100);
+  assert.equal(tokens.cacheCreation, 900);
+  assert.equal(tokens.processed, 100 + 900 + 10);
+  const withRead = callTokens(
+    call({
+      provider: "openai",
+      model: "gpt-6.2-astra",
       inputTokens: 39247,
       cacheReadTokens: 39174,
       outputTokens: 140,
       cacheCreationTokens: 0,
     }),
   );
-  assert.equal(tokens.uncachedInput, 73);
-  assert.equal(tokens.cachedInput, 39174);
-  assert.equal(tokens.processed, 73 + 39174 + 140);
+  assert.equal(withRead.uncachedInput, 73);
+  assert.equal(withRead.cachedInput, 39174);
+  assert.equal(withRead.processed, 73 + 39174 + 140);
 });
 
 test("Codex calls with null tokens stay unpriced instead of zero dollars", () => {
@@ -161,12 +174,12 @@ test("Codex calls with null tokens stay unpriced instead of zero dollars", () =>
   assert.equal(snapshot.breakdown[0].cost.kind, "unpriced");
 });
 
-test("Codex calls with tokens are priced", () => {
+test("Codex calls with tokens are priced for the captured log fixture model", () => {
   const snapshot = aggregateUsage(
     [
       call({
         provider: "openai",
-        model: "gpt-6.3-astra",
+        model: "gpt-6.2-astra",
         inputTokens: 21254,
         cacheReadTokens: 13568,
         outputTokens: 5,
@@ -176,7 +189,7 @@ test("Codex calls with tokens are priced", () => {
     ],
     { range: "24h", nowMs: NOW },
   );
-  const rates = modelRates("gpt-6.3-astra");
+  const rates = modelRates("gpt-6.2-astra");
   const expected = costUsdForTokens(
     { uncachedInput: 21254 - 13568, cachedInput: 13568, cacheCreation: 0, output: 5 },
     rates,

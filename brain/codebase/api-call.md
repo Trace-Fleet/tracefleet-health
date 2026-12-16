@@ -3,7 +3,7 @@
 - The collector appends one JSON line per model call to `calls.jsonl`. `packages/collector/src/normalise.js` builds it, and every key below is always present.
 - Identity: `source` (the emitting tool: `claude_code`, `grok_code`, `codex` or `antigravity`), `provider` (`anthropic`, `xai`, `openai` or `google`), `model`.
 - Outcome: `ok`, `statusCode`, `error` (at most 500 characters), `attempt`.
-- Timing: `at` (ISO time), `durationMs`, `ttftMs`. `durationMs` is required when `ok` is true and may be `null` when `ok` is false, because Grok marks `duration_ms` optional on `api_error` and Antigravity sends none on a failure. A successful call without a duration is dropped.
+- Timing: `at` (ISO time), `durationMs`, `ttftMs`. `durationMs` is required when `ok` is true for every source except Codex, where an unmatched reply may keep `durationMs: null` so tokens are still stored; latency stats skip those rows. Grok marks `duration_ms` optional on `api_error` and Antigravity sends none on a failure, so failed calls may have `durationMs: null`.
 - Tokens: `inputTokens`, `outputTokens`, `reasoningTokens`, `cacheReadTokens`, `cacheCreationTokens`.
 - Money: `costUsd`.
 - Correlation: `sessionId`, `requestId`.

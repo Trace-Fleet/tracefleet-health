@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -643,6 +643,135 @@ test("malformed OTLP traces get 400 and store nothing", async (t) => {
   const badPb = await collector.post("/v1/traces", new Uint8Array([10, 127]), "application/x-protobuf");
   assert.equal(badPb.status, 400);
   assert.equal(await collector.readStore(), "");
+});
+
+test("Codex SSE errors that are not response.completed are not stored as a second failure", async (t) => {
+  const collector = await startCollector(t);
+  const event = (attributes) => ({
+    timeUnixNano: "0",
+    eventName: "event otel/src/events/session_telemetry.rs:1",
+    attributes: Object.entries(attributes).map(([key, value]) => ({ key, value: { stringValue: value } })),
+  });
+  const shared = { model: "gpt-6.2-astra", "conversation.id": "https-fail" };
+  await collector.post(
+    "/v1/logs",
+    JSON.stringify({
+      resourceLogs: [
+        {
+          scopeLogs: [
+            {
+              logRecords: [
+                event({
+                  ...shared,
+                  "event.name": "codex.websocket_request",
+                  "event.timestamp": "2026-12-10T10:00:00.000Z",
+                  duration_ms: "0",
+                }),
+                event({
+                  ...shared,
+                  "event.name": "codex.sse_event",
+                  "event.kind": "response.failed",
+                  "event.timestamp": "2026-12-10T10:00:01.100Z",
+                  "error.message": "stream disconnected",
+                }),
+                event({
+                  ...shared,
+                  "event.name": "codex.sse_event",
+                  "event.kind": "response.completed",
+                  "event.timestamp": "2026-12-10T10:00:01.100Z",
+                  "error.message": "stream disconnected",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    (await collector.storedCalls()).map((call) => [call.ok, call.durationMs, call.error, call.requestId]),
+    [[false, 1100, "stream disconnected", null]],
+  );
+});
+
+test("a warm-up reply after a newer request does not steal that request's sent time", async (t) => {
+  const collector = await startCollector(t);
+  const event = (attributes) => ({
+    timeUnixNano: "0",
+    eventName: "event otel/src/events/session_telemetry.rs:1",
+    attributes: Object.entries(attributes).map(([key, value]) => ({ key, value: { stringValue: value } })),
+  });
+  const shared = { model: "gpt-6.2-astra", "conversation.id": "00000000-0000-4000-8000-000000000001" };
+  await collector.post(
+    "/v1/logs",
+    JSON.stringify({
+      resourceLogs: [
+        {
+          scopeLogs: [
+            {
+              logRecords: [
+                event({
+                  ...shared,
+                  "event.name": "codex.websocket_request",
+                  "event.timestamp": "2026-12-10T21:42:39.579Z",
+                  duration_ms: "3",
+                }),
+                event({
+                  ...shared,
+                  "event.name": "codex.sse_event",
+                  "event.kind": "response.completed",
+                  "event.timestamp": "2026-12-10T21:42:39.221Z",
+                  input_token_count: "2",
+                  output_token_count: "0",
+                  cached_token_count: "0",
+                  cache_write_token_count: "0",
+                  reasoning_token_count: "0",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  await collector.post("/v1/logs", await codexFixture("plain-reply.json"));
+  assert.deepEqual(await collector.storedCalls(), [
+    codexCall({
+      at: "2026-12-10T21:42:41.655Z",
+      durationMs: 2079,
+      ttftMs: 2021,
+      inputTokens: 21254,
+      outputTokens: 5,
+      reasoningTokens: 0,
+      cacheReadTokens: 13568,
+      cacheCreationTokens: 0,
+      sessionId: "00000000-0000-4000-8000-000000000001",
+    }),
+  ]);
+});
+
+test("a failed append does not erase a prior Codex request's sent time", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "tfh-collector-"));
+  const storePath = join(dir, "state", "calls.jsonl");
+  const server = createCollector({ storePath });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (body) =>
+    fetch(`${base}/v1/logs`, { method: "POST", headers: { "content-type": "application/json" }, body });
+  assert.equal((await post(await codexFixture("plain-request.json"))).status, 200);
+  await mkdir(storePath, { recursive: true });
+  assert.equal((await post(await codexFixture("tool.json"))).status, 500);
+  await rm(storePath, { recursive: true, force: true });
+  assert.equal((await post(await codexFixture("plain-reply.json"))).status, 200);
+  const calls = (await readFile(storePath, "utf8"))
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].inputTokens, 21254);
+  assert.equal(calls[0].requestId, null);
 });
 
 test("real Grok protobuf logs decode to event names, attributes and times", async () => {

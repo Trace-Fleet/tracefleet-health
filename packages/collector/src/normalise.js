@@ -25,7 +25,8 @@ function apiCall(event, source) {
   const model = stringOrNull(attributes.model);
   const durationMs = numberOrNull(attributes.duration_ms);
   const at = eventTime(event);
-  if (model === null || at === null || (durationMs === null && source.ok)) return null;
+  if (model === null || at === null) return null;
+  if (durationMs === null && source.ok && source.allowNullDuration !== true) return null;
   return {
     source: source.source,
     provider: source.provider,
@@ -118,20 +119,29 @@ function antigravityCall(event, memory) {
 const CODEX_PENDING_MAX = 8;
 
 function pushBounded(map, key, value) {
-  if (typeof key !== "string" || key === "") return;
+  if (typeof key !== "string" || key === "") return null;
   const list = map.get(key) ?? [];
   list.push(value);
-  while (list.length > CODEX_PENDING_MAX) list.shift();
+  let evicted = null;
+  while (list.length > CODEX_PENDING_MAX) evicted = list.shift();
   map.set(key, list);
+  return evicted;
 }
 
-function shiftQueue(map, key) {
+function takeSendAtOrBefore(map, key, atMs) {
   const list = map.get(key);
-  if (!list?.length) return null;
-  const value = list.shift();
+  if (!list?.length || Number.isNaN(atMs)) return null;
+  let best = -1;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] <= atMs) best = i;
+    else break;
+  }
+  if (best < 0) return null;
+  const sentMs = list[best];
+  list.splice(0, best + 1);
   if (list.length === 0) map.delete(key);
   else map.set(key, list);
-  return value;
+  return sentMs;
 }
 
 function isCodexWarmUp(attributes) {
@@ -166,6 +176,7 @@ function codexCall(event, { ok, durationMs }) {
       error: ok ? null : cappedError(attributes["error.message"]),
       attempt: attempt === null ? null : attempt + 1,
       requestId: null,
+      allowNullDuration: true,
     },
   );
 }
@@ -222,18 +233,21 @@ function codexHttpRequest(event, memory) {
 
 function codexReply(event, memory) {
   const attributes = event.attributes;
+  if (attributes["event.kind"] !== "response.completed") return null;
   const ok = !("error.message" in attributes);
-  if (ok && attributes["event.kind"] !== "response.completed") return null;
   const conversation = attributes["conversation.id"];
+  const replyMs = Date.parse(eventTime(event));
   if (ok && isCodexWarmUp(attributes)) {
-    shiftQueue(memory.requestSentMs, conversation);
+    takeSendAtOrBefore(memory.requestSentMs, conversation, replyMs);
     return null;
   }
-  const sentMs = shiftQueue(memory.requestSentMs, conversation);
+  const sentMs = takeSendAtOrBefore(memory.requestSentMs, conversation, replyMs);
   if (sentMs === null) {
-    if (ok) pushBounded(memory.pendingReplies, conversation, event);
-    else return codexCall(event, { ok: false, durationMs: null });
-    return null;
+    if (ok) {
+      const evicted = pushBounded(memory.pendingReplies, conversation, event);
+      return evicted === null ? null : finishCodexReply(evicted, null);
+    }
+    return codexCall(event, { ok: false, durationMs: null });
   }
   return finishCodexReply(event, sentMs);
 }

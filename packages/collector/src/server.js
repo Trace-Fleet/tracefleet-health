@@ -75,28 +75,43 @@ async function appendCalls(storePath, calls) {
   await appendFile(storePath, lines, { mode: 0o600 });
 }
 
+function createLogsQueue() {
+  let tail = Promise.resolve();
+  return (work) => {
+    const run = tail.then(work, work);
+    tail = run.then(
+      () => {},
+      () => {},
+    );
+    return run;
+  };
+}
+
 export function createCollector({ storePath }) {
   const memory = createMemory();
+  const enqueueLogs = createLogsQueue();
   const ignore = async (request, format) => {
     format.check(await readBody(request));
   };
   const routes = {
     "POST /v1/logs": async (request, format) => {
       const body = await readBody(request);
-      const queuesBefore = snapshotCodexQueues(memory);
-      let calls;
-      try {
-        calls = apiCallsFrom(format, body, memory);
-      } catch (error) {
-        restoreCodexQueues(memory, queuesBefore);
-        throw error;
-      }
-      try {
-        await appendCalls(storePath, calls);
-      } catch (error) {
-        restoreCodexQueues(memory, queuesBefore);
-        throw error;
-      }
+      await enqueueLogs(async () => {
+        const queuesBefore = snapshotCodexQueues(memory);
+        let calls;
+        try {
+          calls = apiCallsFrom(format, body, memory);
+        } catch (error) {
+          restoreCodexQueues(memory, queuesBefore);
+          throw error;
+        }
+        try {
+          await appendCalls(storePath, calls);
+        } catch (error) {
+          restoreCodexQueues(memory, queuesBefore);
+          throw error;
+        }
+      });
     },
     "POST /v1/metrics": ignore,
     "POST /v1/traces": async (request, format) => {
