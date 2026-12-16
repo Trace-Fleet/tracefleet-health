@@ -444,7 +444,7 @@ test("--dry-run shows the Grok config diff and writes nothing", async () => {
 
 const AGY_ENV = `export ANTIGRAVITY_OTEL_ENABLED=1
 export ANTIGRAVITY_OTEL_LOGS_EXPORTER=otlp
-export ANTIGRAVITY_OTEL_TRACES_EXPORTER=none
+export ANTIGRAVITY_OTEL_TRACES_EXPORTER=otlp
 export ANTIGRAVITY_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4320
 `;
