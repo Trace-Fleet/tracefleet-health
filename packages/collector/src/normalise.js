@@ -148,7 +148,7 @@ function codexSamplingCall(span) {
       costUsd: null,
       error: span.statusCode === 2 ? cappedError(span.statusMessage) : null,
       attempt: null,
-      requestId: stringOrNull(span.attributes.turn_id),
+      requestId: null,
     },
   );
 }

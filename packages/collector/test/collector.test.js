@@ -318,7 +318,7 @@ test("a Codex sampling span stores one openai call and ignores the nested attemp
       error: null,
       attempt: null,
       sessionId: null,
-      requestId: "00000000-0000-4000-8000-000000000030",
+      requestId: null,
     },
     {
       source: "codex",
@@ -338,7 +338,7 @@ test("a Codex sampling span stores one openai call and ignores the nested attemp
       error: "stream closed",
       attempt: null,
       sessionId: null,
-      requestId: "00000000-0000-4000-8000-000000000031",
+      requestId: null,
     },
   ]);
   const text = await collector.readStore();
@@ -362,8 +362,49 @@ test("Codex sampling spans with numeric JSON timestamps still store calls", asyn
   assert.deepEqual(
     (await collector.storedCalls()).map((call) => ({ model: call.model, ok: call.ok, durationMs: call.durationMs, requestId: call.requestId })),
     [
-      { model: "gpt-6.3-astra", ok: true, durationMs: 1432, requestId: "00000000-0000-4000-8000-000000000030" },
-      { model: "gpt-6.3-astra", ok: false, durationMs: 128, requestId: "00000000-0000-4000-8000-000000000031" },
+      { model: "gpt-6.3-astra", ok: true, durationMs: 1432, requestId: null },
+      { model: "gpt-6.3-astra", ok: false, durationMs: 128, requestId: null },
+    ],
+  );
+});
+
+test("Codex sampling spans over protobuf store the same openai calls", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post(
+    "/v1/traces",
+    await readFile(new URL("sampling.pb", CODEX_FIXTURES)),
+    "application/x-protobuf",
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    (await collector.storedCalls()).map((call) => ({
+      source: call.source,
+      provider: call.provider,
+      model: call.model,
+      ok: call.ok,
+      durationMs: call.durationMs,
+      error: call.error,
+      requestId: call.requestId,
+    })),
+    [
+      {
+        source: "codex",
+        provider: "openai",
+        model: "gpt-6.3-astra",
+        ok: true,
+        durationMs: 1432,
+        error: null,
+        requestId: null,
+      },
+      {
+        source: "codex",
+        provider: "openai",
+        model: "gpt-6.3-astra",
+        ok: false,
+        durationMs: 128,
+        error: "stream closed",
+        requestId: null,
+      },
     ],
   );
 });
