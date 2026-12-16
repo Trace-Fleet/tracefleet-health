@@ -794,11 +794,11 @@ test("installer points every agent at the fanout relay, not the collector", asyn
   }
 
   const grok = await readFile(join(home, ".grok/config.toml"), "utf8");
-  assert.match(grok, new RegExp(`otel_endpoint = "${AGENT_INGEST.replace(/\./g, "\\.")}"`));
+  assert.ok(grok.split("\n").includes(`otel_endpoint = "${AGENT_INGEST}"`));
   assert.doesNotMatch(grok, /:4318\b/);
 
   const agy = await readFile(join(home, ".config/uwsm/env.d/50-tracefleet-health"), "utf8");
-  assert.match(agy, new RegExp(`ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=${AGENT_INGEST.replace(/\./g, "\\.")}`));
+  assert.ok(agy.split("\n").includes(`export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=${AGENT_INGEST}`));
   assert.doesNotMatch(agy, /:4318\b/);
 
   await assertCodexOtel(join(home, ".codex/config.toml"), {});
