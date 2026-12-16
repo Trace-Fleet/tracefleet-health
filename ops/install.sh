@@ -549,6 +549,7 @@ toml_preflight() {
 }
 
 uninstall() {
+  require_tomllib
   toml_preflight "$GROK_CONFIG" --allow-dangling telemetry "$GROK_KEYS"
   toml_preflight "$CODEX_CONFIG" --allow-dangling otel "$CODEX_KEYS"
   toml_uninstall "$GROK_CONFIG" telemetry "$GROK_KEYS"
@@ -587,6 +588,7 @@ fi
 
 toml_preflight "$GROK_CONFIG" telemetry "$GROK_KEYS"
 toml_preflight "$CODEX_CONFIG" otel "$CODEX_KEYS"
+require_tomllib
 require_mise
 sync_file "$LAUNCHER" 755 launcher
 sync_file "$UNIT" 644 unit

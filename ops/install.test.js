@@ -606,6 +606,44 @@ exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/logs", protocol 
   assert.match(await readFile(path, "utf8"), /# keep C:\\Users\\codex paths alone/);
 });
 
+test("uninstall removes Codex managed keys when decoded values match, even if formatting differs", async () => {
+  const before = `[otel]
+environment = "home"
+log_user_prompt = false  # trailing note
+trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4320/v1/traces", protocol = "binary" } }
+exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/logs", protocol = "binary" } }
+`;
+  const { install, path } = await withCodexConfig(before);
+  await install("--uninstall");
+  assert.equal(
+    await readFile(path, "utf8"),
+    `[otel]
+environment = "home"
+exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/logs", protocol = "binary" } }
+`,
+  );
+});
+
+test("install requires python3 with tomllib before writing the launcher", async () => {
+  const { home, bin, env } = await sandbox();
+  await mkdir(join(home, ".codex"));
+  const before = await readFile(join(home, ".claude/settings.json"), "utf8");
+  const tools = join(home, "tools");
+  await mkdir(tools);
+  for (const name of ["bash", "dirname", "mktemp", "rm", "jq", "cat", "cmp", "diff", "stat", "mkdir", "install", "basename", "readlink", "ln", "sh", "mise"]) {
+    const src = name === "mise" ? join(bin, "mise") : (await run("bash", ["-c", `command -v ${name}`])).stdout.trim();
+    await run("ln", ["-s", src, join(tools, name)]);
+  }
+  const noPython = { ...env, PATH: tools };
+  await assert.rejects(run(join(tools, "bash"), [SCRIPT], { env: noPython }), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /python3 with tomllib is required/);
+    return true;
+  });
+  await assert.rejects(stat(join(home, ".local/bin/tracefleet-health")));
+  assert.equal(await readFile(join(home, ".claude/settings.json"), "utf8"), before);
+});
+
 test("uninstall refuses unsafe Codex shapes before removing the launcher", async () => {
   const { home, install, path } = await withCodexConfig(CODEX_CONFIG);
   await install();
