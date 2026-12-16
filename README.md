@@ -44,10 +44,14 @@ Point Claude Code at the relay:
 
 ```sh
 export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1
 export OTEL_LOGS_EXPORTER=otlp
+export OTEL_TRACES_EXPORTER=otlp
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4320
 ```
+
+Traces need both `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` and `OTEL_TRACES_EXPORTER=otlp`. Hosts that spawn Claude (including T3) must set those in the process environment; `~/.claude/settings.json` alone is not enough when the host already exports other `OTEL_*` vars.
 
 Any other content type gets status 415. The collector does not accept gRPC.
 
