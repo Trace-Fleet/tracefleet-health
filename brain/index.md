@@ -8,8 +8,8 @@
 - [[codebase/grok-otlp]]
 - [[codebase/omarchy-plugin]]
 - [[codebase/otlp-fanout]]
-
 - [[codebase/status-feeds]]
+- [[codebase/usage-aggregation]]
 
 ## Plans
 - [[plans/01-codex-traces-installer]]
