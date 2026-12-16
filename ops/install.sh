@@ -33,6 +33,11 @@ otel_log_assistant_responses = false
 otel_log_tool_details = false
 otel_log_tool_content = false"
 
+CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+CODEX_CONFIG="$CODEX_DIR/config.toml"
+CODEX_KEYS="log_user_prompt = false
+trace_exporter = { otlp-http = { endpoint = \"http://127.0.0.1:$PORT/v1/traces\", protocol = \"binary\" } }"
+
 ENV_KEYS='["CLAUDE_CODE_ENABLE_TELEMETRY","OTEL_LOGS_EXPORTER","OTEL_EXPORTER_OTLP_PROTOCOL","OTEL_EXPORTER_OTLP_ENDPOINT"]'
 MISE=""
 
@@ -83,22 +88,131 @@ settings() {
   })' <<<"$current"
 }
 
-TOML_KEY='function toml_key(line,   k) { k = line; sub(/^[ \t]*/, "", k); sub(/[ \t]*=.*/, "", k); gsub(/["\047]/, "", k); return k }
-function table_name(line,   n) { n = line; sub(/^[ \t]*\[+[ \t]*/, "", n); sub(/[ \t]*\].*$/, "", n); return n }
-function is_telemetry(line) { return line !~ /^[ \t]*\[\[/ && table_name(line) == "telemetry" }
-BEGIN { n = split(keys, want, "\n"); for (i = 1; i <= n; i++) ours[toml_key(want[i])] = i }'
-
-grok_config_text() {
-  if [[ -f "$GROK_CONFIG" ]]; then cat "$GROK_CONFIG"; fi
+resolve_path() {
+  if [[ -L "$1" || -e "$1" ]]; then
+    readlink -f -- "$1" || {
+      echo "cannot resolve $1" >&2
+      exit 1
+    }
+  else
+    printf '%s\n' "$1"
+  fi
 }
 
-grok_config() {
-  grok_config_text | awk -v keys="$GROK_KEYS" "$TOML_KEY"'
+require_regular_toml() {
+  local original="$1" resolved="$2"
+  if [[ -L "$original" || -e "$original" ]]; then
+    if [[ ! -f "$resolved" ]]; then
+      echo "$original resolves to a non-regular file ($resolved); move it away and run again" >&2
+      exit 1
+    fi
+  fi
+}
+
+TOML_KEY='function toml_key(line,   k) {
+  k = line; sub(/^[ \t]*/, "", k); sub(/[ \t]*=.*/, "", k); gsub(/["\047]/, "", k); gsub(/[ \t]*\.[ \t]*/, ".", k); return k
+}
+function key_raw(line,   k) { k = line; sub(/^[ \t]*/, "", k); sub(/[ \t]*=.*/, "", k); return k }
+function table_name(line,   n) {
+  n = line; sub(/^[ \t]*\[+[ \t]*/, "", n); sub(/[ \t]*\].*$/, "", n); gsub(/["\047]/, "", n); gsub(/[ \t]+/, "", n); gsub(/[ \t]*\.[ \t]*/, ".", n); return n
+}
+function is_ours(line) { return line !~ /^[ \t]*\[\[/ && table_name(line) == table }
+function feed_strings(line,   i, c, n) {
+  n = length(line)
+  for (i = 1; i <= n; i++) {
+    c = substr(line, i, 1)
+    if (str_state == 0) {
+      if (c == "#") break
+      if (c == "\"") {
+        if (substr(line, i, 3) == "\"\"\"") { str_state = 3; i += 2; continue }
+        str_state = 1; continue
+      }
+      if (c == "\047") {
+        if (substr(line, i, 3) == "\047\047\047") { str_state = 4; i += 2; continue }
+        str_state = 2; continue
+      }
+      continue
+    }
+    if (str_state == 1) {
+      if (c == "\\" && i < n) { i++; continue }
+      if (c == "\"") str_state = 0
+      continue
+    }
+    if (str_state == 2) {
+      if (c == "\047") str_state = 0
+      continue
+    }
+    if (str_state == 3) {
+      if (substr(line, i, 3) == "\"\"\"") { str_state = 0; i += 2; continue }
+      if (c == "\\" && i < n) { i++; continue }
+      continue
+    }
+    if (str_state == 4) {
+      if (substr(line, i, 3) == "\047\047\047") { str_state = 0; i += 2; continue }
+      continue
+    }
+  }
+}
+function in_string() { return str_state != 0 }
+function strip_strings(line,   out, i, c, q, in_s) {
+  out = ""; in_s = 0
+  for (i = 1; i <= length(line); i++) {
+    c = substr(line, i, 1)
+    if (in_s) {
+      if (c == "\\" && i < length(line)) { i++; continue }
+      if (c == q) in_s = 0
+      continue
+    }
+    if (c == "\"" || c == "\047") { in_s = 1; q = c; continue }
+    out = out c
+  }
+  return out
+}
+function brace_balance(line,   i, c, n, s) {
+  s = strip_strings(line); sub(/#.*/, "", s); n = 0
+  for (i = 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (c == "{") n++
+    else if (c == "}") n--
+  }
+  return n
+}
+function below_ours(name,   k) { for (k in ours) if (index(name, k ".") == 1) return 1; return 0 }
+function quoted_managed_header(line,   name, header) {
+  header = line
+  sub(/^[ \t]*/, "", header)
+  if (!match(header, /^\[+[^\]]*\]/)) return 0
+  header = substr(header, RSTART, RLENGTH)
+  if (header !~ /["\047]/) return 0
+  name = table_name(line)
+  if (name == table) return 1
+  return index(name, table ".") == 1 && below_ours(substr(name, length(table) + 2) ".")
+}
+function exact_want(line,   i) { for (i = 1; i <= n; i++) if (line == want[i]) return i; return 0 }
+function opens_multiline(line) { return line ~ /=[ \t]*"""/ || line ~ /=[ \t]*\047\047\047/ }
+BEGIN { n = split(keys, want, "\n"); for (i = 1; i <= n; i++) ours[toml_key(want[i])] = i; str_state = 0 }'
+
+toml_text() {
+  if [[ -f "$1" ]]; then cat "$1"; fi
+}
+
+toml_with_keys() {
+  toml_text "$1" | awk -v table="$2" -v keys="$3" "$TOML_KEY"'
 function emit_blanks() { while (blanks > 0) { print ""; blanks-- } }
 function emit_missing(   i) { for (i = 1; i <= n; i++) if (!done[i]) { print want[i]; done[i] = 1 } }
-/^[ \t]*\[/ { if (intel) emit_missing(); emit_blanks(); intel = is_telemetry($0); if (intel) seen = 1; print; next }
-/^[ \t]*$/ { blanks++; next }
 {
+  was_string = in_string()
+  feed_strings($0)
+  if (was_string || in_string()) { emit_blanks(); print; next }
+  if ($0 ~ /^[ \t]*\[/) {
+    if (intel) emit_missing()
+    emit_blanks()
+    intel = is_ours($0)
+    if (intel) seen = 1
+    print
+    next
+  }
+  if ($0 ~ /^[ \t]*$/) { blanks++; next }
   emit_blanks()
   if (intel && (toml_key($0) in ours)) { i = ours[toml_key($0)]; if (!done[i]) print want[i]; done[i] = 1; next }
   print
@@ -107,13 +221,15 @@ END {
   if (intel) { emit_missing(); emit_blanks(); exit }
   if (seen) { emit_blanks(); exit }
   if (blanks > 0) emit_blanks(); else if (NR > 0) print ""
-  print "[telemetry]"
+  print "[" table "]"
   emit_missing()
 }'
 }
 
-grok_config_without_otel() {
-  grok_config_text | awk -v keys="$GROK_KEYS" "$TOML_KEY"'
+toml_without_keys() {
+  local by_key=0
+  [[ "$2" == "telemetry" ]] && by_key=1
+  toml_text "$1" | awk -v table="$2" -v keys="$3" -v by_key="$by_key" "$TOML_KEY"'
 function emit_blanks() { while (blanks > 0) { print ""; blanks-- } }
 function close_table(at_end,   i, keep) {
   keep = 0
@@ -123,20 +239,177 @@ function close_table(at_end,   i, keep) {
   else blanks = 0
   intel = 0; kept = 0
 }
-/^[ \t]*\[/ {
-  if (intel) close_table(0)
-  if (is_telemetry($0)) { intel = 1; header = $0; next }
-  emit_blanks(); print; next
+{
+  was_string = in_string()
+  feed_strings($0)
+  if (was_string || in_string()) {
+    if (intel) buffer[++kept] = $0
+    else { emit_blanks(); print }
+    next
+  }
+  if ($0 ~ /^[ \t]*\[/) {
+    if (intel) close_table(0)
+    if (is_ours($0)) { intel = 1; header = $0; next }
+    emit_blanks(); print; next
+  }
+  if (intel) {
+    if (by_key && (toml_key($0) in ours)) next
+    if (!by_key && exact_want($0)) next
+    buffer[++kept] = $0
+    next
+  }
+  if ($0 ~ /^[ \t]*$/) { blanks++; next }
+  emit_blanks(); print
 }
-intel { if (!(toml_key($0) in ours)) buffer[++kept] = $0; next }
-/^[ \t]*$/ { blanks++; next }
-{ emit_blanks(); print }
 END { if (intel) close_table(1); else emit_blanks() }'
 }
 
-grok_config_conflict() {
-  [[ -f "$GROK_CONFIG" ]] || return 1
-  awk '/^[ \t]*\[/ { exit 1 } /^[ \t]*"?telemetry"?[ \t]*[.=]/ { found = 1; exit 0 } END { exit !found }' "$GROK_CONFIG"
+toml_conflict() {
+  [[ -f "$1" ]] || return 1
+  awk -v table="$2" -v keys="$3" "$TOML_KEY"'
+{
+  if (!in_string() && inside && (toml_key($0) in ours) && (opens_multiline($0) || brace_balance($0) != 0)) { found = 1; exit }
+  was_string = in_string()
+  feed_strings($0)
+  if (was_string) next
+  if (in_string()) next
+  if ($0 ~ /^[ \t]*\[/) {
+    headers = 1
+    name = table_name($0)
+    if ($0 ~ /^[ \t]*\[\[/ && name == table) { found = 1; exit }
+    if (quoted_managed_header($0)) { found = 1; exit }
+    if (index(name, table ".") == 1 && below_ours(substr(name, length(table) + 2) ".")) { found = 1; exit }
+    inside = is_ours($0)
+    next
+  }
+  if (!headers && (toml_key($0) == table || index(toml_key($0), table ".") == 1)) { found = 1; exit }
+  if (inside && key_raw($0) ~ /\\/) { found = 1; exit }
+  if (inside && below_ours(toml_key($0))) { found = 1; exit }
+}
+END {
+  if (str_state != 0) exit 0
+  if (found) exit 0
+  exit 1
+}' "$1"
+  case $? in
+    0) return 0 ;;
+    1) return 1 ;;
+    *) return 2 ;;
+  esac
+}
+
+toml_check() {
+  local status=0
+  toml_conflict "$@" || status=$?
+  if [[ $status -eq 0 ]]; then
+    echo "$1 sets $2 outside a [$2] table; move those keys into one and run again" >&2
+    exit 1
+  fi
+  if [[ $status -ne 1 ]]; then
+    echo "failed to scan $1 for $2 settings" >&2
+    exit 1
+  fi
+}
+
+assert_valid_toml() {
+  python3 -I -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$1" || {
+    echo "refusing to write invalid TOML to $2" >&2
+    exit 1
+  }
+}
+
+sync_toml_file() {
+  local target="$1" mode="$2" generator="$3"
+  local desired="$WORK/$(basename "$target")"
+  shift 3
+  "$generator" "$@" >"$desired"
+  if [[ -s "$desired" ]]; then
+    assert_valid_toml "$desired" "$target"
+  fi
+  if [[ -f "$target" ]] && cmp -s "$target" "$desired"; then
+    echo "unchanged $target"
+    return
+  fi
+  if $DRY_RUN; then
+    diff -u --label "$target (now)" --label "$target (after $($UNINSTALL && echo uninstall || echo install))" "$( [[ -f "$target" ]] && echo "$target" || echo /dev/null )" "$desired" || true
+    return
+  fi
+  [[ -f "$target" ]] && mode="$(stat -c %a "$target")"
+  mkdir -p "$(dirname "$target")"
+  install -m "$mode" "$desired" "$target"
+  CHANGED+=("$target")
+  echo "updated $target"
+}
+
+toml_managed_ok() {
+  [[ -f "$1" ]] || return 1
+  python3 -I -c '
+import sys, tomllib
+path, table, keys = sys.argv[1], sys.argv[2], sys.argv[3]
+want = tomllib.loads(f"[{table}]\n{keys}\n")[table]
+with open(path, "rb") as f:
+    data = tomllib.load(f)
+have = data.get(table)
+if not isinstance(have, dict):
+    raise SystemExit(1)
+for key, value in want.items():
+    if have.get(key) != value:
+        raise SystemExit(1)
+' "$1" "$2" "$3"
+}
+
+toml_install() {
+  local tool="$1" dir="$2" mode="$3" original config
+  shift 3
+  if [[ -d "$dir" ]]; then
+    original="$dir/config.toml"
+    config="$(resolve_path "$original")"
+    require_regular_toml "$original" "$config"
+    toml_check "$config" "$@"
+    if toml_managed_ok "$config" "$@"; then
+      echo "unchanged $config"
+      return
+    fi
+    sync_toml_file "$config" "$mode" toml_with_keys "$config" "$@"
+  else
+    echo "skipped $tool telemetry: $dir not found"
+  fi
+}
+
+empty_file() {
+  printf ''
+}
+
+toml_uninstall() {
+  local original="$1" config stripped
+  shift
+  if [[ ! -e "$original" && ! -L "$original" ]]; then
+    echo "absent $original"
+    return
+  fi
+  if [[ -L "$original" ]]; then
+    if ! config="$(readlink -f -- "$original" 2>/dev/null)" || [[ ! -f "$config" ]]; then
+      echo "skipping dangling $original"
+      return
+    fi
+  else
+    config="$(resolve_path "$original")"
+    require_regular_toml "$original" "$config"
+  fi
+  toml_check "$config" "$@"
+  if ! stripped="$(toml_without_keys "$config" "$@")"; then
+    echo "failed to strip managed keys from $config" >&2
+    exit 1
+  fi
+  if [[ -z "$stripped" ]]; then
+    if [[ -L "$original" ]]; then
+      sync_toml_file "$config" 600 empty_file
+    else
+      remove_path "$config"
+    fi
+  else
+    sync_toml_file "$config" 600 toml_without_keys "$config" "$@"
+  fi
 }
 
 agy_env() {
@@ -154,7 +427,8 @@ CHANGED=()
 sync_file() {
   local target="$1" mode="$2" generator="$3"
   local desired="$WORK/$(basename "$target")"
-  "$generator" >"$desired"
+  shift 3
+  "$generator" "$@" >"$desired"
   if [[ -f "$target" ]] && cmp -s "$target" "$desired"; then
     echo "unchanged $target"
     return
@@ -213,7 +487,36 @@ plugin_known() {
   omarchy plugin list --json 2>/dev/null | jq -e 'any(.[]; .id == "tracefleet.health" and .enabled)' >/dev/null
 }
 
+toml_preflight() {
+  local original="$1" resolved allow_dangling=0
+  shift
+  if [[ "${1:-}" == "--allow-dangling" ]]; then
+    allow_dangling=1
+    shift
+  fi
+  if [[ ! -e "$original" && ! -L "$original" ]]; then
+    return 0
+  fi
+  if [[ -L "$original" ]]; then
+    if ! resolved="$(readlink -f -- "$original" 2>/dev/null)" || [[ ! -f "$resolved" ]]; then
+      if (( allow_dangling )); then
+        return 0
+      fi
+      echo "$original resolves to a non-regular file (${resolved:-missing}); move it away and run again" >&2
+      exit 1
+    fi
+  else
+    resolved="$(resolve_path "$original")"
+    require_regular_toml "$original" "$resolved"
+  fi
+  toml_check "$resolved" "$@"
+}
+
 uninstall() {
+  toml_preflight "$GROK_CONFIG" --allow-dangling telemetry "$GROK_KEYS"
+  toml_preflight "$CODEX_CONFIG" --allow-dangling otel "$CODEX_KEYS"
+  toml_uninstall "$GROK_CONFIG" telemetry "$GROK_KEYS"
+  toml_uninstall "$CODEX_CONFIG" otel "$CODEX_KEYS"
   if plugin_known; then
     if $DRY_RUN; then echo "would run: omarchy plugin disable tracefleet.health"; else omarchy plugin disable tracefleet.health; fi
   else
@@ -236,13 +539,6 @@ uninstall() {
   else
     echo "absent $SETTINGS"
   fi
-  if [[ ! -f "$GROK_CONFIG" ]]; then
-    echo "absent $GROK_CONFIG"
-  elif [[ -z "$(grok_config_without_otel)" ]]; then
-    remove_path "$GROK_CONFIG"
-  else
-    sync_file "$GROK_CONFIG" 644 grok_config_without_otel
-  fi
   remove_path "$AGY_ENV"
   $DRY_RUN && echo "dry run: nothing was written"
   return 0
@@ -253,20 +549,15 @@ if $UNINSTALL; then
   exit 0
 fi
 
-if grok_config_conflict; then
-  echo "$GROK_CONFIG sets telemetry outside a [telemetry] table; move those keys into one and run again" >&2
-  exit 1
-fi
+toml_preflight "$GROK_CONFIG" telemetry "$GROK_KEYS"
+toml_preflight "$CODEX_CONFIG" otel "$CODEX_KEYS"
 require_mise
 sync_file "$LAUNCHER" 755 launcher
 sync_file "$UNIT" 644 unit
 sync_file "$SETTINGS" 600 settings
 sync_link
-if [[ -d "$GROK_DIR" ]]; then
-  sync_file "$GROK_CONFIG" 644 grok_config
-else
-  echo "skipped Grok telemetry: $GROK_DIR not found"
-fi
+toml_install Grok "$GROK_DIR" 644 telemetry "$GROK_KEYS"
+toml_install Codex "$CODEX_DIR" 600 otel "$CODEX_KEYS"
 if [[ -d "$AGY_DIR" ]]; then
   sync_file "$AGY_ENV" 644 agy_env
 else
@@ -289,7 +580,7 @@ else
   systemctl --user enable --now "$UNIT_NAME"
 fi
 omarchy bar put tracefleet.health --section right
-echo "installed; start new Claude Code and Grok sessions to pick up the telemetry settings"
+echo "installed; start new Claude Code, Grok and Codex sessions to pick up the telemetry settings"
 if [[ " ${CHANGED[*]} " == *" $AGY_ENV "* ]]; then
   echo "log out and back in for Antigravity to pick up its settings"
 fi

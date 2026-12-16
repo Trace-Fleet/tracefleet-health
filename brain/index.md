@@ -9,6 +9,7 @@
 - [[codebase/status-feeds]]
 
 ## Plans
+- [[plans/01-codex-traces-installer]]
 - [[plans/fleet-health]]
 
 ## Principles
