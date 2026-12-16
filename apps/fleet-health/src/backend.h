@@ -16,6 +16,7 @@ class Backend : public QObject {
 
 public:
     explicit Backend(QObject *parent = nullptr);
+    ~Backend() override;
 
     QString summary() const { return m_summary; }
     QString error() const { return m_error; }

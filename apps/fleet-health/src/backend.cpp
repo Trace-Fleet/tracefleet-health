@@ -40,6 +40,15 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
     });
 }
 
+Backend::~Backend() {
+    // Nothing reconnects or updates the board while the members go.
+    m_process.disconnect();
+    if (m_process.state() != QProcess::NotRunning) {
+        m_process.kill();
+        m_process.waitForFinished(1000);
+    }
+}
+
 void Backend::primaryAction() {
     reload();
 }

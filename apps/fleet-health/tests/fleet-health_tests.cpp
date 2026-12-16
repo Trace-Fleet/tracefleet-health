@@ -187,6 +187,27 @@ private slots:
         QVERIFY(backend.summary().isEmpty());
     }
 
+    void destroyingBackendWhileStatusRunsDoesNotTouchTheBoard() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("slow-status");
+        QVERIFY(write(script, "#!/bin/bash\nsleep 5\necho '{\"summary\":\"late\",\"providers\":[]}'\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        int changes = 0;
+        {
+            Backend backend;
+            connect(&backend, &Backend::boardChanged, this, [&] { ++changes; });
+            backend.applyStatus(R"({"summary":"ok","providers":[]})");
+            QCOMPARE(changes, 1);
+            backend.reload();
+            QTest::qWait(50);
+        }
+
+        QCOMPARE(changes, 1);
+        qunsetenv("FLEET_HEALTH_BIN");
+    }
+
     void themeFallsBack() {
         QTemporaryDir dir;
         Theme theme(dir.path());

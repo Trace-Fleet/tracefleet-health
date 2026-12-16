@@ -548,9 +548,20 @@ prepare_desktop() {
   require_copy_target "$FLEET_LICENSE"
   if $DRY_RUN; then
     echo "would build $APP_DIR and install fleet-health under $HOME/.local"
+    DESKTOP=ready
     return
   fi
-  "$APP_DIR/bin/build"
+  # Soft-skip on build failure so collector and agent telemetry still install
+  # on machines without cmake/Qt6.
+  if ! "$APP_DIR/bin/build"; then
+    echo "skipped Fleet Health app: build failed"
+    return
+  fi
+  local build="${FLEET_HEALTH_BUILD_DIR:-$APP_DIR/build}"
+  if [[ ! -f "$build/fleet-health" ]]; then
+    echo "skipped Fleet Health app: missing $build/fleet-health"
+    return
+  fi
   DESKTOP=ready
 }
 
@@ -559,7 +570,11 @@ install_desktop() {
     return
   fi
   local build="${FLEET_HEALTH_BUILD_DIR:-$APP_DIR/build}"
-  sync_copy "$FLEET_BIN" 755 "$build/fleet-health"
+  if $DRY_RUN && [[ ! -f "$build/fleet-health" ]]; then
+    echo "would install $FLEET_BIN from a fresh build"
+  else
+    sync_copy "$FLEET_BIN" 755 "$build/fleet-health"
+  fi
   sync_copy "$FLEET_DESKTOP" 644 "$APP_DIR/share/fleet-health.desktop"
   sync_copy "$FLEET_ICON" 644 "$APP_DIR/share/fleet-health.svg"
   sync_copy "$FLEET_LICENSE" 644 "$APP_DIR/LICENSE"

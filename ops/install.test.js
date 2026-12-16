@@ -167,6 +167,8 @@ test("--dry-run prints diffs and writes nothing", async () => {
   assert.match(stdout, /^\+    "OTEL_EXPORTER_OTLP_ENDPOINT": "http:\/\/127\.0\.0\.1:4320"/m);
   assert.match(stdout, /would link .*tracefleet\.health/);
   assert.match(stdout, /would build .*apps\/fleet-health and install fleet-health under /);
+  assert.match(stdout, /would install .*\.local\/bin\/fleet-health from a fresh build/);
+  assert.match(stdout, /^\+\[Desktop Entry\]/m);
   assert.match(stdout, /dry run: nothing was written$/m);
   assert.equal(await readFile(join(home, ".claude/settings.json"), "utf8"), before);
   await assert.rejects(stat(join(home, ".local/bin/tracefleet-health")));
@@ -210,6 +212,31 @@ test("a directory where the Fleet Health binary goes is left alone", async () =>
   await assert.rejects(stat(join(bin, "fleet-health")));
   await assert.rejects(stat(join(home, ".local/bin/tracefleet-health")));
   await assert.rejects(stat(join(home, "app-build")));
+});
+
+test("a failed Fleet Health build still installs the collector and Codex", async () => {
+  const { home, bin, env, install } = await sandbox();
+  await writeFile(join(bin, "cmake"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  await mkdir(join(home, ".codex"), { recursive: true });
+  await writeFile(join(home, ".codex/config.toml"), "", { mode: 0o600 });
+  const { stdout } = await install();
+  assert.match(stdout, /skipped Fleet Health app: build failed/);
+  await stat(join(home, ".local/bin/tracefleet-health"));
+  await assertCodexOtel(join(home, ".codex/config.toml"), {});
+  await assert.rejects(stat(join(home, ".local/bin/fleet-health")));
+  assert.equal(env.FLEET_HEALTH_BUILD_DIR, join(home, "app-build"));
+});
+
+test("a build that writes no binary skips Fleet Health and still installs the rest", async () => {
+  const { home, bin, install } = await sandbox();
+  await writeFile(join(bin, "cmake"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  await mkdir(join(home, ".codex"), { recursive: true });
+  await writeFile(join(home, ".codex/config.toml"), "", { mode: 0o600 });
+  const { stdout } = await install();
+  assert.match(stdout, /skipped Fleet Health app: missing .*fleet-health/);
+  await stat(join(home, ".local/bin/tracefleet-health"));
+  await assertCodexOtel(join(home, ".codex/config.toml"), {});
+  await assert.rejects(stat(join(home, ".local/bin/fleet-health")));
 });
 
 test("uninstall removes what install added, keeps other settings, and a second uninstall does nothing", async () => {
