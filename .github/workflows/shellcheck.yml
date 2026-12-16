@@ -16,26 +16,10 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          files=()
-          while IFS= read -r path; do
-            [ -n "$path" ] || continue
-            files+=("$path")
-          done < <(git ls-files '*.sh')
-          while IFS= read -r path; do
-            [ -n "$path" ] || continue
-            case "$path" in
-              *.sh) continue ;;
-            esac
-            [ -f "$path" ] || continue
-            line=
-            IFS= read -r -n 128 line < "$path" || true
-            case "$line" in
-              '#!/bin/sh' | '#!/bin/bash' | '#!/usr/bin/sh' | '#!/usr/bin/bash' | '#!/usr/bin/env sh' | '#!/usr/bin/env bash' | '#!/usr/bin/env -S sh' | '#!/usr/bin/env -S bash' | '#!/bin/sh '* | '#!/bin/bash '* | '#!/usr/bin/sh '* | '#!/usr/bin/bash '* | '#!/usr/bin/env sh '* | '#!/usr/bin/env bash '* | '#!/usr/bin/env -S sh '* | '#!/usr/bin/env -S bash '*)
-                files+=("$path")
-                ;;
-            esac
-          done < <(git ls-files)
+          mapfile -t files < <(bash .github/scripts/list-shellcheck-files.sh)
           if [ "${#files[@]}" -eq 0 ]; then
+            echo "shellcheck: no shell files"
             exit 0
           fi
+          printf 'shellcheck: %s\n' "${files[@]}"
           shellcheck -S error "${files[@]}"

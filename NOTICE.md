@@ -14,8 +14,10 @@ The scaffold was copied from [`Trace-Fleet/tracefleet`](https://github.com/Trace
 - `.claude/settings.json` and `.claude/hooks/`.
 - `brain/principles.md`, `brain/principles/`, `brain/plans/index.md`, `brain/standing-rules.md`, `brain/standing-rules/`.
 - `tools/check-comments.js`, `tools/check-comments.test.js`.
-- `.github/scripts/check-regression-test.sh`, `.github/workflows/codeql.yml`, `comments.yml`, `regression-test.yml`, `dependency-review.yml`, `shellcheck.yml`, `.github/pull_request_template.md`, `.github/dependabot.yml`, `.github/ISSUE_TEMPLATE/`.
+- `.github/scripts/check-regression-test.sh`, `.github/workflows/codeql.yml`, `comments.yml`, `regression-test.yml`, `.github/pull_request_template.md`, `.github/dependabot.yml`, `.github/ISSUE_TEMPLATE/`.
 - `CLAUDE.md`, `AGENTS.md`, `CODEOWNERS`, `LICENSE`, `.gitignore`, `CODE_OF_CONDUCT.md`.
+
+Later copied from the same repository at commit `922d2b6` (`chore(ci): add CodeQL Python, dependency review, and ShellCheck (#26)`): `.github/workflows/dependency-review.yml` and `.github/workflows/shellcheck.yml`. `shellcheck.yml` was then adapted here to call `.github/scripts/list-shellcheck-files.sh`.
 
 Edited after the copy: the security-advisory links in `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/bug.md` and `.github/ISSUE_TEMPLATE/config.yml` point at this repository.
 
