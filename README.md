@@ -83,7 +83,7 @@ trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4320/v1/traces", p
 
 `ops/install.sh` makes this permanent: it puts the Grok settings under `[telemetry]` in `~/.grok/config.toml` (or `$GROK_HOME/config.toml`), with every content gate off, and `--uninstall` removes only those keys. Environment variables still win over the file. Every agent endpoint comes from one `AGENT_INGEST` value (`http://127.0.0.1:4320`).
 
-It does the same for Codex: `log_user_prompt` and `trace_exporter` go into `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`), unless that folder is missing. It does not add or change a logs `exporter`; set `exporter` as above so Fleet Health can store Codex tokens.
+It does the same for Codex: `log_user_prompt`, `trace_exporter`, and (when missing) the logs `exporter` go into `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`), unless that folder is missing. An existing logs `exporter` is left alone.
 
 Antigravity has no settings file for telemetry, so `ops/install.sh` puts its variables in `~/.config/uwsm/env.d/50-tracefleet-health`, which Omarchy reads at login. `--uninstall` removes that file.
 

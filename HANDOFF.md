@@ -43,7 +43,7 @@ Spot when an AI provider the fleet depends on degrades, explain each incident, a
 ## Getting traces in
 - Gemini CLI: `~/.gemini/settings.json` telemetry block with `enabled`, `target: local`, `otlpEndpoint` and `otlpProtocol: http`. The default protocol is gRPC, so set it.
 - Agents (Claude, Grok, Antigravity, Codex) send OTLP to the fanout relay at `http://127.0.0.1:4320`. Only the relay talks to the collector on `4318` (and Grafana on `14318`). See `brain/codebase/otlp-fanout.md`.
-- Codex: `ops/install.sh` writes `log_user_prompt = false` and a one-line `trace_exporter` under `[otel]` in `~/.codex/config.toml` (`http://127.0.0.1:4320/v1/traces`, `protocol = "binary"`). Dotted tables such as `[otel.trace_exporter.otlp-http]` must be converted first or install aborts. The installer does not manage the logs `exporter`; Fleet Health stores Codex calls (with tokens) from that logs exporter via `codex.sse_event`, not from sampling spans.
+- Codex: `ops/install.sh` writes `log_user_prompt = false`, a one-line `trace_exporter`, and (when absent) a logs `exporter` under `[otel]` in `~/.codex/config.toml` (fanout `:4320`, `protocol = "binary"`). Dotted tables such as `[otel.trace_exporter.otlp-http]` must be converted first or install aborts. An existing logs `exporter` is left alone. Fleet Health stores Codex calls (with tokens) from `codex.sse_event` logs, not from sampling spans.
 - Check both against each tool's current documentation before relying on them.
 
 ## Risks

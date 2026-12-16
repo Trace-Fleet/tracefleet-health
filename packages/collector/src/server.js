@@ -2,8 +2,8 @@ import { createServer } from "node:http";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { parseLogsRequest } from "./otlp.js";
-import { createMemory, toApiCalls } from "./normalise.js";
-import { decodeLogsRequest } from "./protobuf.js";
+import { createMemory, restoreCodexQueues, snapshotCodexQueues, toApiCalls } from "./normalise.js";
+import { decodeLogsRequest, decodeTracesRequest } from "./protobuf.js";
 
 const PROTOCOL_FIX =
   "Only OTLP/HTTP is accepted. Set OTEL_EXPORTER_OTLP_PROTOCOL to http/json or http/protobuf on the exporter.";
@@ -28,8 +28,8 @@ function parseJson(body) {
 }
 
 const FORMATS = {
-  "application/json": { logsRequest: parseJson, check: parseJson },
-  "application/x-protobuf": { logsRequest: decodeLogsRequest, check: () => {} },
+  "application/json": { logsRequest: parseJson, tracesRequest: parseJson, check: parseJson },
+  "application/x-protobuf": { logsRequest: decodeLogsRequest, tracesRequest: decodeTracesRequest, check: () => {} },
 };
 
 function formatOf(request) {
@@ -58,16 +58,21 @@ function apiCallsFrom(format, body, memory) {
   }
 }
 
+function validateTraces(format, body) {
+  try {
+    const request = format.tracesRequest(body);
+    if (!Array.isArray(request?.resourceSpans)) throw new BadRequest("Body is not an OTLP traces request.");
+  } catch (error) {
+    if (error instanceof BadRequest) throw error;
+    throw new BadRequest("Body is not an OTLP traces request.");
+  }
+}
+
 async function appendCalls(storePath, calls) {
   if (calls.length === 0) return;
   await mkdir(dirname(storePath), { recursive: true, mode: 0o700 });
   const lines = calls.map((call) => JSON.stringify(call) + "\n").join("");
   await appendFile(storePath, lines, { mode: 0o600 });
-}
-
-function restoreMap(target, snapshot) {
-  target.clear();
-  for (const [key, value] of snapshot) target.set(key, value);
 }
 
 export function createCollector({ storePath }) {
@@ -78,23 +83,25 @@ export function createCollector({ storePath }) {
   const routes = {
     "POST /v1/logs": async (request, format) => {
       const body = await readBody(request);
-      const sentBefore = new Map(memory.requestSentMs);
+      const queuesBefore = snapshotCodexQueues(memory);
       let calls;
       try {
         calls = apiCallsFrom(format, body, memory);
       } catch (error) {
-        restoreMap(memory.requestSentMs, sentBefore);
+        restoreCodexQueues(memory, queuesBefore);
         throw error;
       }
       try {
         await appendCalls(storePath, calls);
       } catch (error) {
-        restoreMap(memory.requestSentMs, sentBefore);
+        restoreCodexQueues(memory, queuesBefore);
         throw error;
       }
     },
     "POST /v1/metrics": ignore,
-    "POST /v1/traces": ignore,
+    "POST /v1/traces": async (request, format) => {
+      validateTraces(format, await readBody(request));
+    },
   };
 
   return createServer(async (request, response) => {

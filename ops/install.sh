@@ -42,8 +42,30 @@ otel_log_tool_content = false"
 
 CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
 CODEX_CONFIG="$CODEX_DIR/config.toml"
+CODEX_EXPORTER_KEY="exporter = { otlp-http = { endpoint = \"$AGENT_INGEST/v1/logs\", protocol = \"binary\" } }"
 CODEX_KEYS="log_user_prompt = false
 trace_exporter = { otlp-http = { endpoint = \"$AGENT_INGEST/v1/traces\", protocol = \"binary\" } }"
+CODEX_KEYS_WITH_EXPORTER="$CODEX_EXPORTER_KEY
+$CODEX_KEYS"
+
+codex_has_exporter() {
+  [[ -f "$1" ]] || return 1
+  python3 -I -c '
+import sys, tomllib
+with open(sys.argv[1], "rb") as f:
+    data = tomllib.load(f)
+otel = data.get("otel")
+raise SystemExit(0 if isinstance(otel, dict) and "exporter" in otel else 1)
+' "$1"
+}
+
+codex_install_keys() {
+  if codex_has_exporter "$CODEX_CONFIG"; then
+    printf '%s\n' "$CODEX_KEYS"
+  else
+    printf '%s\n' "$CODEX_KEYS_WITH_EXPORTER"
+  fi
+}
 
 ENV_KEYS='["CLAUDE_CODE_ENABLE_TELEMETRY","OTEL_LOGS_EXPORTER","OTEL_EXPORTER_OTLP_PROTOCOL","OTEL_EXPORTER_OTLP_ENDPOINT","OTEL_EXPORTER_OTLP_LOGS_ENDPOINT","OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"]'
 MISE=""
@@ -652,9 +674,9 @@ toml_preflight() {
 uninstall() {
   require_tomllib
   toml_preflight "$GROK_CONFIG" --allow-dangling telemetry "$GROK_KEYS"
-  toml_preflight "$CODEX_CONFIG" --allow-dangling otel "$CODEX_KEYS"
+  toml_preflight "$CODEX_CONFIG" --allow-dangling otel "$CODEX_KEYS_WITH_EXPORTER"
   toml_uninstall "$GROK_CONFIG" telemetry "$GROK_KEYS"
-  toml_uninstall "$CODEX_CONFIG" otel "$CODEX_KEYS"
+  toml_uninstall "$CODEX_CONFIG" otel "$CODEX_KEYS_WITH_EXPORTER"
   if plugin_known; then
     if $DRY_RUN; then echo "would run: omarchy plugin disable tracefleet.health"; else omarchy plugin disable tracefleet.health; fi
   else
@@ -691,8 +713,9 @@ if $UNINSTALL; then
   exit 0
 fi
 
+CODEX_INSTALL_KEYS="$(codex_install_keys)"
 toml_preflight "$GROK_CONFIG" telemetry "$GROK_KEYS"
-toml_preflight "$CODEX_CONFIG" otel "$CODEX_KEYS"
+toml_preflight "$CODEX_CONFIG" otel "$CODEX_INSTALL_KEYS"
 require_tomllib
 require_mise
 preflight_plugin
@@ -702,7 +725,7 @@ sync_file "$UNIT" 644 unit
 sync_file "$SETTINGS" 600 settings
 sync_link
 toml_install Grok "$GROK_DIR" 644 telemetry "$GROK_KEYS"
-toml_install Codex "$CODEX_DIR" 600 otel "$CODEX_KEYS"
+toml_install Codex "$CODEX_DIR" 600 otel "$CODEX_INSTALL_KEYS"
 if [[ -d "$AGY_DIR" ]]; then
   sync_file "$AGY_ENV" 644 agy_env
 else

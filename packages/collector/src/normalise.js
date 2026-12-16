@@ -115,10 +115,27 @@ function antigravityCall(event, memory) {
   );
 }
 
-function codexRequestSent(event, { requestSentMs }) {
-  const sentMs = Date.parse(eventTime(event)) - (numberOrNull(event.attributes.duration_ms) ?? 0);
-  if (!Number.isNaN(sentMs)) requestSentMs.set(event.attributes["conversation.id"], sentMs);
-  return null;
+const CODEX_PENDING_MAX = 8;
+
+function pushBounded(map, key, value) {
+  if (typeof key !== "string" || key === "") return;
+  const list = map.get(key) ?? [];
+  list.push(value);
+  while (list.length > CODEX_PENDING_MAX) list.shift();
+  map.set(key, list);
+}
+
+function shiftQueue(map, key) {
+  const list = map.get(key);
+  if (!list?.length) return null;
+  const value = list.shift();
+  if (list.length === 0) map.delete(key);
+  else map.set(key, list);
+  return value;
+}
+
+function isCodexWarmUp(attributes) {
+  return numberOrNull(attributes.ttft_ms) === null && (numberOrNull(attributes.output_token_count) ?? 0) === 0;
 }
 
 function codexCall(event, { ok, durationMs }) {
@@ -153,6 +170,48 @@ function codexCall(event, { ok, durationMs }) {
   );
 }
 
+function finishCodexReply(event, sentMs) {
+  const attributes = event.attributes;
+  const ok = !("error.message" in attributes);
+  const durationMs = sentMs === null ? null : Date.parse(eventTime(event)) - sentMs;
+  if (durationMs !== null && durationMs < 0) return null;
+  return codexCall(event, { ok, durationMs });
+}
+
+function codexRequestSent(event, memory) {
+  const sentMs = Date.parse(eventTime(event)) - (numberOrNull(event.attributes.duration_ms) ?? 0);
+  if (Number.isNaN(sentMs)) return null;
+  pushBounded(memory.requestSentMs, event.attributes["conversation.id"], sentMs);
+  return null;
+}
+
+function drainCodexPairs(memory) {
+  const calls = [];
+  for (const conversation of [...memory.pendingReplies.keys()]) {
+    const replies = memory.pendingReplies.get(conversation) ?? [];
+    const sends = memory.requestSentMs.get(conversation) ?? [];
+    while (replies.length > 0 && sends.length > 0) {
+      const replyMs = Date.parse(eventTime(replies[0]));
+      if (Number.isNaN(replyMs)) break;
+      let best = -1;
+      for (let i = 0; i < sends.length; i++) {
+        if (sends[i] <= replyMs) best = i;
+        else break;
+      }
+      if (best < 0) break;
+      const sentMs = sends[best];
+      sends.splice(0, best + 1);
+      const call = finishCodexReply(replies.shift(), sentMs);
+      if (call !== null) calls.push(call);
+    }
+    if (replies.length === 0) memory.pendingReplies.delete(conversation);
+    else memory.pendingReplies.set(conversation, replies);
+    if (sends.length === 0) memory.requestSentMs.delete(conversation);
+    else memory.requestSentMs.set(conversation, sends);
+  }
+  return calls;
+}
+
 function codexHttpRequest(event, memory) {
   const attributes = event.attributes;
   if (attributes.endpoint !== "/responses") return null;
@@ -161,15 +220,22 @@ function codexHttpRequest(event, memory) {
   return codexRequestSent(event, memory);
 }
 
-function codexReply(event, { requestSentMs }) {
+function codexReply(event, memory) {
   const attributes = event.attributes;
   const ok = !("error.message" in attributes);
   if (ok && attributes["event.kind"] !== "response.completed") return null;
   const conversation = attributes["conversation.id"];
-  const sentMs = requestSentMs.get(conversation) ?? null;
-  requestSentMs.delete(conversation);
-  if (ok && numberOrNull(attributes.ttft_ms) === null) return null;
-  return codexCall(event, { ok, durationMs: sentMs === null ? null : Date.parse(eventTime(event)) - sentMs });
+  if (ok && isCodexWarmUp(attributes)) {
+    shiftQueue(memory.requestSentMs, conversation);
+    return null;
+  }
+  const sentMs = shiftQueue(memory.requestSentMs, conversation);
+  if (sentMs === null) {
+    if (ok) pushBounded(memory.pendingReplies, conversation, event);
+    else return codexCall(event, { ok: false, durationMs: null });
+    return null;
+  }
+  return finishCodexReply(event, sentMs);
 }
 
 function microsToUsd(value) {
@@ -197,14 +263,29 @@ const API_CALL_FROM_EVENT = {
 };
 
 export function createMemory() {
-  return { modelNames: new Map(), requestSentMs: new Map() };
+  return { modelNames: new Map(), requestSentMs: new Map(), pendingReplies: new Map() };
+}
+
+export function snapshotCodexQueues(memory) {
+  return {
+    requestSentMs: new Map([...memory.requestSentMs.entries()].map(([key, value]) => [key, [...value]])),
+    pendingReplies: new Map([...memory.pendingReplies.entries()].map(([key, value]) => [key, [...value]])),
+  };
+}
+
+export function restoreCodexQueues(memory, snapshot) {
+  memory.requestSentMs.clear();
+  memory.pendingReplies.clear();
+  for (const [key, value] of snapshot.requestSentMs) memory.requestSentMs.set(key, [...value]);
+  for (const [key, value] of snapshot.pendingReplies) memory.pendingReplies.set(key, [...value]);
 }
 
 export function toApiCalls(events, memory = createMemory()) {
-  return events.flatMap((event) => {
+  const calls = events.flatMap((event) => {
     const name = [event.name, event.attributes["event.name"]].find((n) => Object.hasOwn(API_CALL_FROM_EVENT, n));
     if (name === undefined) return [];
     const call = API_CALL_FROM_EVENT[name](event, memory);
     return call === null ? [] : [call];
   });
+  return calls.concat(drainCodexPairs(memory));
 }

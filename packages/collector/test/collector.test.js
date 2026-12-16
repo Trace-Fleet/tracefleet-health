@@ -454,6 +454,197 @@ test("Codex requestId stays null and never uses turn_id", async (t) => {
   assert.ok(!text.includes("turn_id"));
 });
 
+test("Codex replies that arrive before their request still time once the request lands", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post("/v1/logs", await codexFixture("plain-reply.json"));
+  assert.deepEqual(await collector.storedCalls(), []);
+  await collector.post("/v1/logs", await codexFixture("plain-request.json"));
+  assert.deepEqual(await collector.storedCalls(), [
+    codexCall({
+      at: "2026-12-10T21:42:41.655Z",
+      durationMs: 2079,
+      ttftMs: 2021,
+      inputTokens: 21254,
+      outputTokens: 5,
+      reasoningTokens: 0,
+      cacheReadTokens: 13568,
+      cacheCreationTokens: 0,
+      sessionId: "00000000-0000-4000-8000-000000000001",
+    }),
+  ]);
+});
+
+test("Codex queues multiple in-flight requests per conversation instead of overwriting", async (t) => {
+  const collector = await startCollector(t);
+  const event = (attributes) => ({
+    timeUnixNano: "0",
+    eventName: "event otel/src/events/session_telemetry.rs:1",
+    attributes: Object.entries(attributes).map(([key, value]) => ({
+      key,
+      value: typeof value === "number" ? { intValue: String(value) } : { stringValue: value },
+    })),
+  });
+  const conversation = "00000000-0000-4000-8000-000000000099";
+  const shared = { model: "gpt-6.3-astra", "conversation.id": conversation };
+  await collector.post(
+    "/v1/logs",
+    JSON.stringify({
+      resourceLogs: [
+        {
+          scopeLogs: [
+            {
+              logRecords: [
+                event({
+                  ...shared,
+                  "event.name": "codex.websocket_request",
+                  "event.timestamp": "2026-12-10T10:00:00.000Z",
+                  duration_ms: "0",
+                }),
+                event({
+                  ...shared,
+                  "event.name": "codex.websocket_request",
+                  "event.timestamp": "2026-12-10T10:00:05.000Z",
+                  duration_ms: "0",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  await collector.post(
+    "/v1/logs",
+    JSON.stringify({
+      resourceLogs: [
+        {
+          scopeLogs: [
+            {
+              logRecords: [
+                event({
+                  ...shared,
+                  "event.name": "codex.sse_event",
+                  "event.kind": "response.completed",
+                  "event.timestamp": "2026-12-10T10:00:02.000Z",
+                  ttft_ms: 500,
+                  input_token_count: "100",
+                  output_token_count: "10",
+                  cached_token_count: "20",
+                  cache_write_token_count: "0",
+                  reasoning_token_count: "1",
+                }),
+                event({
+                  ...shared,
+                  "event.name": "codex.sse_event",
+                  "event.kind": "response.completed",
+                  "event.timestamp": "2026-12-10T10:00:08.000Z",
+                  ttft_ms: 400,
+                  input_token_count: "200",
+                  output_token_count: "20",
+                  cached_token_count: "50",
+                  cache_write_token_count: "0",
+                  reasoning_token_count: "2",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    (await collector.storedCalls()).map((call) => [call.durationMs, call.inputTokens, call.outputTokens, call.reasoningTokens]),
+    [
+      [2000, 100, 10, 1],
+      [3000, 200, 20, 2],
+    ],
+  );
+});
+
+test("a token-bearing Codex reply without ttft is stored, and a zero-output warm-up is not", async (t) => {
+  const collector = await startCollector(t);
+  const event = (attributes) => ({
+    timeUnixNano: "0",
+    eventName: "event otel/src/events/session_telemetry.rs:1",
+    attributes: Object.entries(attributes).map(([key, value]) => ({ key, value: { stringValue: value } })),
+  });
+  const shared = { model: "gpt-6.3-astra", "conversation.id": "warm" };
+  await collector.post(
+    "/v1/logs",
+    JSON.stringify({
+      resourceLogs: [
+        {
+          scopeLogs: [
+            {
+              logRecords: [
+                event({
+                  ...shared,
+                  "event.name": "codex.websocket_request",
+                  "event.timestamp": "2026-12-10T10:00:00.000Z",
+                  duration_ms: "0",
+                }),
+                event({
+                  ...shared,
+                  "event.name": "codex.sse_event",
+                  "event.kind": "response.completed",
+                  "event.timestamp": "2026-12-10T10:00:01.000Z",
+                  input_token_count: "2",
+                  output_token_count: "0",
+                  cached_token_count: "0",
+                  cache_write_token_count: "0",
+                  reasoning_token_count: "0",
+                }),
+                event({
+                  ...shared,
+                  "conversation.id": "real",
+                  "event.name": "codex.websocket_request",
+                  "event.timestamp": "2026-12-10T10:00:02.000Z",
+                  duration_ms: "0",
+                }),
+                event({
+                  ...shared,
+                  "conversation.id": "real",
+                  "event.name": "codex.sse_event",
+                  "event.kind": "response.completed",
+                  "event.timestamp": "2026-12-10T10:00:03.500Z",
+                  input_token_count: "21254",
+                  output_token_count: "5",
+                  cached_token_count: "13568",
+                  cache_write_token_count: "0",
+                  reasoning_token_count: "0",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(await collector.storedCalls(), [
+    codexCall({
+      model: "gpt-6.3-astra",
+      at: "2026-12-10T10:00:03.500Z",
+      durationMs: 1500,
+      ttftMs: null,
+      inputTokens: 21254,
+      outputTokens: 5,
+      reasoningTokens: 0,
+      cacheReadTokens: 13568,
+      cacheCreationTokens: 0,
+      sessionId: "real",
+    }),
+  ]);
+});
+
+test("malformed OTLP traces get 400 and store nothing", async (t) => {
+  const collector = await startCollector(t);
+  const badJson = await collector.post("/v1/traces", JSON.stringify({ resourceSpans: {} }));
+  assert.equal(badJson.status, 400);
+  const badPb = await collector.post("/v1/traces", new Uint8Array([10, 127]), "application/x-protobuf");
+  assert.equal(badPb.status, 400);
+  assert.equal(await collector.readStore(), "");
+});
+
 test("real Grok protobuf logs decode to event names, attributes and times", async () => {
   const events = parseLogsRequest(decodeLogsRequest(await grokFixture("logs-tool.pb")));
   assert.deepEqual(
