@@ -1,9 +1,9 @@
 import { createServer } from "node:http";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import { parseLogsRequest } from "./otlp.js";
-import { toApiCalls } from "./normalise.js";
-import { decodeLogsRequest } from "./protobuf.js";
+import { parseLogsRequest, parseSpans } from "./otlp.js";
+import { toApiCalls, toCodexCalls } from "./normalise.js";
+import { decodeLogsRequest, decodeTracesRequest } from "./protobuf.js";
 
 const PROTOCOL_FIX =
   "Only OTLP/HTTP is accepted. Set OTEL_EXPORTER_OTLP_PROTOCOL to http/json or http/protobuf on the exporter.";
@@ -28,8 +28,8 @@ function parseJson(body) {
 }
 
 const FORMATS = {
-  "application/json": { logsRequest: parseJson, check: parseJson },
-  "application/x-protobuf": { logsRequest: decodeLogsRequest, check: () => {} },
+  "application/json": { logsRequest: parseJson, tracesRequest: parseJson, check: parseJson },
+  "application/x-protobuf": { logsRequest: decodeLogsRequest, tracesRequest: decodeTracesRequest, check: () => {} },
 };
 
 function formatOf(request) {
@@ -49,12 +49,13 @@ async function readBody(request) {
   return Buffer.concat(chunks);
 }
 
-function apiCallsFrom(format, body, modelNames) {
+function callsFrom(format, body, modelNames, signal) {
   try {
+    if (signal === "traces") return toCodexCalls(parseSpans(format.tracesRequest(body)));
     return toApiCalls(parseLogsRequest(format.logsRequest(body)), modelNames);
   } catch (error) {
     if (error instanceof BadRequest) throw error;
-    throw new BadRequest("Body is not an OTLP logs request.");
+    throw new BadRequest(signal === "traces" ? "Body is not an OTLP traces request." : "Body is not an OTLP logs request.");
   }
 }
 
@@ -72,10 +73,12 @@ export function createCollector({ storePath }) {
   };
   const routes = {
     "POST /v1/logs": async (request, format) => {
-      await appendCalls(storePath, apiCallsFrom(format, await readBody(request), modelNames));
+      await appendCalls(storePath, callsFrom(format, await readBody(request), modelNames, "logs"));
     },
     "POST /v1/metrics": ignore,
-    "POST /v1/traces": ignore,
+    "POST /v1/traces": async (request, format) => {
+      await appendCalls(storePath, callsFrom(format, await readBody(request), modelNames, "traces"));
+    },
   };
 
   return createServer(async (request, response) => {

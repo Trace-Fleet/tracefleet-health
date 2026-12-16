@@ -84,3 +84,32 @@ export function decodeLogsRequest(bytes) {
     })),
   };
 }
+
+function fixed64(bytes) {
+  return Buffer.isBuffer(bytes) && bytes.length === 8 ? bytes.readBigUInt64LE(0).toString() : null;
+}
+
+function span(bytes) {
+  const list = fields(bytes);
+  const status = last(list, 15);
+  const statusFields = status === undefined ? [] : fields(status);
+  const code = last(statusFields, 3);
+  const message = last(statusFields, 2);
+  return {
+    name: text(last(list, 5) ?? Buffer.alloc(0)),
+    startTimeUnixNano: fixed64(last(list, 7)),
+    endTimeUnixNano: fixed64(last(list, 8)),
+    attributes: all(list, 9).map(keyValue),
+    status: typeof code === "bigint" ? { code: Number(code), message: message === undefined ? undefined : text(message) } : undefined,
+  };
+}
+
+export function decodeTracesRequest(bytes) {
+  return {
+    resourceSpans: all(fields(bytes), 1).map((resourceSpans) => ({
+      scopeSpans: all(fields(resourceSpans), 2).map((scopeSpans) => ({
+        spans: all(fields(scopeSpans), 2).map(span),
+      })),
+    })),
+  };
+}

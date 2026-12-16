@@ -124,6 +124,42 @@ function costUsd(attributes) {
   return numberOrNull(attributes.cost_usd) ?? microsToUsd(attributes.cost_usd_micros);
 }
 
+function nano(value) {
+  if (typeof value === "bigint") return value;
+  if (typeof value === "string" && /^\d+$/.test(value)) return BigInt(value);
+  return null;
+}
+
+function codexSamplingCall(span) {
+  const start = nano(span.startTimeUnixNano);
+  const end = nano(span.endTimeUnixNano);
+  if (start === null || end === null || end < start) return null;
+  const durationMs = Number((end - start) / 1_000_000n);
+  if (!Number.isSafeInteger(durationMs)) return null;
+  return apiCall(
+    { attributes: { model: span.attributes.model, duration_ms: durationMs }, timeUnixNano: end.toString() },
+    {
+      source: "codex",
+      provider: "openai",
+      ok: span.statusCode !== 2,
+      ttftMs: null,
+      reasoningTokens: null,
+      costUsd: null,
+      error: span.statusCode === 2 ? cappedError(span.statusMessage) : null,
+      attempt: null,
+      requestId: stringOrNull(span.attributes.turn_id),
+    },
+  );
+}
+
+export function toCodexCalls(spans) {
+  return spans.flatMap((span) => {
+    if (span.name !== "run_sampling_request") return [];
+    const call = codexSamplingCall(span);
+    return call === null ? [] : [call];
+  });
+}
+
 const API_CALL_FROM_EVENT = {
   "claude_code.api_request": (event) =>
     claudeCodeCall(event, { ok: true, costUsd: costUsd(event.attributes), error: null }),
