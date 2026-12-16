@@ -1,6 +1,7 @@
 # Fleet Health Plan
 
 - The plan, decisions and build order live in `HANDOFF.md`. This note points there and keeps no second copy.
-- Terminal app first, Tauri app second, one shared health engine.
+- A one-app brainstorm that does not replace that build order: [[plans/one-app/overview]].
+- Terminal, bar panel, and the Fleet Health window in `apps/fleet-health` share one health engine.
 - First providers: Grok and Claude; then Codex and Gemini.
 - Related: [[standing-rules/verification-first]], [[principles/subtract-before-you-add]]

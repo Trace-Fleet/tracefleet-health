@@ -14,6 +14,11 @@
 ## Plans
 - [[plans/01-codex-traces-installer]]
 - [[plans/fleet-health]]
+- [[plans/one-app/overview]]
+- [[plans/one-app/phase-1-events]]
+- [[plans/one-app/phase-2-window]]
+- [[plans/one-app/phase-3-board]]
+- [[plans/one-app/phase-4-tree]]
 
 ## Principles
 - [[principles]]

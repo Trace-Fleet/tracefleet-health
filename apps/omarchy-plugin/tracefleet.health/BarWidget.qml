@@ -90,6 +90,11 @@ BarWidget {
   }
 
   Process {
+    id: appProc
+    command: ["fleet-health"]
+  }
+
+  Process {
     id: panelProc
     command: ["tracefleet-health", "status", "--window", root.window]
     stdout: StdioCollector {
@@ -155,6 +160,7 @@ BarWidget {
         strings: tr
         onWindowChosen: function(window) { root.chooseWindow(window) }
         onCardToggled: function(id, open) { root.toggleCard(id, open) }
+        onOpenApp: if (!appProc.running) appProc.running = true
       }
     }
   }
