@@ -324,7 +324,7 @@ test("a Codex sampling span stores one openai call and ignores the nested attemp
       source: "codex",
       provider: "openai",
       model: "gpt-6.3-astra",
-      ok: false,
+      ok: true,
       at: "2026-12-15T14:30:32.000Z",
       durationMs: 128,
       ttftMs: null,
@@ -335,7 +335,7 @@ test("a Codex sampling span stores one openai call and ignores the nested attemp
       cacheCreationTokens: null,
       costUsd: null,
       statusCode: null,
-      error: "stream closed",
+      error: null,
       attempt: null,
       sessionId: null,
       requestId: null,
@@ -363,7 +363,7 @@ test("Codex sampling spans with numeric JSON timestamps still store calls", asyn
     (await collector.storedCalls()).map((call) => ({ model: call.model, ok: call.ok, durationMs: call.durationMs, requestId: call.requestId })),
     [
       { model: "gpt-6.3-astra", ok: true, durationMs: 1432, requestId: null },
-      { model: "gpt-6.3-astra", ok: false, durationMs: 128, requestId: null },
+      { model: "gpt-6.3-astra", ok: true, durationMs: 128, requestId: null },
     ],
   );
 });
@@ -400,13 +400,62 @@ test("Codex sampling spans over protobuf store the same openai calls", async (t)
         source: "codex",
         provider: "openai",
         model: "gpt-6.3-astra",
-        ok: false,
+        ok: true,
         durationMs: 128,
-        error: "stream closed",
+        error: null,
         requestId: null,
       },
     ],
   );
+});
+
+test("an OTLP ERROR status on a sampling span stores a failed openai call", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post(
+    "/v1/traces",
+    JSON.stringify({
+      resourceSpans: [
+        {
+          scopeSpans: [
+            {
+              spans: [
+                {
+                  name: "run_sampling_request",
+                  startTimeUnixNano: "1797345031872000000",
+                  endTimeUnixNano: "1797345032000000000",
+                  status: { code: 2, message: "stream closed" },
+                  attributes: [{ key: "model", value: { stringValue: "gpt-6.3-astra" } }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await collector.storedCalls(), [
+    {
+      source: "codex",
+      provider: "openai",
+      model: "gpt-6.3-astra",
+      ok: false,
+      at: "2026-12-15T14:30:32.000Z",
+      durationMs: 128,
+      ttftMs: null,
+      inputTokens: null,
+      outputTokens: null,
+      reasoningTokens: null,
+      cacheReadTokens: null,
+      cacheCreationTokens: null,
+      costUsd: null,
+      statusCode: null,
+      error: "stream closed",
+      attempt: null,
+      sessionId: null,
+      requestId: null,
+    },
+  ]);
 });
 
 test("real Grok protobuf logs decode to event names, attributes and times", async () => {
