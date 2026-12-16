@@ -40,7 +40,7 @@ export function windowTitle(label) {
 }
 
 export function paceForWindow({ percent, resetsAtMs, label, title, nowMs }) {
-  const span = windowSpanMs(title) || windowSpanMs(label);
+  const span = windowSpanMs(label) || windowSpanMs(title);
   if (!(span > 0) || resetsAtMs === null) return null;
   const remaining = resetsAtMs - nowMs;
   const elapsedShare = Math.min(1, Math.max(0, 1 - remaining / span));

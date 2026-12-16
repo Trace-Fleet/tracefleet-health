@@ -246,7 +246,7 @@ private slots:
         {
             Backend backend;
             connect(&backend, &Backend::boardChanged, this, [&] { ++changes; });
-            backend.applyStatus(R"({"summary":"ok","providers\":[]})");
+            backend.applyStatus(R"({"summary":"ok","providers":[]})");
             QCOMPARE(changes, 1);
             backend.reload();
             QTest::qWait(50);

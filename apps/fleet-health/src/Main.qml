@@ -49,24 +49,38 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 spacing: 8
 
+                ButtonGroup { id: pageGroup; exclusive: true }
+
                 Button {
+                    id: boardTab
                     objectName: "boardTab"
                     text: qsTr("Board")
                     checkable: true
-                    checked: backend.page === "board"
+                    ButtonGroup.group: pageGroup
                     onClicked: backend.page = "board"
                     Material.roundedScale: theme.radius
+                    Binding {
+                        target: boardTab
+                        property: "checked"
+                        value: backend.page === "board"
+                    }
                 }
                 Button {
+                    id: usageTab
                     objectName: "usageTab"
                     text: qsTr("Usage")
                     checkable: true
-                    checked: backend.page === "usage"
+                    ButtonGroup.group: pageGroup
                     onClicked: {
                         backend.page = "usage"
                         backend.reloadUsage()
                     }
                     Material.roundedScale: theme.radius
+                    Binding {
+                        target: usageTab
+                        property: "checked"
+                        value: backend.page === "usage"
+                    }
                 }
                 Item { Layout.fillWidth: true }
             }
@@ -162,51 +176,81 @@ ApplicationWindow {
                     spacing: 8
 
                     ComboBox {
+                        id: vendorFilter
                         objectName: "vendorFilter"
                         Layout.preferredWidth: 180
                         model: backend.usageProviderChoices
                         textRole: "label"
                         valueRole: "id"
-                        currentIndex: {
-                            for (var i = 0; i < model.length; i++)
-                                if (model[i].id === backend.usageProvider)
-                                    return i
-                            return 0
-                        }
                         onActivated: backend.usageProvider = currentValue
+                        Binding {
+                            target: vendorFilter
+                            property: "currentIndex"
+                            value: {
+                                for (var i = 0; i < backend.usageProviderChoices.length; i++)
+                                    if (backend.usageProviderChoices[i].id === backend.usageProvider)
+                                        return i
+                                return 0
+                            }
+                        }
                     }
 
                     ComboBox {
+                        id: rangeFilter
                         objectName: "rangeFilter"
                         Layout.preferredWidth: 100
                         model: backend.usageRanges
-                        currentIndex: Math.max(0, model.indexOf(backend.usageRange))
                         onActivated: backend.usageRange = currentText
+                        Binding {
+                            target: rangeFilter
+                            property: "currentIndex"
+                            value: Math.max(0, backend.usageRanges.indexOf(backend.usageRange))
+                        }
                     }
 
+                    ButtonGroup { id: metricGroup; exclusive: true }
+
                     Button {
+                        id: costMetric
                         objectName: "costMetric"
                         text: qsTr("Cost")
                         checkable: true
-                        checked: backend.usageMetric === "cost"
+                        ButtonGroup.group: metricGroup
                         onClicked: backend.usageMetric = "cost"
                         Material.roundedScale: theme.radius
+                        Binding {
+                            target: costMetric
+                            property: "checked"
+                            value: backend.usageMetric === "cost"
+                        }
                     }
                     Button {
+                        id: tokensMetric
                         objectName: "tokensMetric"
                         text: qsTr("Tokens")
                         checkable: true
-                        checked: backend.usageMetric === "tokens"
+                        ButtonGroup.group: metricGroup
                         onClicked: backend.usageMetric = "tokens"
                         Material.roundedScale: theme.radius
+                        Binding {
+                            target: tokensMetric
+                            property: "checked"
+                            value: backend.usageMetric === "tokens"
+                        }
                     }
                     Button {
+                        id: limitsMetric
                         objectName: "limitsMetric"
                         text: qsTr("Limits")
                         checkable: true
-                        checked: backend.usageMetric === "limits"
+                        ButtonGroup.group: metricGroup
                         onClicked: backend.usageMetric = "limits"
                         Material.roundedScale: theme.radius
+                        Binding {
+                            target: limitsMetric
+                            property: "checked"
+                            value: backend.usageMetric === "limits"
+                        }
                     }
                     Item { Layout.fillWidth: true }
                 }

@@ -51,11 +51,20 @@ Item {
     }
 
     function vendorAmount(row) {
-        if (metric === "tokens")
+        if (metric === "tokens") {
+            if ((row.tokens ? row.tokens.processed : 0) === 0 && row.cost && row.cost.kind === "unpriced")
+                return qsTr("unpriced")
             return formatTokens(row.tokens ? row.tokens.processed : 0)
+        }
         if (row.cost && row.cost.kind === "unpriced")
             return qsTr("unpriced")
         return formatUsd(row.cost ? row.cost.usd : 0)
+    }
+
+    function vendorShare(row) {
+        if (metric === "cost" && row.costShare != null)
+            return row.costShare
+        return row.share
     }
 
     function shareText(share) {
@@ -207,9 +216,7 @@ Item {
                             horizontalAlignment: Text.AlignRight
                         }
                         Label {
-                            text: root.shareText(root.metric === "cost" && modelData.costShare != null
-                                                 ? modelData.costShare
-                                                 : modelData.share)
+                            text: root.shareText(root.vendorShare(modelData))
                             color: theme.colors.muted || theme.foreground
                             Layout.preferredWidth: 40
                             horizontalAlignment: Text.AlignRight

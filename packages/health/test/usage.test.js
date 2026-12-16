@@ -82,6 +82,7 @@ test("callTokens splits cache read, cache write, uncached input and output", () 
       cacheCreation: 2400,
       output: 85,
       processed: 21685,
+      unknown: false,
     },
   );
 });
@@ -90,8 +91,58 @@ test("pricing table prices known models and leaves unknown models unpriced", () 
   const rates = modelRates("claude-haiku-5-5");
   assert.equal(costUsdForTokens({ uncachedInput: 1_000_000, cachedInput: 0, cacheCreation: 0, output: 0 }, rates), 0.1);
   assert.equal(modelRates("grok-4.7"), null);
-  assert.equal(PRICING.sourceUrl.includes("claude.com") || PRICING.sourceUrl.includes("anthropic"), true);
+  const host = new URL(PRICING.sourceUrl).hostname;
+  assert.equal(host === "platform.claude.com" || host.endsWith(".anthropic.com") || host === "anthropic.com", true);
   assert.equal(PRICING.asOf, "2026-12-16");
+});
+
+test("Grok input tokens already include cache reads", () => {
+  const tokens = callTokens(
+    call({
+      provider: "xai",
+      model: "grok-4.7",
+      inputTokens: 166807,
+      cacheReadTokens: 165504,
+      outputTokens: 308,
+      cacheCreationTokens: 0,
+    }),
+  );
+  assert.equal(tokens.uncachedInput, 1303);
+  assert.equal(tokens.cachedInput, 165504);
+  assert.equal(tokens.processed, 1303 + 165504 + 308);
+});
+
+test("Codex calls with null tokens stay unpriced instead of zero dollars", () => {
+  const snapshot = aggregateUsage(
+    [
+      call({
+        provider: "openai",
+        model: "gpt-6.3-astra",
+        inputTokens: null,
+        outputTokens: null,
+        cacheReadTokens: null,
+        cacheCreationTokens: null,
+        sessionId: "codex-1",
+      }),
+      call({
+        provider: "openai",
+        model: "gpt-6.3-astra",
+        inputTokens: null,
+        outputTokens: null,
+        cacheReadTokens: null,
+        cacheCreationTokens: null,
+        sessionId: "codex-2",
+      }),
+    ],
+    { range: "24h", nowMs: NOW },
+  );
+  assert.equal(snapshot.sessionCount, 2);
+  assert.equal(snapshot.totals.processed, 0);
+  assert.equal(snapshot.unknownCalls, 2);
+  assert.equal(snapshot.totalCost.kind, "unpriced");
+  assert.equal(snapshot.vendors[0].cost.kind, "unpriced");
+  assert.equal(snapshot.vendors[0].costShare, null);
+  assert.equal(snapshot.breakdown[0].cost.kind, "unpriced");
 });
 
 test("aggregateUsage totals cost, cache savings, and per-vendor shares", () => {
@@ -196,6 +247,17 @@ test("limits classify session and weekly windows and derive pace", () => {
   assert.equal(
     paceForWindow({ percent: 0.1, resetsAtMs, label: "Session (5-hour)", title: "Session", nowMs: NOW }),
     "under",
+  );
+  assert.equal(windowSpanMs("5h window"), 5 * HOUR);
+  assert.equal(
+    paceForWindow({
+      percent: 0.9,
+      resetsAtMs: NOW + 30 * 60_000,
+      label: "30m window",
+      title: "Session",
+      nowMs: NOW,
+    }),
+    "ahead",
   );
 
   const sessionAt = NOW + 4 * HOUR;

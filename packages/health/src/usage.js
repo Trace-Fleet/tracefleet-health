@@ -16,16 +16,33 @@ function tokenOrZero(value) {
 }
 
 export function callTokens(call) {
-  const uncachedInput = tokenOrZero(call.inputTokens);
+  const reported =
+    call.inputTokens != null ||
+    call.outputTokens != null ||
+    call.cacheReadTokens != null ||
+    call.cacheCreationTokens != null;
+  if (!reported) {
+    return {
+      uncachedInput: 0,
+      cachedInput: 0,
+      cacheCreation: 0,
+      output: 0,
+      processed: 0,
+      unknown: true,
+    };
+  }
   const cachedInput = tokenOrZero(call.cacheReadTokens);
   const cacheCreation = tokenOrZero(call.cacheCreationTokens);
   const output = tokenOrZero(call.outputTokens);
+  let uncachedInput = tokenOrZero(call.inputTokens);
+  if (call.provider === "xai") uncachedInput = Math.max(0, uncachedInput - cachedInput);
   return {
     uncachedInput,
     cachedInput,
     cacheCreation,
     output,
     processed: uncachedInput + cachedInput + cacheCreation + output,
+    unknown: false,
   };
 }
 
@@ -41,8 +58,10 @@ function addTokens(into, part) {
   into.processed += part.processed;
 }
 
-function costLine(pricedUsd, unpricedTokenCount) {
-  if (unpricedTokenCount > 0 && pricedUsd <= 0) return { kind: "unpriced", tokens: unpricedTokenCount };
+function costLine(pricedUsd, unpricedTokenCount, hasUnknown = false) {
+  if ((unpricedTokenCount > 0 || hasUnknown) && pricedUsd <= 0) {
+    return { kind: "unpriced", tokens: unpricedTokenCount };
+  }
   return { kind: "priced", usd: pricedUsd };
 }
 
@@ -78,6 +97,7 @@ function emptyGroup(provider) {
     tokens: emptyTokens(),
     pricedUsd: 0,
     unpricedTokens: 0,
+    unknownCalls: 0,
   };
 }
 
@@ -92,6 +112,7 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
   const totals = emptyTokens();
   let pricedUsd = 0;
   let unpricedTokens = 0;
+  let unknownCalls = 0;
   let savingsSum = 0;
   let savingsAny = false;
   const byVendor = new Map();
@@ -108,8 +129,9 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
     const tokens = callTokens(call);
     addTokens(totals, tokens);
     const rates = modelRates(call.model, pricing);
-    const callCostUsd = rates === null ? null : costUsdForTokens(tokens, rates);
-    if (callCostUsd === null) unpricedTokens += tokens.processed;
+    const callCostUsd = tokens.unknown || rates === null ? null : costUsdForTokens(tokens, rates);
+    if (tokens.unknown) unknownCalls += 1;
+    else if (callCostUsd === null) unpricedTokens += tokens.processed;
     else {
       pricedUsd += callCostUsd;
       byType.input.tokens += tokens.uncachedInput;
@@ -134,7 +156,8 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
     }
     vendor.calls.push(call);
     addTokens(vendor.tokens, tokens);
-    if (callCostUsd === null) vendor.unpricedTokens += tokens.processed;
+    if (tokens.unknown) vendor.unknownCalls += 1;
+    else if (callCostUsd === null) vendor.unpricedTokens += tokens.processed;
     else vendor.pricedUsd += callCostUsd;
 
     const modelKey = `${call.provider}\0${call.model}`;
@@ -147,12 +170,14 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
         tokens: emptyTokens(),
         pricedUsd: 0,
         unpricedTokens: 0,
+        unknownCalls: 0,
       };
       byModel.set(modelKey, model);
     }
     model.calls.push(call);
     addTokens(model.tokens, tokens);
-    if (callCostUsd === null) model.unpricedTokens += tokens.processed;
+    if (tokens.unknown) model.unknownCalls += 1;
+    else if (callCostUsd === null) model.unpricedTokens += tokens.processed;
     else model.pricedUsd += callCostUsd;
 
     const bucketStart = bucketStartMs(call.atMs, bucket);
@@ -167,11 +192,11 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
     point.byProvider[call.provider] = slot;
   }
 
-  const totalCost = costLine(pricedUsd, unpricedTokens);
+  const totalCost = costLine(pricedUsd, unpricedTokens, unknownCalls > 0);
   const shareBasis = totals.processed;
   const vendors = [...byVendor.values()]
     .map((vendor) => {
-      const cost = costLine(vendor.pricedUsd, vendor.unpricedTokens);
+      const cost = costLine(vendor.pricedUsd, vendor.unpricedTokens, vendor.unknownCalls > 0);
       return {
         provider: vendor.provider,
         iconId: vendor.iconId,
@@ -179,8 +204,9 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
         tokens: vendor.tokens,
         cost,
         unpricedTokens: vendor.unpricedTokens,
+        unknownCalls: vendor.unknownCalls,
         share: shareOf(vendor.tokens.processed, shareBasis),
-        costShare: shareOf(vendor.pricedUsd, pricedUsd),
+        costShare: pricedUsd > 0 ? shareOf(vendor.pricedUsd, pricedUsd) : null,
       };
     })
     .sort((a, b) => b.share - a.share || a.provider.localeCompare(b.provider));
@@ -222,8 +248,9 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
       model: row.model,
       provider: row.provider,
       tokens: row.tokens,
-      cost: costLine(row.pricedUsd, row.unpricedTokens),
+      cost: costLine(row.pricedUsd, row.unpricedTokens, row.unknownCalls > 0),
       unpricedTokens: row.unpricedTokens,
+      unknownCalls: row.unknownCalls,
       sessions: countSessions(row.calls),
     }))
     .sort((a, b) => b.tokens.processed - a.tokens.processed || a.model.localeCompare(b.model));
@@ -236,6 +263,7 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
     totals,
     totalCost,
     unpricedTokens,
+    unknownCalls,
     cacheSavingsUsd: savingsAny ? savingsSum : null,
     vendors,
     series,
