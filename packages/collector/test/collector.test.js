@@ -12,7 +12,8 @@ import { parseLogsRequest } from "../src/otlp.js";
 const FIXTURES = new URL("./fixtures/claude-code-2.1.340/", import.meta.url);
 const GROK_FIXTURES = new URL("./fixtures/grok-1.0.106/", import.meta.url);
 const ANTIGRAVITY_FIXTURES = new URL("./fixtures/antigravity-1.5.27/", import.meta.url);
-const CODEX_FIXTURES = new URL("./fixtures/codex-0.177.4/", import.meta.url);
+const CODEX_LOG_FIXTURES = new URL("./fixtures/codex-0.175.0/", import.meta.url);
+const CODEX_TRACE_FIXTURES = new URL("./fixtures/codex-0.177.4/", import.meta.url);
 const IDENTITY_KEYS = [
   "user.id",
   "user.email",
@@ -33,6 +34,31 @@ async function grokFixture(name) {
 
 async function antigravityFixture(name) {
   return readFile(new URL(name, ANTIGRAVITY_FIXTURES));
+}
+
+async function codexFixture(name) {
+  return readFile(new URL(name, CODEX_LOG_FIXTURES), "utf8");
+}
+
+function codexCall(fields) {
+  return {
+    source: "codex",
+    provider: "openai",
+    model: "gpt-6.2-astra",
+    ok: true,
+    inputTokens: null,
+    outputTokens: null,
+    reasoningTokens: null,
+    cacheReadTokens: null,
+    cacheCreationTokens: null,
+    ttftMs: null,
+    costUsd: null,
+    statusCode: null,
+    error: null,
+    attempt: null,
+    requestId: null,
+    ...fields,
+  };
 }
 
 function antigravityCall(fields) {
@@ -295,167 +321,137 @@ test("metrics and traces are accepted and store nothing", async (t) => {
   assert.equal(await collector.readStore(), "");
 });
 
-test("a Codex sampling span stores one openai call and ignores the nested attempt, catalog noise and identity", async (t) => {
+test("Codex sampling spans are accepted and store nothing", async (t) => {
   const collector = await startCollector(t);
-  const response = await collector.post("/v1/traces", await readFile(new URL("sampling.json", CODEX_FIXTURES), "utf8"));
-  assert.equal(response.status, 200);
-  assert.deepEqual(await collector.storedCalls(), [
-    {
-      source: "codex",
-      provider: "openai",
-      model: "gpt-6.3-astra",
-      ok: true,
-      at: "2026-12-15T14:30:31.872Z",
-      durationMs: 1432,
-      ttftMs: null,
-      inputTokens: null,
-      outputTokens: null,
-      reasoningTokens: null,
-      cacheReadTokens: null,
-      cacheCreationTokens: null,
-      costUsd: null,
-      statusCode: null,
-      error: null,
-      attempt: null,
-      sessionId: null,
-      requestId: null,
-    },
-    {
-      source: "codex",
-      provider: "openai",
-      model: "gpt-6.3-astra",
-      ok: true,
-      at: "2026-12-15T14:30:32.000Z",
-      durationMs: 128,
-      ttftMs: null,
-      inputTokens: null,
-      outputTokens: null,
-      reasoningTokens: null,
-      cacheReadTokens: null,
-      cacheCreationTokens: null,
-      costUsd: null,
-      statusCode: null,
-      error: null,
-      attempt: null,
-      sessionId: null,
-      requestId: null,
-    },
-  ]);
-  const text = await collector.readStore();
-  for (const key of [...IDENTITY_KEYS, "cwd", "prompt"]) {
-    assert.ok(!text.includes(key), `store holds ${key}`);
-  }
-  assert.ok(!text.includes("fake@example.invalid"));
-  assert.ok(!text.includes("Reply with exactly"));
-  assert.ok(!text.includes("/tmp/secret-project"));
-});
-
-test("Codex sampling spans with numeric JSON timestamps still store calls", async (t) => {
-  const collector = await startCollector(t);
-  const body = JSON.parse(await readFile(new URL("sampling.json", CODEX_FIXTURES), "utf8"));
-  for (const span of body.resourceSpans[0].scopeSpans[0].spans) {
-    span.startTimeUnixNano = Number(span.startTimeUnixNano);
-    span.endTimeUnixNano = Number(span.endTimeUnixNano);
-  }
-  const response = await collector.post("/v1/traces", JSON.stringify(body));
-  assert.equal(response.status, 200);
-  assert.deepEqual(
-    (await collector.storedCalls()).map((call) => ({ model: call.model, ok: call.ok, durationMs: call.durationMs, requestId: call.requestId })),
-    [
-      { model: "gpt-6.3-astra", ok: true, durationMs: 1432, requestId: null },
-      { model: "gpt-6.3-astra", ok: true, durationMs: 128, requestId: null },
-    ],
-  );
-});
-
-test("Codex sampling spans over protobuf store the same openai calls", async (t) => {
-  const collector = await startCollector(t);
-  const response = await collector.post(
+  const json = await collector.post("/v1/traces", await readFile(new URL("sampling.json", CODEX_TRACE_FIXTURES), "utf8"));
+  assert.equal(json.status, 200);
+  const protobuf = await collector.post(
     "/v1/traces",
-    await readFile(new URL("sampling.pb", CODEX_FIXTURES)),
+    await readFile(new URL("sampling.pb", CODEX_TRACE_FIXTURES)),
     "application/x-protobuf",
   );
-  assert.equal(response.status, 200);
+  assert.equal(protobuf.status, 200);
+  assert.equal(await collector.readStore(), "");
+});
+
+test("a real Codex call split across two requests is timed from its request, and the warm-up is not a call", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post("/v1/logs", await codexFixture("plain-request.json"));
+  assert.deepEqual(await collector.storedCalls(), []);
+  await collector.post("/v1/logs", await codexFixture("plain-reply.json"));
+  assert.deepEqual(await collector.storedCalls(), [
+    codexCall({
+      at: "2026-12-10T21:42:41.655Z",
+      durationMs: 2079,
+      ttftMs: 2021,
+      inputTokens: 21254,
+      outputTokens: 5,
+      reasoningTokens: 0,
+      cacheReadTokens: 13568,
+      cacheCreationTokens: 0,
+      sessionId: "00000000-0000-4000-8000-000000000001",
+    }),
+  ]);
+});
+
+test("a real Codex turn with a tool stores one call per model request and none of the tool's text", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post("/v1/logs", await codexFixture("tool.json"));
+  const calls = await collector.storedCalls();
   assert.deepEqual(
-    (await collector.storedCalls()).map((call) => ({
-      source: call.source,
-      provider: call.provider,
-      model: call.model,
-      ok: call.ok,
-      durationMs: call.durationMs,
-      error: call.error,
-      requestId: call.requestId,
-    })),
+    calls.map((call) => [call.ok, call.at, call.durationMs, call.ttftMs, call.outputTokens]),
     [
-      {
-        source: "codex",
-        provider: "openai",
-        model: "gpt-6.3-astra",
-        ok: true,
-        durationMs: 1432,
-        error: null,
-        requestId: null,
-      },
-      {
-        source: "codex",
-        provider: "openai",
-        model: "gpt-6.3-astra",
-        ok: true,
-        durationMs: 128,
-        error: null,
-        requestId: null,
-      },
+      [true, "2026-12-10T21:42:52.077Z", 3239, 2810, 36],
+      [true, "2026-12-10T21:42:54.174Z", 2004, 1900, 6],
+    ],
+  );
+  const text = await collector.readStore();
+  for (const key of ["email", "account", "arguments", "output\"", "prompt"]) {
+    assert.ok(!text.includes(key), `store holds ${key}`);
+  }
+});
+
+test("a real Codex call the model refuses is a failed call with its message", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post("/v1/logs", await codexFixture("refused.json"));
+  assert.deepEqual(await collector.storedCalls(), [
+    codexCall({
+      model: "gpt-6.2-nonexistent",
+      ok: false,
+      at: "2026-12-10T21:43:57.442Z",
+      durationMs: 297,
+      error: "The 'gpt-6.2-nonexistent' model is not supported when using Codex with a ChatGPT account.",
+      sessionId: "00000000-0000-4000-8000-000000000004",
+    }),
+  ]);
+});
+
+test("a real Codex reply that drops partway fails, and so does each HTTPS retry, but not a WebSocket reconnect", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post("/v1/logs", await codexFixture("dropped.json"));
+  const calls = await collector.storedCalls();
+  assert.deepEqual(
+    calls.map((call) => [call.ok, call.at, call.durationMs, call.attempt, call.error.slice(0, 37)]),
+    [
+      [false, "2026-12-10T21:44:23.599Z", 5833, null, "stream disconnected before completion"],
+      [false, "2026-12-10T21:44:29.788Z", 10, 1, "error sending request"],
+      [false, "2026-12-10T21:44:30.003Z", 0, 2, "error sending request"],
     ],
   );
 });
 
-test("an OTLP ERROR status on a sampling span stores a failed openai call", async (t) => {
+test("a Codex call over HTTPS is timed from when its request was sent, and model list fetches are not calls", async (t) => {
   const collector = await startCollector(t);
-  const response = await collector.post(
-    "/v1/traces",
-    JSON.stringify({
-      resourceSpans: [
-        {
-          scopeSpans: [
-            {
-              spans: [
-                {
-                  name: "run_sampling_request",
-                  startTimeUnixNano: "1797345031872000000",
-                  endTimeUnixNano: "1797345032000000000",
-                  status: { code: 2, message: "stream closed" },
-                  attributes: [{ key: "model", value: { stringValue: "gpt-6.3-astra" } }],
-                },
-              ],
-            },
-          ],
-        },
-      ],
+  const event = (attributes) => ({
+    timeUnixNano: "0",
+    eventName: "event otel/src/events/session_telemetry.rs:1",
+    attributes: Object.entries(attributes).map(([key, value]) => ({ key, value: { stringValue: value } })),
+  });
+  const shared = { model: "gpt-6.2-astra", "conversation.id": "c1" };
+  const request = { ...shared, "event.name": "codex.api_request", endpoint: "/responses" };
+  const logRecords = [
+    event({ "event.name": "codex.api_request", endpoint: "/models", duration_ms: "900", "error.message": "error sending request" }),
+    event({
+      ...request,
+      "event.timestamp": "2026-12-10T10:00:01.000Z",
+      duration_ms: "400",
+      "http.response.status_code": "503",
+      attempt: "0",
     }),
+    event({
+      ...request,
+      "event.timestamp": "2026-12-10T10:00:02.000Z",
+      duration_ms: "300",
+      "http.response.status_code": "200",
+      attempt: "1",
+    }),
+    event({
+      ...shared,
+      "event.name": "codex.sse_event",
+      "event.kind": "response.completed",
+      "event.timestamp": "2026-12-10T10:00:03.000Z",
+      ttft_ms: "500",
+    }),
+  ];
+  await collector.post("/v1/logs", JSON.stringify({ resourceLogs: [{ scopeLogs: [{ logRecords }] }] }));
+  const calls = await collector.storedCalls();
+  assert.deepEqual(
+    calls.map((call) => [call.ok, call.durationMs, call.statusCode, call.attempt, call.error, call.requestId]),
+    [
+      [false, 400, 503, 1, null, null],
+      [true, 1300, null, null, null, null],
+    ],
   );
-  assert.equal(response.status, 200);
-  assert.deepEqual(await collector.storedCalls(), [
-    {
-      source: "codex",
-      provider: "openai",
-      model: "gpt-6.3-astra",
-      ok: false,
-      at: "2026-12-15T14:30:32.000Z",
-      durationMs: 128,
-      ttftMs: null,
-      inputTokens: null,
-      outputTokens: null,
-      reasoningTokens: null,
-      cacheReadTokens: null,
-      cacheCreationTokens: null,
-      costUsd: null,
-      statusCode: null,
-      error: "stream closed",
-      attempt: null,
-      sessionId: null,
-      requestId: null,
-    },
-  ]);
+});
+
+test("Codex requestId stays null and never uses turn_id", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post("/v1/logs", await codexFixture("plain-request.json"));
+  await collector.post("/v1/logs", await codexFixture("plain-reply.json"));
+  const [call] = await collector.storedCalls();
+  assert.equal(call.requestId, null);
+  const text = await collector.readStore();
+  assert.ok(!text.includes("turn_id"));
 });
 
 test("real Grok protobuf logs decode to event names, attributes and times", async () => {

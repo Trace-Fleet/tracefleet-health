@@ -77,7 +77,7 @@ function grokCodeCall(event, outcome) {
   });
 }
 
-function antigravityModel(attributes, modelNames) {
+function antigravityModel(attributes, { modelNames }) {
   const requested = stringOrNull(attributes["gen_ai.request.model"]);
   const responded = stringOrNull(attributes["gen_ai.response.model"]);
   if (requested === null || responded === null) return responded;
@@ -86,12 +86,12 @@ function antigravityModel(attributes, modelNames) {
   return responded;
 }
 
-function antigravityCall(event, modelNames) {
+function antigravityCall(event, memory) {
   const attributes = event.attributes;
   const error = cappedError(attributes["error.type"]);
   const ttftMs = numberOrNull(attributes["gen_ai.server.time_to_first_token_ms"]) || null;
   const shared = {
-    model: antigravityModel(attributes, modelNames),
+    model: antigravityModel(attributes, memory),
     duration_ms: ttftMs === null ? null : ttftMs + (numberOrNull(attributes["antigravity.streaming_duration_ms"]) ?? 0),
     input_tokens: attributes["gen_ai.usage.input_tokens"],
     output_tokens: attributes["gen_ai.usage.output_tokens"],
@@ -115,6 +115,63 @@ function antigravityCall(event, modelNames) {
   );
 }
 
+function codexRequestSent(event, { requestSentMs }) {
+  const sentMs = Date.parse(eventTime(event)) - (numberOrNull(event.attributes.duration_ms) ?? 0);
+  if (!Number.isNaN(sentMs)) requestSentMs.set(event.attributes["conversation.id"], sentMs);
+  return null;
+}
+
+function codexCall(event, { ok, durationMs }) {
+  const attributes = event.attributes;
+  const attempt = numberOrNull(attributes.attempt);
+  return apiCall(
+    {
+      ...event,
+      attributes: {
+        "event.timestamp": attributes["event.timestamp"],
+        model: attributes.model,
+        duration_ms: durationMs,
+        input_tokens: attributes.input_token_count,
+        output_tokens: attributes.output_token_count,
+        cache_read_tokens: attributes.cached_token_count,
+        cache_creation_tokens: attributes.cache_write_token_count,
+        status_code: attributes["http.response.status_code"],
+        "session.id": attributes["conversation.id"],
+      },
+    },
+    {
+      source: "codex",
+      provider: "openai",
+      ok,
+      ttftMs: numberOrNull(attributes.ttft_ms),
+      reasoningTokens: numberOrNull(attributes.reasoning_token_count),
+      costUsd: null,
+      error: ok ? null : cappedError(attributes["error.message"]),
+      attempt: attempt === null ? null : attempt + 1,
+      requestId: null,
+    },
+  );
+}
+
+function codexHttpRequest(event, memory) {
+  const attributes = event.attributes;
+  if (attributes.endpoint !== "/responses") return null;
+  const failed = "error.message" in attributes || numberOrNull(attributes["http.response.status_code"]) >= 400;
+  if (failed) return codexCall(event, { ok: false, durationMs: numberOrNull(attributes.duration_ms) });
+  return codexRequestSent(event, memory);
+}
+
+function codexReply(event, { requestSentMs }) {
+  const attributes = event.attributes;
+  const ok = !("error.message" in attributes);
+  if (ok && attributes["event.kind"] !== "response.completed") return null;
+  const conversation = attributes["conversation.id"];
+  const sentMs = requestSentMs.get(conversation) ?? null;
+  requestSentMs.delete(conversation);
+  if (ok && numberOrNull(attributes.ttft_ms) === null) return null;
+  return codexCall(event, { ok, durationMs: sentMs === null ? null : Date.parse(eventTime(event)) - sentMs });
+}
+
 function microsToUsd(value) {
   const micros = numberOrNull(value);
   return micros === null ? null : micros / 1e6;
@@ -122,43 +179,6 @@ function microsToUsd(value) {
 
 function costUsd(attributes) {
   return numberOrNull(attributes.cost_usd) ?? microsToUsd(attributes.cost_usd_micros);
-}
-
-function nano(value) {
-  if (typeof value === "bigint") return value;
-  if (typeof value === "string" && /^\d+$/.test(value)) return BigInt(value);
-  if (typeof value === "number" && Number.isFinite(value) && value >= 0) return BigInt(Math.trunc(value));
-  return null;
-}
-
-function codexSamplingCall(span) {
-  const start = nano(span.startTimeUnixNano);
-  const end = nano(span.endTimeUnixNano);
-  if (start === null || end === null || end < start) return null;
-  const durationMs = Number((end - start) / 1_000_000n);
-  if (!Number.isSafeInteger(durationMs)) return null;
-  return apiCall(
-    { attributes: { model: span.attributes.model, duration_ms: durationMs }, timeUnixNano: end.toString() },
-    {
-      source: "codex",
-      provider: "openai",
-      ok: span.statusCode !== 2,
-      ttftMs: null,
-      reasoningTokens: null,
-      costUsd: null,
-      error: span.statusCode === 2 ? cappedError(span.statusMessage) : null,
-      attempt: null,
-      requestId: null,
-    },
-  );
-}
-
-export function toCodexCalls(spans) {
-  return spans.flatMap((span) => {
-    if (span.name !== "run_sampling_request") return [];
-    const call = codexSamplingCall(span);
-    return call === null ? [] : [call];
-  });
 }
 
 const API_CALL_FROM_EVENT = {
@@ -171,12 +191,20 @@ const API_CALL_FROM_EVENT = {
   "grok_code.api_error": (event) =>
     grokCodeCall(event, { ok: false, costUsd: null, error: cappedError(event.attributes.error_category) }),
   "antigravity.gen_ai.usage": antigravityCall,
+  "codex.websocket_request": codexRequestSent,
+  "codex.api_request": codexHttpRequest,
+  "codex.sse_event": codexReply,
 };
 
-export function toApiCalls(events, modelNames = new Map()) {
+export function createMemory() {
+  return { modelNames: new Map(), requestSentMs: new Map() };
+}
+
+export function toApiCalls(events, memory = createMemory()) {
   return events.flatMap((event) => {
-    if (!Object.hasOwn(API_CALL_FROM_EVENT, event.name)) return [];
-    const call = API_CALL_FROM_EVENT[event.name](event, modelNames);
+    const name = [event.name, event.attributes["event.name"]].find((n) => Object.hasOwn(API_CALL_FROM_EVENT, n));
+    if (name === undefined) return [];
+    const call = API_CALL_FROM_EVENT[name](event, memory);
     return call === null ? [] : [call];
   });
 }

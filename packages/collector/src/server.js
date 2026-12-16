@@ -1,9 +1,9 @@
 import { createServer } from "node:http";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import { parseLogsRequest, parseSpans } from "./otlp.js";
-import { toApiCalls, toCodexCalls } from "./normalise.js";
-import { decodeLogsRequest, decodeTracesRequest } from "./protobuf.js";
+import { parseLogsRequest } from "./otlp.js";
+import { createMemory, toApiCalls } from "./normalise.js";
+import { decodeLogsRequest } from "./protobuf.js";
 
 const PROTOCOL_FIX =
   "Only OTLP/HTTP is accepted. Set OTEL_EXPORTER_OTLP_PROTOCOL to http/json or http/protobuf on the exporter.";
@@ -28,8 +28,8 @@ function parseJson(body) {
 }
 
 const FORMATS = {
-  "application/json": { logsRequest: parseJson, tracesRequest: parseJson, check: parseJson },
-  "application/x-protobuf": { logsRequest: decodeLogsRequest, tracesRequest: decodeTracesRequest, check: () => {} },
+  "application/json": { logsRequest: parseJson, check: parseJson },
+  "application/x-protobuf": { logsRequest: decodeLogsRequest, check: () => {} },
 };
 
 function formatOf(request) {
@@ -49,13 +49,12 @@ async function readBody(request) {
   return Buffer.concat(chunks);
 }
 
-function callsFrom(format, body, modelNames, signal) {
+function apiCallsFrom(format, body, memory) {
   try {
-    if (signal === "traces") return toCodexCalls(parseSpans(format.tracesRequest(body)));
-    return toApiCalls(parseLogsRequest(format.logsRequest(body)), modelNames);
+    return toApiCalls(parseLogsRequest(format.logsRequest(body)), memory);
   } catch (error) {
     if (error instanceof BadRequest) throw error;
-    throw new BadRequest(signal === "traces" ? "Body is not an OTLP traces request." : "Body is not an OTLP logs request.");
+    throw new BadRequest("Body is not an OTLP logs request.");
   }
 }
 
@@ -66,19 +65,36 @@ async function appendCalls(storePath, calls) {
   await appendFile(storePath, lines, { mode: 0o600 });
 }
 
+function restoreMap(target, snapshot) {
+  target.clear();
+  for (const [key, value] of snapshot) target.set(key, value);
+}
+
 export function createCollector({ storePath }) {
-  const modelNames = new Map();
+  const memory = createMemory();
   const ignore = async (request, format) => {
     format.check(await readBody(request));
   };
   const routes = {
     "POST /v1/logs": async (request, format) => {
-      await appendCalls(storePath, callsFrom(format, await readBody(request), modelNames, "logs"));
+      const body = await readBody(request);
+      const sentBefore = new Map(memory.requestSentMs);
+      let calls;
+      try {
+        calls = apiCallsFrom(format, body, memory);
+      } catch (error) {
+        restoreMap(memory.requestSentMs, sentBefore);
+        throw error;
+      }
+      try {
+        await appendCalls(storePath, calls);
+      } catch (error) {
+        restoreMap(memory.requestSentMs, sentBefore);
+        throw error;
+      }
     },
     "POST /v1/metrics": ignore,
-    "POST /v1/traces": async (request, format) => {
-      await appendCalls(storePath, callsFrom(format, await readBody(request), modelNames, "traces"));
-    },
+    "POST /v1/traces": ignore,
   };
 
   return createServer(async (request, response) => {

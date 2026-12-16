@@ -7,7 +7,7 @@
 - Tokens: `inputTokens`, `outputTokens`, `reasoningTokens`, `cacheReadTokens`, `cacheCreationTokens`.
 - Money: `costUsd`.
 - Correlation: `sessionId`, `requestId`.
-- A field the source does not report is `null`, never guessed. Claude Code reports no reasoning tokens, so its `reasoningTokens` is always `null`. Grok reports no request id and no per-call TTFT, so its `requestId` and `ttftMs` are always `null`. Codex sampling spans report no tokens, cost, or per-call TTFT, so those stay `null`; `requestId` stays `null` because Codex `turn_id` is per turn, not per request. Antigravity reports no cost, so its `costUsd` is always `null`.
+- A field the source does not report is `null`, never guessed. Claude Code reports no reasoning tokens, so its `reasoningTokens` is always `null`. Grok reports no request id and no per-call TTFT, so its `requestId` and `ttftMs` are always `null`. Codex reports tokens and TTFT on `codex.sse_event` replies, no cost, and `requestId` stays `null` because Codex `turn_id` is per turn, not per request. Antigravity reports no cost, so its `costUsd` is always `null`.
 - The health engine reads only `provider`, `model`, `ok`, `at`, `durationMs`, `ttftMs` and `costUsd`. It counts every call, a failed one without a duration included, in the error rate, and takes latency from successful calls only.
 - Related: [[codebase/claude-code-otlp]], [[codebase/grok-otlp]], [[codebase/codex-otlp]], [[codebase/antigravity-otlp]]
 
