@@ -129,6 +129,10 @@ test("aggregateUsage totals cost, cache savings, and per-vendor shares", () => {
   assert.equal(anthropic.cost.kind, "priced");
   assert.equal(xai.cost.kind, "unpriced");
   assert.equal(xai.cost.tokens, 1000);
+  assert.equal(anthropic.share, anthropic.tokens.processed / snapshot.totals.processed);
+  assert.equal(xai.share, xai.tokens.processed / snapshot.totals.processed);
+  assert.equal(anthropic.costShare, 1);
+  assert.equal(xai.costShare, 0);
   assert.equal(iconIdForProvider("anthropic"), "claude");
   assert.equal(anthropic.iconId, "claude");
   assert.equal(xai.iconId, "grok");

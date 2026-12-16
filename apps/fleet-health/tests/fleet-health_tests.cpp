@@ -246,13 +246,37 @@ private slots:
         {
             Backend backend;
             connect(&backend, &Backend::boardChanged, this, [&] { ++changes; });
-            backend.applyStatus(R"({"summary":"ok","providers":[]})");
+            backend.applyStatus(R"({"summary":"ok","providers\":[]})");
             QCOMPARE(changes, 1);
             backend.reload();
             QTest::qWait(50);
         }
 
         QCOMPARE(changes, 1);
+        qunsetenv("FLEET_HEALTH_BIN");
+    }
+
+    void destroyingBackendWhileUsageRunsDoesNotApplyLateUsage() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("slow-usage");
+        QVERIFY(write(script,
+                      "#!/bin/bash\n"
+                      "if [ \"$1\" = usage ]; then sleep 5; echo '{\"sessionCount\":9,\"totals\":{},\"totalCost\":{\"kind\":\"priced\",\"usd\":1},\"vendors\":[],\"series\":[],\"byType\":{},\"breakdown\":[],\"limits\":[]}'; exit 0; fi\n"
+                      "echo '{\"summary\":\"ok\",\"providers\":[]}'\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        int usageChanges = 0;
+        {
+            Backend backend;
+            connect(&backend, &Backend::usageChanged, this, [&] { ++usageChanges; });
+            backend.applyUsage(R"({"sessionCount":1,"totals":{},"totalCost":{"kind":"priced","usd":0},"vendors":[],"series":[],"byType":{},"breakdown":[],"limits":[]})");
+            QCOMPARE(usageChanges, 1);
+            backend.reloadUsage();
+            QTest::qWait(50);
+        }
+
+        QCOMPARE(usageChanges, 1);
         qunsetenv("FLEET_HEALTH_BIN");
     }
 

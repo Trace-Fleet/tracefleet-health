@@ -161,19 +161,17 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
       point = { startMs: bucketStart, byProvider: {} };
       seriesMap.set(bucketStart, point);
     }
-    const slot = point.byProvider[call.provider] ?? { tokens: 0, costUsd: 0, unpriced: false };
+    const slot = point.byProvider[call.provider] ?? { tokens: 0, costUsd: 0 };
     slot.tokens += tokens.processed;
-    if (callCostUsd === null) slot.unpriced = true;
-    else slot.costUsd += callCostUsd;
+    if (callCostUsd !== null) slot.costUsd += callCostUsd;
     point.byProvider[call.provider] = slot;
   }
 
   const totalCost = costLine(pricedUsd, unpricedTokens);
-  const shareBasis = totalCost.kind === "priced" ? pricedUsd : totals.processed;
+  const shareBasis = totals.processed;
   const vendors = [...byVendor.values()]
     .map((vendor) => {
       const cost = costLine(vendor.pricedUsd, vendor.unpricedTokens);
-      const amount = cost.kind === "priced" ? cost.usd : vendor.tokens.processed;
       return {
         provider: vendor.provider,
         iconId: vendor.iconId,
@@ -181,7 +179,8 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
         tokens: vendor.tokens,
         cost,
         unpricedTokens: vendor.unpricedTokens,
-        share: shareOf(amount, shareBasis),
+        share: shareOf(vendor.tokens.processed, shareBasis),
+        costShare: shareOf(vendor.pricedUsd, pricedUsd),
       };
     })
     .sort((a, b) => b.share - a.share || a.provider.localeCompare(b.provider));
@@ -193,7 +192,7 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
       byProvider: Object.fromEntries(
         Object.entries(point.byProvider).map(([id, slot]) => [
           id,
-          { tokens: slot.tokens, costUsd: slot.unpriced ? null : slot.costUsd },
+          { tokens: slot.tokens, costUsd: slot.costUsd },
         ]),
       ),
     }));
@@ -260,6 +259,7 @@ export async function queryUsage({
 } = {}) {
   const calls = await readCalls(storePath);
   const snapshot = aggregateUsage(calls, { range, provider, nowMs, pricing });
-  const limits = await readVendorLimits(limitsDir, nowMs);
+  let limits = await readVendorLimits(limitsDir, nowMs);
+  if (provider !== "all") limits = limits.filter((row) => row.provider === provider);
   return { ...snapshot, limits };
 }

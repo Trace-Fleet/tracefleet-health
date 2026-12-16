@@ -37,7 +37,11 @@ Item {
     function costLabel() {
         if (totalCost.kind === "unpriced")
             return qsTr("unpriced")
-        return qsTr("API estimate") + "  ·  " + formatUsd(totalCost.usd)
+        var label = qsTr("API estimate") + "  ·  " + formatUsd(totalCost.usd)
+        var unpriced = Number(usage.unpricedTokens || 0)
+        if (unpriced > 0)
+            label += "  ·  " + formatTokens(unpriced) + " " + qsTr("unpriced")
+        return label
     }
 
     function headline() {
@@ -203,7 +207,9 @@ Item {
                             horizontalAlignment: Text.AlignRight
                         }
                         Label {
-                            text: root.shareText(modelData.share)
+                            text: root.shareText(root.metric === "cost" && modelData.costShare != null
+                                                 ? modelData.costShare
+                                                 : modelData.share)
                             color: theme.colors.muted || theme.foreground
                             Layout.preferredWidth: 40
                             horizontalAlignment: Text.AlignRight
