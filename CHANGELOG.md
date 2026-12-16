@@ -11,4 +11,5 @@ There are no release tags. Everything below is unreleased.
 ### Added
 
 - Repository scaffold: standing rules, brain vault, agent skills, comment check, regression-test check, CodeQL, test workflow, and the merge gate, carried over from `Trace-Fleet/tracefleet`.
+- ShellCheck and dependency-review workflows from `Trace-Fleet/tracefleet`; CodeQL language matrix includes `python`.
 - `HANDOFF.md` with the fleet-health plan and build order.
