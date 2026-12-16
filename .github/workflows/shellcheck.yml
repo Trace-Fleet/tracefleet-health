@@ -16,7 +16,11 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          mapfile -t files < <(bash .github/scripts/list-shellcheck-files.sh)
+          set -euo pipefail
+          list_file="$(mktemp)"
+          trap 'rm -f "$list_file"' EXIT
+          bash .github/scripts/list-shellcheck-files.sh >"$list_file"
+          mapfile -t files <"$list_file"
           if [ "${#files[@]}" -eq 0 ]; then
             echo "shellcheck: no shell files"
             exit 0
