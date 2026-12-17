@@ -11,7 +11,7 @@ Aligned with `Trace-Fleet/tracefleet`. Contributor table of record: repository `
 - `shellcheck.yml` — `.github/scripts/list-shellcheck-files.sh` → ShellCheck `-S error` (tracked `*.sh` incl. `ops/install.sh`, shebang `sh`/`bash` incl. `env -S` / CRLF)
 - `dependency-review.yml` — dependency review action on PRs to `main`
 - `semgrep.yml` — Semgrep on PRs (skips Dependabot)
-- `workflow-lint.yml` — actionlint + offline zizmor (SARIF upload) on `.github/**` changes and weekly
+- `workflow-lint.yml` — actionlint + offline zizmor (SARIF upload) on every PR and push to `main`, plus weekly
 
 ## Dependabot
 

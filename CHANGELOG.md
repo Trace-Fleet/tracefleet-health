@@ -19,4 +19,5 @@ There are no release tags. Everything below is unreleased.
 
 ### Changed
 
+- Workflow lint (`actionlint` and offline `zizmor`) runs on every pull request and push to `main`, not only when `.github/**` changes, so both check names can be required without leaving unrelated PRs waiting.
 - Pin GitHub Actions to full commit SHAs, set `persist-credentials: false` on checkouts, install pnpm via `pnpm/action-setup`, pin the Semgrep container image by digest, set a 7-day Dependabot cooldown, watch `github-actions` in Dependabot, and move CodeQL to action v4.39.7.
