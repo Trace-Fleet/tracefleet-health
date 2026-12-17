@@ -33,7 +33,12 @@ async function storeWith(calls) {
 
 async function status(storePath, args = []) {
   const { stdout } = await run(process.execPath, [MAIN, "status", ...args], {
-    env: { ...process.env, TRACEFLEET_HEALTH_STORE: storePath, TZ: "UTC" },
+    env: {
+      ...process.env,
+      TRACEFLEET_HEALTH_STORE: storePath,
+      TRACEFLEET_PREFERRED_PROVIDER_FILE: join(dirname(storePath), "preferred-provider.json"),
+      TZ: "UTC",
+    },
   });
   return JSON.parse(stdout);
 }

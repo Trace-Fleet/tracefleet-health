@@ -160,8 +160,14 @@ test("an alert card names the providers that are working normally, and others ca
     ...current(5, { ...codex, durationMs: 1600 }),
   ]);
   assert.equal(card(result, "openai").hint, "Claude and Grok are working normally.");
+  assert.deepEqual(card(result, "openai").switchTo, [
+    { id: "anthropic", name: "Claude" },
+    { id: "xai", name: "Grok" },
+  ]);
   assert.equal(card(result, "anthropic").hint, null);
+  assert.deepEqual(card(result, "anthropic").switchTo, []);
   assert.equal(card(result, "google").hint, null);
+  assert.deepEqual(card(result, "google").switchTo, []);
   assert.equal(result.summary, "1 of 4 providers slower than usual");
 });
 

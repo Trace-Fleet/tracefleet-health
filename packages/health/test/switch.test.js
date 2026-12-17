@@ -1,0 +1,161 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { historyPath } from "../src/preferred-provider.js";
+
+const MAIN = fileURLToPath(new URL("../src/main.js", import.meta.url));
+const run = promisify(execFile);
+
+function apiCall(secondsAgo, overrides = {}) {
+  return {
+    source: "claude_code",
+    provider: "anthropic",
+    model: "claude-haiku-5-5",
+    ok: true,
+    at: new Date(Date.now() - secondsAgo * 1000).toISOString(),
+    durationMs: 900,
+    ttftMs: 800,
+    costUsd: 0.001,
+    ...overrides,
+  };
+}
+
+function healthy(provider, model) {
+  return [
+    ...Array.from({ length: 25 }, (_, i) => apiCall(3600 + i * 60, { provider, model })),
+    ...Array.from({ length: 4 }, (_, i) => apiCall(i * 30, { provider, model })),
+  ];
+}
+
+async function fixture() {
+  const dir = await mkdtemp(join(tmpdir(), "tfh-switch-"));
+  const storePath = join(dir, "calls.jsonl");
+  const preferencePath = join(dir, "state", "preferred-provider.json");
+  return { dir, storePath, preferencePath };
+}
+
+async function writeStore(storePath, calls) {
+  await writeFile(storePath, calls.map((call) => JSON.stringify(call)).join("\n") + "\n");
+}
+
+function envFor({ storePath, preferencePath }) {
+  return {
+    ...process.env,
+    TRACEFLEET_HEALTH_STORE: storePath,
+    TRACEFLEET_PREFERRED_PROVIDER_FILE: preferencePath,
+    TZ: "UTC",
+  };
+}
+
+async function switchCmd(paths, args) {
+  const { stdout } = await run(process.execPath, [MAIN, "switch", ...args], { env: envFor(paths) });
+  return stdout.trim();
+}
+
+test("switch --to writes the shared preference when the target is normal", async () => {
+  const paths = await fixture();
+  await writeStore(paths.storePath, [
+    ...healthy("xai", "grok-5"),
+    ...healthy("openai", "gpt-5.5-codex").map((call, i) => (i >= 25 ? { ...call, ok: false, durationMs: null, ttftMs: null } : call)),
+  ]);
+  const printed = JSON.parse(
+    await switchCmd(paths, ["--to", "xai", "--from", "openai", "--reason", "Codex is failing; Grok is working normally.", "--source", "health-panel"]),
+  );
+  assert.equal(printed.version, 1);
+  assert.equal(printed.provider, "xai");
+  assert.equal(printed.from, "openai");
+  assert.equal(printed.source, "health-panel");
+  assert.equal(printed.reason, "Codex is failing; Grok is working normally.");
+  assert.match(printed.setAt, /^\d{4}-\d{2}-\d{2}T/);
+  assert.deepEqual(JSON.parse(await readFile(paths.preferencePath, "utf8")), printed);
+  const shown = JSON.parse(await switchCmd(paths, ["--show"]));
+  assert.equal(shown.provider, "xai");
+  assert.equal(shown.stale, false);
+});
+
+test("switch refuses amber, red, learning, and not-reporting targets", async () => {
+  const paths = await fixture();
+  await writeStore(paths.storePath, [
+    ...healthy("xai", "grok-5"),
+    ...Array.from({ length: 25 }, (_, i) => apiCall(3600 + i * 60, { provider: "anthropic", model: "claude-haiku-5-5" })),
+    ...Array.from({ length: 4 }, (_, i) => apiCall(i * 30, { provider: "anthropic", model: "claude-haiku-5-5", durationMs: 1400 })),
+    ...Array.from({ length: 25 }, (_, i) => apiCall(3600 + i * 60, { provider: "openai", model: "gpt-5.5-codex" })),
+    ...Array.from({ length: 3 }, (_, i) => apiCall(i * 30, { provider: "openai", model: "gpt-5.5-codex", ok: false, durationMs: null, ttftMs: null })),
+    ...Array.from({ length: 3 }, (_, i) => apiCall(i * 30, { provider: "google", model: "gemini-4-neon" })),
+  ]);
+  await assert.rejects(switchCmd(paths, ["--to", "anthropic"]), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /Cannot switch to Claude: it is slower than usual/);
+    return true;
+  });
+  await assert.rejects(switchCmd(paths, ["--to", "openai"]), (error) => {
+    assert.match(error.stderr, /Cannot switch to Codex: it is failing/);
+    return true;
+  });
+  await assert.rejects(switchCmd(paths, ["--to", "google"]), (error) => {
+    assert.match(error.stderr, /Cannot switch to Gemini: it is still learning/);
+    return true;
+  });
+  const empty = await fixture();
+  await writeStore(empty.storePath, healthy("xai", "grok-5"));
+  await assert.rejects(switchCmd(empty, ["--to", "anthropic"]), (error) => {
+    assert.match(error.stderr, /Cannot switch to Claude: it is not reporting/);
+    return true;
+  });
+  await assert.rejects(readFile(paths.preferencePath, "utf8"));
+});
+
+test("switch --clear removes the file and records history", async () => {
+  const paths = await fixture();
+  await writeStore(paths.storePath, healthy("xai", "grok-5"));
+  await switchCmd(paths, ["--to", "xai", "--reason", "Grok is working normally."]);
+  const cleared = JSON.parse(await switchCmd(paths, ["--clear"]));
+  assert.equal(cleared.action, "clear");
+  assert.equal(cleared.provider, "xai");
+  assert.equal(await switchCmd(paths, ["--show"]), "null");
+  const history = (await readFile(historyPath(paths.preferencePath), "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+  assert.deepEqual(
+    history.map((line) => line.action),
+    ["switch", "clear"],
+  );
+});
+
+test("invalid switch input is rejected", async () => {
+  const paths = await fixture();
+  await writeStore(paths.storePath, healthy("xai", "grok-5"));
+  for (const args of [[], ["--to", "grok"], ["--to", "xai", "--from", "xai"], ["--show", "--clear"], ["--to", "xai", "--source", ""], ["--unknown"]]) {
+    await assert.rejects(switchCmd(paths, args), (error) => {
+      assert.equal(error.code, 1);
+      return true;
+    });
+  }
+});
+
+test("status includes a fresh preference and omits a stale one", async () => {
+  const paths = await fixture();
+  await writeStore(paths.storePath, healthy("xai", "grok-5"));
+  await switchCmd(paths, ["--to", "xai", "--from", "openai", "--reason", "Codex is failing; Grok is working normally."]);
+  const { stdout } = await run(process.execPath, [MAIN, "status"], { env: envFor(paths) });
+  const view = JSON.parse(stdout);
+  assert.equal(view.preference.provider, "xai");
+  assert.equal(view.providers.find((card) => card.id === "xai").state, "normal");
+
+  const stale = {
+    version: 1,
+    provider: "xai",
+    from: "openai",
+    setAt: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+    source: "cli",
+    reason: "old",
+  };
+  await writeFile(paths.preferencePath, `${JSON.stringify(stale)}\n`);
+  const again = JSON.parse((await run(process.execPath, [MAIN, "status"], { env: envFor(paths) })).stdout);
+  assert.equal(again.preference, null);
+  const shown = JSON.parse(await switchCmd(paths, ["--show"]));
+  assert.equal(shown.stale, true);
+});

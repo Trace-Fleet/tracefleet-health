@@ -16,6 +16,8 @@ import {
   querySessions,
   SESSION_STATUSES,
 } from "./sessions.js";
+import { preferredProviderPath, readPreference } from "./preferred-provider.js";
+import { runSwitch } from "./switch-command.js";
 
 const USAGE = `usage: tracefleet-health <command>
 
@@ -33,10 +35,16 @@ const USAGE = `usage: tracefleet-health <command>
                               steps on every row; --now-ms freezes the window clock (detail lookup should reuse
                               the list snapshot's nowMs); calls without a vendor session id are clustered by
                               provider and time proximity; cost is an API estimate from the pricing table
+  switch --to ID [--from ID] [--reason TEXT] [--source S]
+                              write the preferred provider Tracefleet's chief-of-staff reads; refuses a target that is not normal
+  switch --clear [--reason TEXT] [--source S]
+                              delete the preferred-provider file so the chief-of-staff returns to its default
+  switch --show               print the stored preference, with stale true after 24 hours, or null
   demo [--phase-seconds N]    replay a slow provider through an in-process collector: normal, slow (amber), failing (red);
                               while it runs, status reads the demo store
 
 Reads TRACEFLEET_HEALTH_STORE, else $XDG_STATE_HOME/tracefleet-health/calls.jsonl, else ~/.local/state/tracefleet-health/calls.jsonl.
+The preferred-provider file is TRACEFLEET_PREFERRED_PROVIDER_FILE, else $XDG_STATE_HOME/tracefleet/preferred-provider.json, else ~/.local/state/tracefleet/preferred-provider.json. A preference older than 24 hours is stale and ignored.
 usage also reads $XDG_STATE_HOME/omarchy/agents/usage/*.json for vendor limits (read-only), with TraceFleet
 read-only fallbacks when those records are missing, empty, stale, or waiting for auth.
 Per-provider billing mode overrides: $XDG_CONFIG_HOME/tracefleet-health/billing.json.`;
@@ -140,7 +148,8 @@ const COMMANDS = {
   watch,
   status: async (args) => {
     const { view } = await currentPanel(windowOption(args));
-    console.log(JSON.stringify(view));
+    const preference = await readPreference(preferredProviderPath(process.env, homedir()));
+    console.log(JSON.stringify({ ...view, preference }));
   },
   usage: async (args) => {
     const home = homedir();
@@ -171,6 +180,9 @@ const COMMANDS = {
       nowMs: nowMsOption(args),
     });
     console.log(JSON.stringify(snapshot));
+  },
+  switch: async (args) => {
+    await runSwitch(args, { env: process.env, home: homedir() });
   },
   demo: async (args) => {
     const phaseMs = secondsOption(args, "--phase-seconds", 20, 0) * 1000;

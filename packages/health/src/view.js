@@ -132,6 +132,11 @@ function hint(card, cards) {
   return `${listWords(healthy)} ${healthy.length === 1 ? "is" : "are"} working normally.`;
 }
 
+function switchTo(card, cards) {
+  if (!STATES[card.state].alert) return [];
+  return cards.filter((c) => c.state === "normal" && c.id !== card.id).map((c) => ({ id: c.id, name: c.name }));
+}
+
 function summary(cards) {
   const count = (state) => cards.filter((c) => c.state === state).length;
   const total = cards.length;
@@ -189,6 +194,6 @@ export function panel(healthReport, { window, demo = false }) {
     tooltip: demo ? `Demo data. ${line}` : line,
     state,
     dot: STATES[state].dot,
-    providers: cards.map((c) => ({ ...c, hint: hint(c, cards) })),
+    providers: cards.map((c) => ({ ...c, hint: hint(c, cards), switchTo: switchTo(c, cards) })),
   };
 }
