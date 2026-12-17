@@ -43,6 +43,14 @@ double luminance(const QColor &c) {
     return .2126 * linear(c.redF()) + .7152 * linear(c.greenF()) + .0722 * linear(c.blueF());
 }
 
+// Omarchy's floor for text on a surface. 4.5:1 is the WCAG AA body-text ratio.
+double contrastRatio(const QColor &ink, const QColor &surface) {
+    const double inkL = luminance(ink), surfaceL = luminance(surface);
+    const double lighter = inkL > surfaceL ? inkL : surfaceL;
+    const double darker = inkL > surfaceL ? surfaceL : inkL;
+    return (lighter + 0.05) / (darker + 0.05);
+}
+
 } // namespace
 
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &hyprlandEvents)
@@ -189,9 +197,7 @@ QColor Theme::accentForeground() const {
 }
 
 double Theme::contrast(const QColor &a, const QColor &b) {
-    const double lighter = std::max(luminance(a), luminance(b));
-    const double darker = std::min(luminance(a), luminance(b));
-    return (lighter + 0.05) / (darker + 0.05);
+    return contrastRatio(a, b);
 }
 
 double Theme::contrastOn(const QColor &color) const {
@@ -210,6 +216,21 @@ QColor Theme::firstReadable(const QStringList &keys, double minimum) const {
         const QColor candidate = color(key);
         if (contrast(candidate, ground) >= minimum)
             return candidate;
+    }
+    return foreground();
+}
+
+// The slot when it reaches 4.5:1 on the background. On a dark theme the next
+// try is accent, then foreground. On a light theme the next try is foreground.
+QColor Theme::ink(const QString &slot) const {
+    const QColor surface = background();
+    const QColor chosen = color(slot);
+    if (contrastRatio(chosen, surface) >= 4.5)
+        return chosen;
+    if (!m_light) {
+        const QColor brand = accent();
+        if (contrastRatio(brand, surface) >= 4.5)
+            return brand;
     }
     return foreground();
 }
@@ -261,6 +282,22 @@ QColor Theme::typeMark(int index) const {
     if (index < 0 || index >= chosen.size())
         return foreground();
     return chosen.at(index);
+}
+
+QColor Theme::boardNote() const {
+    if (m_light)
+        return foreground();
+    return ink(QStringLiteral("yellow"));
+}
+
+QColor Theme::statusInk(const QString &state) const {
+    if (state == QLatin1String("normal"))
+        return ink(QStringLiteral("green"));
+    if (state == QLatin1String("slower"))
+        return ink(QStringLiteral("yellow"));
+    if (state == QLatin1String("failing"))
+        return ink(QStringLiteral("red"));
+    return foreground();
 }
 
 void Theme::reload() {

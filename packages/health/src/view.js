@@ -61,6 +61,38 @@ function failures({ calls, errors }) {
   return `${errors} of ${calls} calls failed.`;
 }
 
+function seenAgo(ms, nowMs) {
+  if (ms === null) return null;
+  const delta = Math.max(0, nowMs - ms);
+  if (delta < MINUTE) return "just now";
+  const minutes = Math.round(delta / MINUTE);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(delta / (60 * MINUTE));
+  if (hours < 48) return `${hours} h ago`;
+  const days = Math.round(delta / (24 * 60 * MINUTE));
+  return `${days} d ago`;
+}
+
+function latestSeen(models) {
+  return models.reduce((latest, model) => {
+    const at = model.lastSeenMs ?? null;
+    if (at === null) return latest;
+    return latest === null || at > latest ? at : latest;
+  }, null);
+}
+
+function metricsFor(lead, models, nowMs) {
+  const current = lead === null ? null : lead.current;
+  const calls = current === null ? 0 : current.calls;
+  return {
+    calls,
+    errorRate: current === null || calls === 0 || current.errorRate === null ? null : `${Math.round(current.errorRate * 100)}%`,
+    median: current !== null && current.p50Ms !== null ? seconds(current.p50Ms) : null,
+    slow: current !== null && current.p95Ms !== null ? seconds(current.p95Ms) : null,
+    lastSeen: seenAgo(latestSeen(models), nowMs),
+  };
+}
+
 function sentence(model, windowWords) {
   if (model === null || model.current.calls + model.baseline.calls === 0) return "No calls in the last 7 days.";
   if (model.current.calls === 0) return `No calls in ${windowWords}.`;
@@ -88,7 +120,7 @@ function leadModel(models) {
   );
 }
 
-function card(provider, models, windowWords) {
+function card(provider, models, windowWords, nowMs) {
   const lead = leadModel(models);
   const state = lead === null ? "idle" : lead.state;
   const others = models.filter((m) => m !== lead && m.current.calls + m.baseline.calls > 0).length;
@@ -120,6 +152,7 @@ function card(provider, models, windowWords) {
           }
         : null,
     details: DETAILS.map((d) => ({ label: d.label, value: lead === null ? "–" : d.value(lead.current), help: d.help })),
+    metrics: metricsFor(lead, models, nowMs),
     status: null,
     hint: null,
   };
@@ -181,7 +214,8 @@ export function panel(healthReport, { window, demo = false }) {
   const known = new Set(PROVIDERS.map((p) => p.id));
   const unknown = [...byId.keys()].filter((id) => !known.has(id)).map((id) => ({ id, name: id, maker: id }));
   const windowWords = WINDOWS[window].words;
-  const unsorted = [...PROVIDERS, ...unknown].map((p) => card(p, byId.get(p.id) ?? [], windowWords));
+  const nowMs = Date.parse(healthReport.at);
+  const unsorted = [...PROVIDERS, ...unknown].map((p) => card(p, byId.get(p.id) ?? [], windowWords, nowMs));
   const cards = unsorted.toSorted((a, b) => STATES[b.state].rank - STATES[a.state].rank);
   const state = cards.reduce((worst, c) => (STATES[c.state].rank > STATES[worst].rank ? c.state : worst), "idle");
   const line = summary(cards);
