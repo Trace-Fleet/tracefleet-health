@@ -114,6 +114,7 @@ signals:
 
 private:
     void fail(const QString &error, const QString &detail);
+    bool statusReadSuperseded() const;
     void finishStatusRead();
     void startSwitchCommand(const QStringList &args);
     void runQueuedSwitch();
@@ -144,6 +145,8 @@ private:
     QString m_error;
     QString m_detail;
     QString m_boardWindow = QStringLiteral("15m");
+    QString m_statusWindow = QStringLiteral("15m");
+    QString m_cardsWindow = QStringLiteral("15m");
     QVariantList m_providers;
     QVariantMap m_preference;
     QString m_preferenceError;

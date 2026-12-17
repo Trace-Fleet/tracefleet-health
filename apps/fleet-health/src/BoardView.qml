@@ -7,6 +7,7 @@ Item {
     id: board
 
     property string confirmingProviderId: ""
+    readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
 
     readonly property var vendorColors: ({
         anthropic: "#D97706",
@@ -29,11 +30,12 @@ Item {
         id: mark
         property string iconId: ""
         property string fallback: "?"
-        width: 22
-        height: 22
+        implicitWidth: 22
+        implicitHeight: 22
         property var candidates: backend.iconCandidates(iconId, theme.light)
         property int candidateIndex: 0
         onIconIdChanged: candidateIndex = 0
+        onCandidatesChanged: candidateIndex = 0
 
         Image {
             id: markImage
@@ -241,8 +243,9 @@ Item {
                         clip: true
 
                         Rectangle {
+                            objectName: "providerRail"
                             width: 3
-                            anchors.left: parent.left
+                            x: board.rightToLeft ? parent.width - width : 0
                             anchors.top: parent.top
                             anchors.bottom: parent.bottom
                             color: board.vendorColor(modelData.id || "")
@@ -250,16 +253,18 @@ Item {
 
                         ColumnLayout {
                             id: cardBody
-                            x: 15
                             y: 12
+                            x: board.rightToLeft ? 12 : 15
                             width: card.width - 27
                             spacing: 8
 
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 8
+                                LayoutMirroring.enabled: board.rightToLeft
 
                                 ProviderMark {
+                                    objectName: "providerMark"
                                     iconId: modelData.iconId || ""
                                     fallback: (modelData.name || "?").charAt(0)
                                 }

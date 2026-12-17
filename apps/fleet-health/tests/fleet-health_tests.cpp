@@ -1,5 +1,6 @@
 #include <QDir>
 #include <QFile>
+#include <QGuiApplication>
 #include <cmath>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -271,6 +272,74 @@ private slots:
                 return false;
             const QString text = QString::fromUtf8(file.readAll());
             return text.contains("status --window 1d") && text.contains("switch --to xai") && text.contains("--window 1d");
+        }());
+        qunsetenv("FLEET_HEALTH_BIN");
+    }
+
+    void failedStatusForALeftWindowKeepsTheBoard() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("health");
+        const QString marker = dir.filePath("marker");
+        QVERIFY(write(script, QByteArray("#!/bin/bash\n"
+                                         "n=0\n"
+                                         "if [ -f '")
+                                  + dir.filePath("count").toUtf8()
+                                  + "' ]; then n=$(cat '" + dir.filePath("count").toUtf8()
+                                  + "'); fi\n"
+                                    "n=$((n+1))\n"
+                                    "echo \"$n\" > '"
+                                  + dir.filePath("count").toUtf8()
+                                  + "'\n"
+                                    "if [ \"$n\" = 1 ]; then sleep 0.2; echo failed > '"
+                                  + marker.toUtf8()
+                                  + "'; exit 1; fi\n"
+                                    "sleep 0.25\n"
+                                    "printf '{\"summary\":\"hour\",\"window\":\"%s\",\"providers\":[{\"name\":\"Grok\",\"pill\":\"Normal\",\"sentence\":\"Quiet.\"}]}\\n' \"$3\"\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        Backend backend;
+        backend.applyStatus(R"({"summary":"keep","window":"15m","providers":[{"name":"Claude","pill":"Normal","sentence":"Quiet."}]})");
+        backend.reload();
+        QTest::qWait(40);
+        backend.setBoardWindow("1h");
+        QTRY_VERIFY(QFile::exists(marker));
+        QFile markerFile(marker);
+        QVERIFY(markerFile.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(markerFile.readAll()).trimmed(), QString("failed"));
+        QCOMPARE(backend.summary(), QString("keep"));
+        QCOMPARE(backend.error(), QString());
+        QCOMPARE(backend.providers().at(0).toMap().value("name").toString(), QString("Claude"));
+        QTRY_COMPARE(backend.summary(), QString("hour"));
+        QCOMPARE(backend.providers().at(0).toMap().value("name").toString(), QString("Grok"));
+        QCOMPARE(backend.error(), QString());
+        qunsetenv("FLEET_HEALTH_BIN");
+    }
+
+    void switchUsesTheWindowTheCardsWereLoadedFor() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("health");
+        const QString log = dir.filePath("log");
+        QVERIFY(write(script, QByteArray("#!/bin/bash\n"
+                                         "echo \"$*\" >> '")
+                                  + log.toUtf8()
+                                  + "'\n"
+                                    "if [ \"$1\" = switch ]; then echo '{}'; exit 0; fi\n"
+                                    "sleep 0.4\n"
+                                    "printf '{\"summary\":\"%s\",\"window\":\"%s\",\"providers\":[]}\\n' \"$3\" \"$3\"\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        Backend backend;
+        backend.applyStatus(R"({"summary":"keep","window":"15m","providers":[{"id":"openai","name":"Codex","pill":"Failing","sentence":"The only call failed.","switchTo":[{"id":"xai","name":"Grok"}]}]})");
+        backend.setBoardWindow("1h");
+        backend.switchProvider("openai", "xai", "Grok is working normally.");
+        QTRY_VERIFY([&]() {
+            QFile file(log);
+            if (!file.open(QIODevice::ReadOnly))
+                return false;
+            const QString text = QString::fromUtf8(file.readAll());
+            return text.contains("switch --to xai --source fleet-health-app --from openai --reason Grok is working normally. --window 15m");
         }());
         qunsetenv("FLEET_HEALTH_BIN");
     }
@@ -967,6 +1036,8 @@ private slots:
             ]
         })");
         QTRY_COMPARE(items(window->contentItem(), "providerCard").size(), 4);
+        QVERIFY(item(window->contentItem(), "providerMark")->width() >= 22);
+        QCOMPARE(item(window->contentItem(), "providerRail")->x(), 0);
         QCOMPARE(item(window->contentItem(), "providerPill")->property("text").toString(), QString("Still learning"));
         QCOMPARE(item(window->contentItem(), "providerPill")->property("color").value<QColor>(), theme.statusInk("learning"));
         QCOMPARE(item(window->contentItem(), "providerSentence")->property("color").value<QColor>(), theme.foreground());
@@ -1068,6 +1139,35 @@ private slots:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
         qunsetenv("FLEET_HEALTH_BIN");
+    }
+
+    void boardRailFollowsTheLeadingEdge() {
+        struct DirectionGuard {
+            explicit DirectionGuard(Qt::LayoutDirection direction) { QGuiApplication::setLayoutDirection(direction); }
+            ~DirectionGuard() { QGuiApplication::setLayoutDirection(Qt::LeftToRight); }
+        } guard(Qt::RightToLeft);
+
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->resize(960, 720);
+        QGuiApplication::setLayoutDirection(Qt::RightToLeft);
+        backend.applyStatus(R"({"summary":"1 of 4 providers failing","providers":[{"id":"openai","name":"Codex","pill":"Failing","sentence":"The only call failed."}]})");
+        QTRY_VERIFY(item(window->contentItem(), "providerRail"));
+        auto *rail = item(window->contentItem(), "providerRail");
+        auto *card = item(window->contentItem(), "providerCard");
+        QTRY_VERIFY(card->width() > 100);
+        QTRY_VERIFY(rail->x() > card->width() / 2);
+        QVERIFY(item(window->contentItem(), "providerMark")->width() >= 22);
     }
 
     void boardBadgeFollowsMatteAndLightThemes() {

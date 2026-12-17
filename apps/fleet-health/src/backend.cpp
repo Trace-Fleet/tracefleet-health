@@ -65,6 +65,8 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
         if (error != QProcess::FailedToStart)
             return;
         m_failedToStart = true;
+        if (statusReadSuperseded())
+            return;
         fail(tr("Could not read provider health."), m_process.errorString());
     });
     connect(&m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
@@ -76,7 +78,8 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
         const QByteArray out = m_process.readAllStandardOutput();
         const QByteArray err = m_process.readAllStandardError();
         if (status != QProcess::NormalExit || code != 0) {
-            fail(tr("Could not read provider health."), QString::fromUtf8(err.isEmpty() ? out : err).trimmed());
+            if (!statusReadSuperseded())
+                fail(tr("Could not read provider health."), QString::fromUtf8(err.isEmpty() ? out : err).trimmed());
             finishStatusRead();
             return;
         }
@@ -307,6 +310,10 @@ void Backend::primaryAction() {
         reload();
 }
 
+bool Backend::statusReadSuperseded() const {
+    return m_reloadQueued || m_statusWindow != m_boardWindow;
+}
+
 void Backend::finishStatusRead() {
     if (!m_reloadQueued)
         return;
@@ -320,7 +327,8 @@ void Backend::reload() {
         return;
     }
     m_failedToStart = false;
-    m_process.start(m_program, {"status", "--window", m_boardWindow});
+    m_statusWindow = m_boardWindow;
+    m_process.start(m_program, {"status", "--window", m_statusWindow});
 }
 
 void Backend::startSwitchCommand(const QStringList &args) {
@@ -348,7 +356,7 @@ void Backend::switchProvider(const QString &from, const QString &to, const QStri
         args << "--from" << from;
     if (!reason.isEmpty())
         args << "--reason" << reason;
-    args << "--window" << m_boardWindow;
+    args << "--window" << m_cardsWindow;
     startSwitchCommand(args);
 }
 
@@ -438,6 +446,7 @@ void Backend::fail(const QString &error, const QString &detail) {
     m_summary.clear();
     m_providers.clear();
     m_preference.clear();
+    m_cardsWindow = m_boardWindow;
     emit boardChanged();
 }
 
@@ -608,6 +617,7 @@ void Backend::applyStatus(const QByteArray &json) {
     m_summary = document.object().value("summary").toString();
     m_providers = providers;
     m_preference = preference;
+    m_cardsWindow = window.isEmpty() ? m_boardWindow : window;
     m_error.clear();
     m_detail.clear();
     emit boardChanged();
