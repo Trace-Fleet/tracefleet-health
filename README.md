@@ -11,7 +11,7 @@ Status: early, and working for Claude Code, Grok Build, Antigravity CLI and Code
 - `tracefleet-health watch` shows provider cards in the terminal, and `tracefleet-health status` prints the same health as JSON.
 - `tracefleet-health demo` replays a provider going slow and then failing, so you can watch the alerts without a real outage.
 - An Omarchy bar widget shows one dot for all providers, coloured by the worst one: green when all is normal, a hollow ring while still learning, amber when slower or failing more often than usual, red when failing or very slow, and grey when nothing is reporting.
-- Clicking the dot opens a popup with a card per provider, worst first. Each card says in a plain sentence how replies compare with normal, and the 15m, 1h and 1d toggle changes the window. Amber and red cards open with their details, what the provider's own status page says, and the names of the providers that are working normally. Open launches the Fleet Health window.
+- Clicking the dot opens a popup with a card per provider, worst first. Each card says in a plain sentence how replies compare with normal, and the 15m, 1h and 1d toggle changes the window. Amber and red cards open with their details, what the provider's own status page says, and the names of the providers that are working normally. A status feed that fails, times out, drops mid-stream, or sends too much counts as unavailable; it does not crash or hang the health CLI. Open launches the Fleet Health window.
 - `ops/install.sh` sets up the collector as a user service, the `tracefleet-health` command, the Fleet Health launcher app, the bar widget and the Grok, Antigravity and Codex telemetry settings. `--uninstall` removes them.
 
 Canary runs and the live fleet map are not built yet. See [HANDOFF.md](HANDOFF.md) for the plan and the build order.
@@ -48,10 +48,14 @@ Point Claude Code at the relay:
 
 ```sh
 export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1
 export OTEL_LOGS_EXPORTER=otlp
+export OTEL_TRACES_EXPORTER=otlp
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4320
 ```
+
+Traces need both `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` and `OTEL_TRACES_EXPORTER=otlp`. Hosts that spawn Claude (including T3) must set those in the process environment; `~/.claude/settings.json` alone is not enough when the host already exports other `OTEL_*` vars.
 
 Any other content type gets status 415. The collector does not accept gRPC.
 
@@ -74,19 +78,20 @@ export ANTIGRAVITY_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4320
 ```
 
-Claude Code calls are stored with provider `anthropic`, Grok calls with `xai` and Antigravity calls with `google`. Antigravity calls show on the Gemini card. Codex calls are stored from `run_sampling_request` spans with provider `openai`.
+Claude Code calls are stored with provider `anthropic`, Grok calls with `xai` and Antigravity calls with `google`. Antigravity calls show on the Gemini card. Codex calls are stored from `codex.sse_event` logs with provider `openai`, including token counts for the Usage view.
 
 Point Codex CLI at the relay in `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`):
 
 ```toml
 [otel]
 log_user_prompt = false
+exporter = { otlp-http = { endpoint = "http://127.0.0.1:4320/v1/logs", protocol = "binary" } }
 trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4320/v1/traces", protocol = "binary" } }
 ```
 
 `ops/install.sh` makes this permanent: it puts the Grok settings under `[telemetry]` in `~/.grok/config.toml` (or `$GROK_HOME/config.toml`), with every content gate off, and `--uninstall` removes only those keys. Environment variables still win over the file. Every agent endpoint comes from one `AGENT_INGEST` value (`http://127.0.0.1:4320`).
 
-It does the same for Codex: the two `[otel]` keys above go into `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`), unless that folder is missing. It does not add or change a logs `exporter`.
+It does the same for Codex: `log_user_prompt`, `trace_exporter`, and (when missing) the logs `exporter` go into `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`), unless that folder is missing. An existing logs `exporter` is left alone (inline or dotted). Uninstall removes the managed `exporter` only when it matches the fanout value this installer writes.
 
 Antigravity has no settings file for telemetry, so `ops/install.sh` puts its variables in `~/.config/uwsm/env.d/50-tracefleet-health`, which Omarchy reads at login. `--uninstall` removes that file.
 
@@ -112,6 +117,8 @@ flowchart LR
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Work lands through pull requests to `main` behind the merge gate described there. Copied files and prior art are recorded in [NOTICE.md](NOTICE.md).
+
+Roadmap and status are tracked on the [Trace-Fleet project board](https://github.com/orgs/Trace-Fleet/projects/1).
 
 ## Security
 

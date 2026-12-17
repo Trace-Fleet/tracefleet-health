@@ -1,8 +1,8 @@
 import { createServer } from "node:http";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import { parseLogsRequest, parseSpans } from "./otlp.js";
-import { toApiCalls, toCodexCalls } from "./normalise.js";
+import { parseLogsRequest } from "./otlp.js";
+import { createMemory, restoreCodexQueues, snapshotCodexQueues, toApiCalls } from "./normalise.js";
 import { decodeLogsRequest, decodeTracesRequest } from "./protobuf.js";
 
 const PROTOCOL_FIX =
@@ -49,13 +49,22 @@ async function readBody(request) {
   return Buffer.concat(chunks);
 }
 
-function callsFrom(format, body, modelNames, signal) {
+function apiCallsFrom(format, body, memory) {
   try {
-    if (signal === "traces") return toCodexCalls(parseSpans(format.tracesRequest(body)));
-    return toApiCalls(parseLogsRequest(format.logsRequest(body)), modelNames);
+    return toApiCalls(parseLogsRequest(format.logsRequest(body)), memory);
   } catch (error) {
     if (error instanceof BadRequest) throw error;
-    throw new BadRequest(signal === "traces" ? "Body is not an OTLP traces request." : "Body is not an OTLP logs request.");
+    throw new BadRequest("Body is not an OTLP logs request.");
+  }
+}
+
+function validateTraces(format, body) {
+  try {
+    const request = format.tracesRequest(body);
+    if (!Array.isArray(request?.resourceSpans)) throw new BadRequest("Body is not an OTLP traces request.");
+  } catch (error) {
+    if (error instanceof BadRequest) throw error;
+    throw new BadRequest("Body is not an OTLP traces request.");
   }
 }
 
@@ -66,18 +75,47 @@ async function appendCalls(storePath, calls) {
   await appendFile(storePath, lines, { mode: 0o600 });
 }
 
+function createLogsQueue() {
+  let tail = Promise.resolve();
+  return (work) => {
+    const run = tail.then(work, work);
+    tail = run.then(
+      () => {},
+      () => {},
+    );
+    return run;
+  };
+}
+
 export function createCollector({ storePath }) {
-  const modelNames = new Map();
+  const memory = createMemory();
+  const enqueueLogs = createLogsQueue();
   const ignore = async (request, format) => {
     format.check(await readBody(request));
   };
   const routes = {
     "POST /v1/logs": async (request, format) => {
-      await appendCalls(storePath, callsFrom(format, await readBody(request), modelNames, "logs"));
+      const body = await readBody(request);
+      await enqueueLogs(async () => {
+        const queuesBefore = snapshotCodexQueues(memory);
+        let calls;
+        try {
+          calls = apiCallsFrom(format, body, memory);
+        } catch (error) {
+          restoreCodexQueues(memory, queuesBefore);
+          throw error;
+        }
+        try {
+          await appendCalls(storePath, calls);
+        } catch (error) {
+          restoreCodexQueues(memory, queuesBefore);
+          throw error;
+        }
+      });
     },
     "POST /v1/metrics": ignore,
     "POST /v1/traces": async (request, format) => {
-      await appendCalls(storePath, callsFrom(format, await readBody(request), modelNames, "traces"));
+      validateTraces(format, await readBody(request));
     },
   };
 

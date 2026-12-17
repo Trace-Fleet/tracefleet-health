@@ -17,28 +17,6 @@ function toObject(keyValues) {
   return Object.fromEntries((keyValues ?? []).map(({ key, value }) => [key, unwrap(value)]));
 }
 
-function statusCode(status) {
-  const code = status?.code;
-  if (code === 2 || code === "STATUS_CODE_ERROR") return 2;
-  if (code === 1 || code === "STATUS_CODE_OK") return 1;
-  return 0;
-}
-
-export function parseSpans(request) {
-  return (request?.resourceSpans ?? []).flatMap((resourceSpans) =>
-    (resourceSpans.scopeSpans ?? []).flatMap((scopeSpans) =>
-      (scopeSpans.spans ?? []).map((span) => ({
-        name: typeof span.name === "string" ? span.name : "",
-        startTimeUnixNano: span.startTimeUnixNano ?? null,
-        endTimeUnixNano: span.endTimeUnixNano ?? null,
-        attributes: toObject(span.attributes),
-        statusCode: statusCode(span.status),
-        statusMessage: typeof span.status?.message === "string" ? span.status.message : null,
-      })),
-    ),
-  );
-}
-
 export function parseLogsRequest(request) {
   return (request?.resourceLogs ?? []).flatMap((resourceLogs) =>
     (resourceLogs.scopeLogs ?? []).flatMap((scopeLogs) =>

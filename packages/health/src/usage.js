@@ -36,6 +36,9 @@ export function callTokens(call) {
   const output = tokenOrZero(call.outputTokens);
   let uncachedInput = tokenOrZero(call.inputTokens);
   if (call.provider === "xai") uncachedInput = Math.max(0, uncachedInput - cachedInput);
+  if (call.provider === "openai") {
+    uncachedInput = Math.max(0, uncachedInput - cachedInput - cacheCreation);
+  }
   return {
     uncachedInput,
     cachedInput,

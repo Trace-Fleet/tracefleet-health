@@ -3,9 +3,11 @@
 ## Codebase
 - [[codebase/antigravity-otlp]]
 - [[codebase/api-call]]
+- [[codebase/ci]]
 - [[codebase/claude-code-otlp]]
 - [[codebase/codex-otlp]]
 - [[codebase/grok-otlp]]
+- [[codebase/lgtm-tempo-live-store]]
 - [[codebase/omarchy-plugin]]
 - [[codebase/otlp-fanout]]
 - [[codebase/status-feeds]]
