@@ -244,23 +244,42 @@ QColor Theme::secondary() const {
 }
 
 // Vendor bars and swatches. Roles follow the fallback palette (orange, blue,
-// green, red) and skip a theme color that is below the WCAG non-text 3:1
-// minimum, so Matte Black's dark yellow is never a bar.
+// green, red) and skip a theme color below the WCAG non-text 3:1 minimum, so
+// Matte Black's dark yellow is never a bar. Providers are claimed in a fixed
+// order and a later provider skips a hue an earlier one already took, so
+// Claude and Gemini do not both land on Matte Black's only readable red.
 QColor Theme::vendorMark(const QString &provider) const {
-    const QStringList anthropic{"orange", "yellow", "red", "accent", "foreground"};
-    const QStringList xai{"blue", "cyan", "magenta", "accent", "foreground"};
-    const QStringList openai{"green", "cyan", "blue", "accent", "foreground"};
-    const QStringList google{"red", "magenta", "orange", "accent", "foreground"};
-    QStringList roles{"accent", "foreground"};
-    if (provider == QLatin1String("anthropic"))
-        roles = anthropic;
-    else if (provider == QLatin1String("xai"))
-        roles = xai;
-    else if (provider == QLatin1String("openai"))
-        roles = openai;
-    else if (provider == QLatin1String("google"))
-        roles = google;
-    return firstReadable(roles, 3.0);
+    const QList<QPair<QString, QStringList>> order{
+        {QStringLiteral("anthropic"), {QStringLiteral("orange"), QStringLiteral("yellow"), QStringLiteral("red"),
+                                        QStringLiteral("accent"), QStringLiteral("foreground")}},
+        {QStringLiteral("xai"), {QStringLiteral("blue"), QStringLiteral("cyan"), QStringLiteral("magenta"),
+                                  QStringLiteral("accent"), QStringLiteral("foreground")}},
+        {QStringLiteral("openai"), {QStringLiteral("green"), QStringLiteral("cyan"), QStringLiteral("blue"),
+                                     QStringLiteral("accent"), QStringLiteral("foreground")}},
+        {QStringLiteral("google"), {QStringLiteral("red"), QStringLiteral("magenta"), QStringLiteral("orange"),
+                                     QStringLiteral("accent"), QStringLiteral("foreground")}},
+    };
+    QList<QColor> claimed;
+    QHash<QString, QColor> assigned;
+    for (const auto &entry : order) {
+        QColor mark;
+        bool found = false;
+        for (const QString &role : entry.second) {
+            const QColor candidate = color(role);
+            if (contrast(candidate, background()) < 3.0 || claimed.contains(candidate))
+                continue;
+            mark = candidate;
+            found = true;
+            break;
+        }
+        if (!found)
+            mark = firstReadable(entry.second, 3.0);
+        claimed.append(mark);
+        assigned.insert(entry.first, mark);
+    }
+    if (const auto it = assigned.constFind(provider); it != assigned.constEnd())
+        return *it;
+    return firstReadable({QStringLiteral("accent"), QStringLiteral("foreground")}, 3.0);
 }
 
 // Four distinct hues for input, cache read, cache write, and output, taken

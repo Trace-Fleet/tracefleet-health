@@ -1428,8 +1428,13 @@ private slots:
         QVERIFY(!matteBlack.textReadsOn(QColor("#515151")));
         QVERIFY(matteBlack.textReadsOn(matteBlack.background()));
         QVERIFY(matteBlack.vendorMark("anthropic") != QColor("#b91c1c"));
-        for (const QString &provider : {QString("anthropic"), QString("xai"), QString("openai"), QString("google")})
-            QVERIFY(Theme::contrast(matteBlack.vendorMark(provider), matteBlack.background()) >= 3.0);
+        QSet<QRgb> matteVendors;
+        for (const QString &provider : {QString("anthropic"), QString("xai"), QString("openai"), QString("google")}) {
+            const QColor mark = matteBlack.vendorMark(provider);
+            QVERIFY(Theme::contrast(mark, matteBlack.background()) >= 3.0);
+            matteVendors.insert(mark.rgb());
+        }
+        QCOMPARE(matteVendors.size(), 4);
 
         // The gallery names Matte Black's muted role as color0. Yellow still fails,
         // so the label falls through to the accent rather than that dark red.
