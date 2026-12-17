@@ -38,6 +38,11 @@ ApplicationWindow {
             backend.reloadSessions()
         }
     }
+    Shortcut {
+        sequence: "Escape"
+        enabled: backend.page === "sessions" && backend.selectedSessionId !== ""
+        onActivated: backend.closeSession()
+    }
     Shortcut { sequence: "1"; enabled: backend.page === "usage"; onActivated: backend.usageMetric = "cost" }
     Shortcut { sequence: "2"; enabled: backend.page === "usage"; onActivated: backend.usageMetric = "tokens" }
     Shortcut { sequence: "3"; enabled: backend.page === "usage"; onActivated: backend.usageMetric = "limits" }
@@ -301,6 +306,7 @@ ApplicationWindow {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
+                    visible: backend.selectedSessionId === ""
 
                     ComboBox {
                         id: sessionsVendorFilter
@@ -365,6 +371,10 @@ ApplicationWindow {
                     sessionsPayload: backend.sessions
                     sessionsError: backend.sessionsError
                     sessionsDetail: backend.sessionsDetail
+                    selectedSessionId: backend.selectedSessionId
+                    sessionDetail: backend.sessionDetail
+                    sessionDetailError: backend.sessionDetailError
+                    sessionDetailDetail: backend.sessionDetailDetail
                     lightSurface: theme.light
                 }
             }
@@ -413,6 +423,7 @@ ApplicationWindow {
                     { keys: "B", action: qsTr("Show the board") },
                     { keys: "U", action: qsTr("Show usage") },
                     { keys: "S", action: qsTr("Show sessions") },
+                    { keys: "Esc", action: qsTr("Back to sessions") },
                     { keys: "1", action: qsTr("Usage cost") },
                     { keys: "2", action: qsTr("Usage tokens") },
                     { keys: "3", action: qsTr("Usage limits") },

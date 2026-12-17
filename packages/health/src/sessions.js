@@ -1,4 +1,4 @@
-import { costUsdForTokens, modelRates, PRICING } from "./pricing.js";
+import { costUsdForTokens, ratesForCall, PRICING } from "./pricing.js";
 import { iconIdForProvider } from "./provider-icons.js";
 import { readCalls } from "./store.js";
 import { callTokens, USAGE_RANGES } from "./usage.js";
@@ -108,7 +108,7 @@ export function deriveSessionStatus(session, nowMs, {
   return "finished";
 }
 
-function toSessionCall(call, tokens) {
+function toSessionCall(call, tokens, callCostUsd) {
   return {
     atMs: call.atMs,
     startMs: callStartedAtMs(call),
@@ -123,6 +123,11 @@ function toSessionCall(call, tokens) {
       processed: tokens.processed,
       unknown: tokens.unknown,
     },
+    cost: costLine(
+      callCostUsd ?? 0,
+      callCostUsd === null && !tokens.unknown ? tokens.processed : 0,
+      Boolean(tokens.unknown),
+    ),
   };
 }
 
@@ -158,12 +163,12 @@ function absorbCall(group, call, { includeCalls, pricing }) {
     group.model = call.model;
   }
   addTokens(group.tokens, tokens);
-  const rates = modelRates(call.model, pricing);
+  const rates = ratesForCall(call, pricing);
   const callCostUsd = tokens.unknown || rates === null ? null : costUsdForTokens(tokens, rates);
   if (tokens.unknown) group.unknownCalls += 1;
   else if (callCostUsd === null) group.unpricedTokens += tokens.processed;
   else group.pricedUsd += callCostUsd;
-  if (includeCalls) group.calls.push(toSessionCall(call, tokens));
+  if (includeCalls) group.calls.push(toSessionCall(call, tokens, callCostUsd));
 }
 
 function attributedSessionKeysActiveInWindow(calls, inWindow) {
@@ -192,12 +197,22 @@ function partitionCallsForWindow(calls, { startMs, nowMs, provider }) {
   return { attributed, unattributed };
 }
 
+function finalizeSessionCalls(group) {
+  return group.calls
+    .map((call) => ({
+      ...call,
+      startOffsetMs: Math.max(0, call.startMs - group.startMs),
+    }))
+    .sort((a, b) => a.startMs - b.startMs || a.atMs - b.atMs || Number(a.ok) - Number(b.ok));
+}
+
 export function aggregateSessions(
   calls,
   {
     range = "24h",
     provider = "all",
     status = "all",
+    id = null,
     nowMs,
     idleThresholdMs = DEFAULT_IDLE_THRESHOLD_MS,
     finishAfterMs = DEFAULT_FINISH_AFTER_MS,
@@ -210,6 +225,10 @@ export function aggregateSessions(
   if (status !== "all" && !SESSION_STATUSES.includes(status)) {
     throw new Error(`status takes all, ${SESSION_STATUSES.join(", ")}.`);
   }
+  if (id !== null && (typeof id !== "string" || id === "")) {
+    throw new Error("id needs a non-empty session id.");
+  }
+  const withCalls = includeCalls || id !== null;
   const windowMs = USAGE_RANGES[range].ms;
   const windowStartMs = nowMs - windowMs;
   const { attributed, unattributed } = partitionCallsForWindow(calls, {
@@ -219,7 +238,6 @@ export function aggregateSessions(
   });
 
   const groups = new Map();
-  const absorbOpts = { includeCalls, pricing };
 
   for (const call of attributed) {
     const key = attributedSessionKey(call);
@@ -228,21 +246,22 @@ export function aggregateSessions(
       group = newGroup(key, call);
       groups.set(key.id, group);
     }
-    absorbCall(group, call, absorbOpts);
+    const keepCalls = withCalls && (id === null || key.id === id);
+    absorbCall(group, call, { includeCalls: keepCalls, pricing });
   }
 
   for (const cluster of clusterUnattributedCalls(unattributed, unattributedGapMs)) {
     const key = { id: cluster.id, sessionId: null, synthetic: true };
     const group = newGroup(key, cluster.calls[0]);
     groups.set(key.id, group);
-    for (const call of cluster.calls) absorbCall(group, call, absorbOpts);
+    const keepCalls = withCalls && (id === null || key.id === id);
+    for (const call of cluster.calls) absorbCall(group, call, { includeCalls: keepCalls, pricing });
   }
 
   const effectiveIdle = Math.max(idleThresholdMs, 0);
   const effectiveFinishAfter = Math.max(finishAfterMs, effectiveIdle);
   const thresholds = { idleThresholdMs: effectiveIdle, finishAfterMs: effectiveFinishAfter };
   let sessions = [...groups.values()].map((group) => {
-    if (includeCalls) group.calls.sort((a, b) => a.atMs - b.atMs || Number(a.ok) - Number(b.ok));
     const row = {
       id: group.id,
       sessionId: group.sessionId,
@@ -261,10 +280,11 @@ export function aggregateSessions(
       unknownCalls: group.unknownCalls,
       status: deriveSessionStatus(group, nowMs, thresholds),
     };
-    if (includeCalls) row.calls = group.calls;
+    if (withCalls && (id === null || group.id === id)) row.calls = finalizeSessionCalls(group);
     return row;
   });
 
+  if (id !== null) sessions = sessions.filter((row) => row.id === id);
   if (status !== "all") sessions = sessions.filter((row) => row.status === status);
   sessions.sort((a, b) => b.lastActivityMs - a.lastActivityMs || a.id.localeCompare(b.id));
 
@@ -272,6 +292,8 @@ export function aggregateSessions(
     range,
     providerFilter: provider,
     statusFilter: status,
+    idFilter: id,
+    nowMs,
     idleThresholdMs: effectiveIdle,
     finishAfterMs: effectiveFinishAfter,
     unattributedGapMs,
@@ -286,6 +308,7 @@ export async function querySessions({
   range = "24h",
   provider = "all",
   status = "all",
+  id = null,
   nowMs = Date.now(),
   idleThresholdMs = DEFAULT_IDLE_THRESHOLD_MS,
   finishAfterMs = DEFAULT_FINISH_AFTER_MS,
@@ -298,6 +321,7 @@ export async function querySessions({
     range,
     provider,
     status,
+    id,
     nowMs,
     idleThresholdMs,
     finishAfterMs,

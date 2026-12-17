@@ -93,12 +93,38 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
         }
         applySessions(out);
     });
+
+    connect(&m_sessionDetailProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        if (m_sessionDetailRunningEpoch != m_sessionDetailEpoch)
+            return;
+        m_sessionDetailFailedToStart = true;
+        failSessionDetail(tr("Could not read the session."), m_sessionDetailProcess.errorString());
+    });
+    connect(&m_sessionDetailProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        if (m_sessionDetailRunningEpoch != m_sessionDetailEpoch)
+            return;
+        if (m_sessionDetailFailedToStart) {
+            m_sessionDetailFailedToStart = false;
+            return;
+        }
+        const QByteArray out = m_sessionDetailProcess.readAllStandardOutput();
+        const QByteArray err = m_sessionDetailProcess.readAllStandardError();
+        if (status != QProcess::NormalExit || code != 0) {
+            failSessionDetail(tr("Could not read the session."),
+                              QString::fromUtf8(err.isEmpty() ? out : err).trimmed());
+            return;
+        }
+        applySessionDetail(out);
+    });
 }
 
 Backend::~Backend() {
     m_process.disconnect();
     m_usageProcess.disconnect();
     m_sessionsProcess.disconnect();
+    m_sessionDetailProcess.disconnect();
     if (m_process.state() != QProcess::NotRunning) {
         m_process.kill();
         m_process.waitForFinished(1000);
@@ -110,6 +136,10 @@ Backend::~Backend() {
     if (m_sessionsProcess.state() != QProcess::NotRunning) {
         m_sessionsProcess.kill();
         m_sessionsProcess.waitForFinished(1000);
+    }
+    if (m_sessionDetailProcess.state() != QProcess::NotRunning) {
+        m_sessionDetailProcess.kill();
+        m_sessionDetailProcess.waitForFinished(1000);
     }
 }
 
@@ -125,6 +155,8 @@ void Backend::setPage(const QString &page) {
         next = QStringLiteral("sessions");
     if (m_page == next)
         return;
+    if (m_page == QLatin1String("sessions") && next != QLatin1String("sessions"))
+        closeSession();
     m_page = next;
     emit pageChanged();
 }
@@ -163,6 +195,8 @@ void Backend::setSessionsRange(const QString &range) {
     m_sessionsRange = range;
     emit sessionsChanged();
     reloadSessions();
+    if (!m_selectedSessionId.isEmpty())
+        reloadSessionDetail();
 }
 
 void Backend::setSessionsProvider(const QString &provider) {
@@ -171,6 +205,8 @@ void Backend::setSessionsProvider(const QString &provider) {
     m_sessionsProvider = provider;
     emit sessionsChanged();
     reloadSessions();
+    if (!m_selectedSessionId.isEmpty())
+        reloadSessionDetail();
 }
 
 void Backend::setSessionsStatus(const QString &status) {
@@ -185,9 +221,12 @@ void Backend::setSessionsStatus(const QString &status) {
 void Backend::primaryAction() {
     if (m_page == QLatin1String("usage"))
         reloadUsage();
-    else if (m_page == QLatin1String("sessions"))
-        reloadSessions();
-    else
+    else if (m_page == QLatin1String("sessions")) {
+        if (!m_selectedSessionId.isEmpty())
+            reloadSessionDetail();
+        else
+            reloadSessions();
+    } else
         reload();
 }
 
@@ -226,6 +265,54 @@ void Backend::reloadSessions() {
     m_sessionsProcess.start(m_program, args);
 }
 
+void Backend::reloadSessionDetail() {
+    if (m_selectedSessionId.isEmpty())
+        return;
+    const int epoch = ++m_sessionDetailEpoch;
+    if (m_sessionDetailProcess.state() != QProcess::NotRunning) {
+        m_sessionDetailProcess.kill();
+        m_sessionDetailProcess.waitForFinished(1000);
+    }
+    if (epoch != m_sessionDetailEpoch)
+        return;
+    m_sessionDetailFailedToStart = false;
+    m_sessionDetailRunningEpoch = epoch;
+    QStringList args{"sessions", "--range", m_sessionsRange, "--id", m_selectedSessionId};
+    if (m_sessionsProvider != QLatin1String("all"))
+        args << "--provider" << m_sessionsProvider;
+    if (m_sessionsNowMs > 0)
+        args << "--now-ms" << QString::number(m_sessionsNowMs);
+    m_sessionDetailProcess.start(m_program, args);
+}
+
+void Backend::openSession(const QString &id) {
+    if (id.isEmpty())
+        return;
+    if (m_selectedSessionId == id && !m_sessionDetail.isEmpty() && m_sessionDetailError.isEmpty())
+        return;
+    m_selectedSessionId = id;
+    m_sessionDetail.clear();
+    m_sessionDetailError.clear();
+    m_sessionDetailDetail.clear();
+    emit sessionDetailChanged();
+    reloadSessionDetail();
+}
+
+void Backend::closeSession() {
+    if (m_selectedSessionId.isEmpty() && m_sessionDetail.isEmpty() && m_sessionDetailError.isEmpty())
+        return;
+    ++m_sessionDetailEpoch;
+    if (m_sessionDetailProcess.state() != QProcess::NotRunning) {
+        m_sessionDetailProcess.kill();
+        m_sessionDetailProcess.waitForFinished(1000);
+    }
+    m_selectedSessionId.clear();
+    m_sessionDetail.clear();
+    m_sessionDetailError.clear();
+    m_sessionDetailDetail.clear();
+    emit sessionDetailChanged();
+}
+
 void Backend::fail(const QString &error, const QString &detail) {
     m_error = error;
     m_detail = detail;
@@ -245,7 +332,15 @@ void Backend::failSessions(const QString &error, const QString &detail) {
     m_sessionsError = error;
     m_sessionsDetail = detail;
     m_sessions.clear();
+    m_sessionsNowMs = 0;
     emit sessionsChanged();
+}
+
+void Backend::failSessionDetail(const QString &error, const QString &detail) {
+    m_sessionDetailError = error;
+    m_sessionDetailDetail = detail;
+    m_sessionDetail.clear();
+    emit sessionDetailChanged();
 }
 
 void Backend::refreshUsageProviderChoices() {
@@ -362,7 +457,34 @@ void Backend::applySessions(const QByteArray &json) {
         return;
     }
     m_sessions = document.object().toVariantMap();
+    m_sessionsNowMs = document.object().value(QStringLiteral("nowMs")).toVariant().toLongLong();
     m_sessionsError.clear();
     m_sessionsDetail.clear();
     emit sessionsChanged();
+}
+
+void Backend::applySessionDetail(const QByteArray &json) {
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(json, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+        failSessionDetail(tr("The session was not JSON."), parseError.errorString());
+        return;
+    }
+    const QVariantList sessions = document.object().value(QStringLiteral("sessions")).toArray().toVariantList();
+    QVariantMap matched;
+    for (const QVariant &entry : sessions) {
+        const QVariantMap row = entry.toMap();
+        if (row.value(QStringLiteral("id")).toString() == m_selectedSessionId) {
+            matched = row;
+            break;
+        }
+    }
+    if (matched.isEmpty()) {
+        failSessionDetail(tr("Session not found."), QString());
+        return;
+    }
+    m_sessionDetail = matched;
+    m_sessionDetailError.clear();
+    m_sessionDetailDetail.clear();
+    emit sessionDetailChanged();
 }

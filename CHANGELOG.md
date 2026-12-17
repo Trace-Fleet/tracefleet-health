@@ -10,6 +10,7 @@ There are no release tags. Everything below is unreleased.
 
 ### Added
 
+- Fleet Health Session timeline: click a Sessions row for a call waterfall (start offset, duration, tokens, cost, errors) with Back/Esc to the list; `sessions --id` / `--include-calls`.
 - Fleet Health Session list: `tracefleet-health sessions` and a Sessions page (vendor/status filters, running/stuck/finished/failed).
 - Repository scaffold: standing rules, brain vault, agent skills, comment check, regression-test check, CodeQL, test workflow, and the merge gate, carried over from `Trace-Fleet/tracefleet`.
 - ShellCheck and dependency-review workflows from `Trace-Fleet/tracefleet`; CodeQL language matrix includes `python`.

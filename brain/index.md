@@ -11,6 +11,7 @@
 - [[codebase/omarchy-plugin]]
 - [[codebase/otlp-fanout]]
 - [[codebase/session-list]]
+- [[codebase/session-timeline]]
 - [[codebase/status-feeds]]
 - [[codebase/usage-aggregation]]
 

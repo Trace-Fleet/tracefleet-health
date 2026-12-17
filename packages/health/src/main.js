@@ -26,10 +26,13 @@ const USAGE = `usage: tracefleet-health <command>
   usage [--range R] [--provider P]
                               print usage aggregation as JSON for range R (24h, 7d, 30d or 90d; default 24h),
                               optionally filtered to provider P; cost is an API estimate from the pricing table
-  sessions [--range R] [--provider P] [--status S] [--idle-seconds N] [--finish-after-seconds N]
+  sessions [--range R] [--provider P] [--status S] [--id ID] [--include-calls] [--now-ms MS] [--idle-seconds N] [--finish-after-seconds N]
                               print one row per agent session as JSON (newest activity first); status is
-                              running, stuck, finished or failed; calls without a vendor session id are
-                              clustered by provider and time proximity; cost is an API estimate from the pricing table
+                              running, stuck, finished or failed; --id looks up one session (including anon: ids)
+                              and includes its calls for the timeline; --include-calls attaches ordered call
+                              steps on every row; --now-ms freezes the window clock (detail lookup should reuse
+                              the list snapshot's nowMs); calls without a vendor session id are clustered by
+                              provider and time proximity; cost is an API estimate from the pricing table
   demo [--phase-seconds N]    replay a slow provider through an in-process collector: normal, slow (amber), failing (red);
                               while it runs, status reads the demo store
 
@@ -94,6 +97,28 @@ function secondsOption(args, name, fallback, min) {
   return value;
 }
 
+function idOption(args) {
+  const index = args.indexOf("--id");
+  if (index === -1) return null;
+  const value = args[index + 1];
+  if (typeof value !== "string" || value === "" || value.startsWith("--")) {
+    throw new Error("--id needs a session id.");
+  }
+  return value;
+}
+
+function flagOption(args, name) {
+  return args.includes(name);
+}
+
+function nowMsOption(args) {
+  const index = args.indexOf("--now-ms");
+  if (index === -1) return Date.now();
+  const value = Number(args[index + 1]);
+  if (!Number.isFinite(value) || value < 0) throw new Error("--now-ms needs a non-negative millisecond timestamp.");
+  return value;
+}
+
 async function watch(args) {
   const window = windowOption(args);
   const intervalMs = secondsOption(args, "--interval", 2, 0.2) * 1000;
@@ -128,14 +153,17 @@ const COMMANDS = {
   },
   sessions: async (args) => {
     const source = await activeSource(process.env, homedir());
+    const id = idOption(args);
     const snapshot = await querySessions({
       storePath: source.storePath,
       range: rangeOption(args),
       provider: providerOption(args),
       status: statusOption(args),
+      id,
+      includeCalls: flagOption(args, "--include-calls") || id !== null,
       idleThresholdMs: secondsOption(args, "--idle-seconds", DEFAULT_IDLE_THRESHOLD_MS / 1000, 1) * 1000,
       finishAfterMs: secondsOption(args, "--finish-after-seconds", DEFAULT_FINISH_AFTER_MS / 1000, 1) * 1000,
-      nowMs: Date.now(),
+      nowMs: nowMsOption(args),
     });
     console.log(JSON.stringify(snapshot));
   },
