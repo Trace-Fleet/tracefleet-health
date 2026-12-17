@@ -38,11 +38,19 @@ Item {
         return usage.costPresentation || {}
     }
 
-    function withUnpricedNote(label, presentation) {
-        var unpriced = Number((presentation && presentation.unpricedTokens) || usage.unpricedTokens || 0)
+    function withUnpricedNote(label, presentation, vendorScoped) {
         var partial = presentation && presentation.partial === true
-        if (!partial && totalCost.kind !== "partial")
+        var unpriced = 0
+        if (presentation && presentation.unpricedTokens != null)
+            unpriced = Number(presentation.unpricedTokens)
+        else if (!vendorScoped)
+            unpriced = Number(usage.unpricedTokens || 0)
+        if (vendorScoped) {
+            if (!partial)
+                return label
+        } else if (!partial && totalCost.kind !== "partial") {
             return label
+        }
         if (unpriced > 0)
             return label + "  ·  " + formatTokens(unpriced) + " " + qsTr("unpriced")
         return label
@@ -103,19 +111,19 @@ Item {
             var planLabel = presentation.primaryLabel || qsTr("Plan")
             if (presentation.apiEquivalentUsd != null)
                 planLabel += "  ·  " + qsTr("API-equivalent") + "  " + formatUsd(presentation.apiEquivalentUsd)
-            return withUnpricedNote(planLabel, presentation)
+            return withUnpricedNote(planLabel, presentation, true)
         }
         if (presentation.primaryKind === "prepaid") {
             var prepaidLabel = qsTr("Prepaid")
             if (presentation.usd != null)
                 prepaidLabel += "  ·  " + formatUsd(presentation.usd)
-            return withUnpricedNote(prepaidLabel, presentation)
+            return withUnpricedNote(prepaidLabel, presentation, true)
         }
         if (presentation.primaryKind === "unpriced")
             return qsTr("unpriced")
         if (presentation.primaryKind === "api") {
             var apiLabel = presentation.usd != null ? formatUsd(presentation.usd) : qsTr("API spend")
-            return withUnpricedNote(apiLabel, presentation)
+            return withUnpricedNote(apiLabel, presentation, true)
         }
         if (row.cost && row.cost.kind === "unpriced")
             return qsTr("unpriced")
