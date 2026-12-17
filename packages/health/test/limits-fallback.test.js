@@ -244,7 +244,8 @@ test("collectGrokLimits uses mocked auth, settings cache, and billing fetch", as
   );
   const fetchImpl = async (url, init) => {
     assert.equal(init.headers.Authorization, "Bearer grok-secret");
-    if (String(url).includes("format=credits")) {
+    const href = String(url);
+    if (href === "https://cli-chat-proxy.grok.com/v1/billing?format=credits") {
       return {
         ok: true,
         json: async () => ({
@@ -255,6 +256,7 @@ test("collectGrokLimits uses mocked auth, settings cache, and billing fetch", as
         }),
       };
     }
+    assert.equal(href, "https://cli-chat-proxy.grok.com/v1/billing");
     return {
       ok: true,
       json: async () => ({ config: { monthlyLimit: 100, used: 40, billingPeriodEnd: "2027-01-01T00:00:00Z" } }),
@@ -343,7 +345,8 @@ test("mergeVendorLimits keeps fresh Omarchy rows and fills fallbacks when needed
     home,
     secretLookup: async () => JSON.stringify({ accessToken: "cursor-secret" }),
     fetchImpl: async (url) => {
-      if (String(url).includes("GetSandUsageStatus")) {
+      const href = String(url);
+      if (href === "https://api2.cursor.sh/aiserver.v1.DashboardService/GetSandUsageStatus") {
         return {
           ok: true,
           json: async () => ({
@@ -354,7 +357,7 @@ test("mergeVendorLimits keeps fresh Omarchy rows and fills fallbacks when needed
           }),
         };
       }
-      if (String(url).includes("format=credits")) {
+      if (href === "https://cli-chat-proxy.grok.com/v1/billing?format=credits") {
         return {
           ok: true,
           json: async () => ({
@@ -365,7 +368,7 @@ test("mergeVendorLimits keeps fresh Omarchy rows and fills fallbacks when needed
           }),
         };
       }
-      if (String(url).includes("cli-chat-proxy.grok.com")) {
+      if (href === "https://cli-chat-proxy.grok.com/v1/billing") {
         return { ok: true, json: async () => ({ config: { monthlyLimit: 0, used: 0 } }) };
       }
       throw new Error(`unexpected fetch ${url}`);
