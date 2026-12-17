@@ -128,14 +128,18 @@ function pushBounded(map, key, value) {
   return evicted;
 }
 
+function latestSendIndexAtOrBefore(sends, atMs) {
+  let best = -1;
+  for (let i = 0; i < sends.length; i++) {
+    if (sends[i] <= atMs && (best < 0 || sends[i] > sends[best])) best = i;
+  }
+  return best;
+}
+
 function takeSendAtOrBefore(map, key, atMs) {
   const list = map.get(key);
   if (!list?.length || Number.isNaN(atMs)) return null;
-  let best = -1;
-  for (let i = 0; i < list.length; i++) {
-    if (list[i] <= atMs) best = i;
-    else break;
-  }
+  const best = latestSendIndexAtOrBefore(list, atMs);
   if (best < 0) return null;
   const sentMs = list[best];
   list.splice(best, 1);
@@ -154,12 +158,7 @@ function drainCodexWarmUps(memory) {
     const warmUps = memory.pendingWarmUps.get(conversation) ?? [];
     const sends = memory.requestSentMs.get(conversation) ?? [];
     for (let wi = 0; wi < warmUps.length; ) {
-      const replyMs = warmUps[wi];
-      let best = -1;
-      for (let i = 0; i < sends.length; i++) {
-        if (sends[i] <= replyMs) best = i;
-        else break;
-      }
+      const best = latestSendIndexAtOrBefore(sends, warmUps[wi]);
       if (best < 0) {
         wi++;
         continue;
@@ -221,6 +220,7 @@ function codexRequestSent(event, memory) {
   const sentMs = Date.parse(eventTime(event)) - (numberOrNull(event.attributes.duration_ms) ?? 0);
   if (Number.isNaN(sentMs)) return null;
   pushBounded(memory.requestSentMs, event.attributes["conversation.id"], sentMs);
+  drainCodexWarmUps(memory);
   return null;
 }
 
@@ -236,11 +236,7 @@ function drainCodexPairs(memory) {
         ri++;
         continue;
       }
-      let best = -1;
-      for (let i = 0; i < sends.length; i++) {
-        if (sends[i] <= replyMs) best = i;
-        else break;
-      }
+      const best = latestSendIndexAtOrBefore(sends, replyMs);
       if (best < 0) {
         ri++;
         continue;
@@ -276,6 +272,7 @@ function codexReply(event, memory) {
     }
     return null;
   }
+  drainCodexWarmUps(memory);
   const sentMs = takeSendAtOrBefore(memory.requestSentMs, conversation, replyMs);
   if (sentMs === null) {
     if (ok) {

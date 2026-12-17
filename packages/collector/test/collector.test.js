@@ -863,6 +863,201 @@ test("an early warm-up reply still consumes its later send", async (t) => {
   );
 });
 
+test("a same-batch real reply does not steal a queued warm-up's send", async (t) => {
+  const collector = await startCollector(t);
+  const event = (attributes) => ({
+    timeUnixNano: "0",
+    eventName: "event otel/src/events/session_telemetry.rs:1",
+    attributes: Object.entries(attributes).map(([key, value]) => ({
+      key,
+      value: typeof value === "number" ? { intValue: String(value) } : { stringValue: value },
+    })),
+  });
+  const shared = { model: "gpt-6.3-astra", "conversation.id": "same-batch-warm" };
+  await collector.post(
+    "/v1/logs",
+    JSON.stringify({
+      resourceLogs: [
+        {
+          scopeLogs: [
+            {
+              logRecords: [
+                event({
+                  ...shared,
+                  "event.name": "codex.sse_event",
+                  "event.kind": "response.completed",
+                  "event.timestamp": "2026-12-10T10:00:01.000Z",
+                  input_token_count: "2",
+                  output_token_count: "0",
+                  cached_token_count: "0",
+                  cache_write_token_count: "0",
+                  reasoning_token_count: "0",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  await collector.post(
+    "/v1/logs",
+    JSON.stringify({
+      resourceLogs: [
+        {
+          scopeLogs: [
+            {
+              logRecords: [
+                event({
+                  ...shared,
+                  "event.name": "codex.websocket_request",
+                  "event.timestamp": "2026-12-10T10:00:00.500Z",
+                  duration_ms: "0",
+                }),
+                event({
+                  ...shared,
+                  "event.name": "codex.sse_event",
+                  "event.kind": "response.completed",
+                  "event.timestamp": "2026-12-10T10:00:03.000Z",
+                  ttft_ms: 400,
+                  input_token_count: "100",
+                  output_token_count: "10",
+                  cached_token_count: "20",
+                  cache_write_token_count: "0",
+                  reasoning_token_count: "1",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(await collector.storedCalls(), []);
+  await collector.post(
+    "/v1/logs",
+    JSON.stringify({
+      resourceLogs: [
+        {
+          scopeLogs: [
+            {
+              logRecords: [
+                event({
+                  ...shared,
+                  "event.name": "codex.websocket_request",
+                  "event.timestamp": "2026-12-10T10:00:02.000Z",
+                  duration_ms: "0",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    (await collector.storedCalls()).map((call) => [call.durationMs, call.inputTokens, call.outputTokens, call.requestId]),
+    [[1000, 100, 10, null]],
+  );
+});
+
+test("a delayed warm-up send still matches when a later send arrived first", async (t) => {
+  const collector = await startCollector(t);
+  const event = (attributes) => ({
+    timeUnixNano: "0",
+    eventName: "event otel/src/events/session_telemetry.rs:1",
+    attributes: Object.entries(attributes).map(([key, value]) => ({
+      key,
+      value: typeof value === "number" ? { intValue: String(value) } : { stringValue: value },
+    })),
+  });
+  const shared = { model: "gpt-6.3-astra", "conversation.id": "unsorted-warm-send" };
+  await collector.post(
+    "/v1/logs",
+    JSON.stringify({
+      resourceLogs: [
+        {
+          scopeLogs: [
+            {
+              logRecords: [
+                event({
+                  ...shared,
+                  "event.name": "codex.sse_event",
+                  "event.kind": "response.completed",
+                  "event.timestamp": "2026-12-10T10:00:01.000Z",
+                  input_token_count: "2",
+                  output_token_count: "0",
+                  cached_token_count: "0",
+                  cache_write_token_count: "0",
+                  reasoning_token_count: "0",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  await collector.post(
+    "/v1/logs",
+    JSON.stringify({
+      resourceLogs: [
+        {
+          scopeLogs: [
+            {
+              logRecords: [
+                event({
+                  ...shared,
+                  "event.name": "codex.websocket_request",
+                  "event.timestamp": "2026-12-10T10:00:05.000Z",
+                  duration_ms: "0",
+                }),
+                event({
+                  ...shared,
+                  "event.name": "codex.websocket_request",
+                  "event.timestamp": "2026-12-10T10:00:00.500Z",
+                  duration_ms: "0",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  await collector.post(
+    "/v1/logs",
+    JSON.stringify({
+      resourceLogs: [
+        {
+          scopeLogs: [
+            {
+              logRecords: [
+                event({
+                  ...shared,
+                  "event.name": "codex.sse_event",
+                  "event.kind": "response.completed",
+                  "event.timestamp": "2026-12-10T10:00:07.000Z",
+                  ttft_ms: 300,
+                  input_token_count: "90",
+                  output_token_count: "9",
+                  cached_token_count: "10",
+                  cache_write_token_count: "0",
+                  reasoning_token_count: "0",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    (await collector.storedCalls()).map((call) => [call.durationMs, call.inputTokens, call.outputTokens, call.requestId]),
+    [[2000, 90, 9, null]],
+  );
+});
+
 test("a later reply keeps an earlier unmatched send for its own reply", async (t) => {
   const collector = await startCollector(t);
   const event = (attributes) => ({
