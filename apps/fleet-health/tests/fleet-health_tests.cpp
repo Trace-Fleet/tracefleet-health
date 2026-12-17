@@ -531,8 +531,29 @@ private slots:
         Theme theme(dir.path());
         QCOMPARE(theme.accent(), QColor("#FFD60A"));
         QCOMPARE(theme.accentForeground(), QColor("black"));
+        QCOMPARE(theme.boardNote(), QColor("#e0af68"));
         QVERIFY(!theme.light());
         QCOMPARE(theme.radius(), 0);
+    }
+
+    void boardNoteSkipsYellowThatDoesNotRead() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "mode = \"dark\"\n"
+                                                         "background = \"#121212\"\n"
+                                                         "foreground = \"#bebebe\"\n"
+                                                         "yellow = \"#b91c1c\"\n"
+                                                         "accent = \"#e68e0d\"\n"));
+        Theme matte(dir.path());
+        QCOMPARE(matte.boardNote(), QColor("#e68e0d"));
+
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "mode = \"dark\"\n"
+                                                         "background = \"#121212\"\n"
+                                                         "foreground = \"#bebebe\"\n"
+                                                         "yellow = \"#b91c1c\"\n"
+                                                         "accent = \"#3a0a0a\"\n"));
+        Theme neither(dir.path());
+        QCOMPARE(neither.boardNote(), QColor("#bebebe"));
     }
 
     void themeReadsThePalette() {
@@ -741,7 +762,7 @@ private slots:
         auto *empty = item(window->contentItem(), "empty");
         QVERIFY(empty);
         QVERIFY(empty->isVisible());
-        QCOMPARE(empty->property("color").value<QColor>(), theme.colors().value("yellow").value<QColor>());
+        QCOMPARE(empty->property("color").value<QColor>(), theme.boardNote());
 
         backend.applyStatus(R"({"summary":"1 of 4 providers failing","providers":[{"name":"Grok","pill":"Failing","sentence":"The only call failed."}]})");
         auto *summary = item(window->contentItem(), "summary");
@@ -753,7 +774,8 @@ private slots:
         auto *sentence = item(window->contentItem(), "providerSentence");
         QVERIFY(sentence);
         QCOMPARE(sentence->property("text").toString(), QString("The only call failed."));
-        QCOMPARE(sentence->property("color").value<QColor>(), theme.colors().value("yellow").value<QColor>());
+        QCOMPARE(sentence->property("color").value<QColor>(), theme.boardNote());
+        QCOMPARE(theme.boardNote(), QColor("#e0af68"));
 
         // The caption reads on the accent: black on the fallback yellow.
         auto *button = item(window->contentItem(), "refreshButton");

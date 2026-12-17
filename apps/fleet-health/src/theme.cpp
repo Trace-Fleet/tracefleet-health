@@ -41,6 +41,14 @@ double luminance(const QColor &c) {
     return .2126 * linear(c.redF()) + .7152 * linear(c.greenF()) + .0722 * linear(c.blueF());
 }
 
+// Omarchy's floor for text on a surface. Secondary text and ANSI colours both use 4.5:1.
+double contrastRatio(const QColor &ink, const QColor &surface) {
+    const double inkL = luminance(ink), surfaceL = luminance(surface);
+    const double lighter = inkL > surfaceL ? inkL : surfaceL;
+    const double darker = inkL > surfaceL ? surfaceL : inkL;
+    return (lighter + 0.05) / (darker + 0.05);
+}
+
 } // namespace
 
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &hyprlandEvents)
@@ -184,6 +192,18 @@ QVariantMap Theme::colors() const {
 // Black or white, whichever reads on the accent (WCAG relative luminance).
 QColor Theme::accentForeground() const {
     return luminance(accent()) > .179 ? QColor("black") : QColor("white");
+}
+
+// Yellow when that palette slot reads on the background. Some dark themes, Matte Black
+// among them, store a dark red in yellow. Accent is the next amber, then foreground.
+QColor Theme::boardNote() const {
+    const QColor surface = background();
+    for (const char *key : {"yellow", "accent"}) {
+        const QColor ink = color(key);
+        if (contrastRatio(ink, surface) >= 4.5)
+            return ink;
+    }
+    return foreground();
 }
 
 void Theme::reload() {
