@@ -11,7 +11,7 @@ Spot when an AI provider the fleet depends on degrades, explain each incident, a
 - Same standing rules as tracefleet: see `brain/standing-rules.md`, the comment ban, a regression test with every fix, and the merge gate in `CONTRIBUTING.md`.
 
 ## Build order
-1. Repository, rules, CI and merge gate. Done. Workflow lint (`actionlint` + offline `zizmor`) is in `.github/workflows/workflow-lint.yml`; see `CONTRIBUTING.md`.
+1. Repository, rules, CI and merge gate. Done. Workflow lint (`actionlint` + offline `zizmor`) runs on every PR and push to `main` via `.github/workflows/workflow-lint.yml`; see `CONTRIBUTING.md`.
 2. Collector and normaliser: receive OTLP over HTTP and map each tool's records onto one API call record. Done for Claude Code (#1) and Grok Build (#6).
 3. Baselines per provider and model, and an Omarchy bar dot. Done (#5).
 4. Terminal app: provider cards and incidents. Done (#5).
