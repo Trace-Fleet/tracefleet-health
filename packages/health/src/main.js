@@ -35,8 +35,9 @@ const USAGE = `usage: tracefleet-health <command>
                               steps on every row; --now-ms freezes the window clock (detail lookup should reuse
                               the list snapshot's nowMs); calls without a vendor session id are clustered by
                               provider and time proximity; cost is an API estimate from the pricing table
-  switch --to ID [--from ID] [--reason TEXT] [--source S]
+  switch --to ID [--from ID] [--reason TEXT] [--source S] [--window W]
                               write the preferred provider Tracefleet's chief-of-staff reads; refuses a target that is not normal
+                              in window W (15m, 1h or 1d; default 15m)
   switch --clear [--reason TEXT] [--source S]
                               delete the preferred-provider file so the chief-of-staff returns to its default
   switch --show               print the stored preference, with stale true after 24 hours, or null

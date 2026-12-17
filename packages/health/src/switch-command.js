@@ -31,8 +31,8 @@ function flag(args, name) {
 }
 
 function unknownFlags(args) {
-  const allowed = new Set(["--to", "--from", "--reason", "--source", "--clear", "--show"]);
-  const takesValue = new Set(["--to", "--from", "--reason", "--source"]);
+  const allowed = new Set(["--to", "--from", "--reason", "--source", "--window", "--clear", "--show"]);
+  const takesValue = new Set(["--to", "--from", "--reason", "--source", "--window"]);
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (!arg.startsWith("--")) throw new Error(`Unexpected argument ${arg}.`);
@@ -45,10 +45,17 @@ function providerName(id) {
   return PROVIDERS.find((provider) => provider.id === id)?.name ?? id;
 }
 
-export async function currentProviderStates(env, home) {
+function windowOption(args) {
+  const value = option(args, "--window");
+  if (value === null) return "15m";
+  if (!Object.hasOwn(WINDOWS, value)) throw new Error(`--window takes ${Object.keys(WINDOWS).join(", ")}.`);
+  return value;
+}
+
+export async function currentProviderStates(env, home, window = "15m") {
   const source = await activeSource(env, home);
-  const healthReport = report(await readCalls(source.storePath), Date.now(), WINDOWS["15m"].ms);
-  return panel(healthReport, { window: "15m", demo: source.demo });
+  const healthReport = report(await readCalls(source.storePath), Date.now(), WINDOWS[window].ms);
+  return panel(healthReport, { window, demo: source.demo });
 }
 
 export async function runSwitch(args, { env, home, nowMs = Date.now(), loadPanel } = {}) {
@@ -61,7 +68,8 @@ export async function runSwitch(args, { env, home, nowMs = Date.now(), loadPanel
   const show = flag(args, "--show");
   const modes = [to !== null, clear, show].filter(Boolean).length;
   if (modes !== 1) throw new Error("switch takes --to <id>, --clear, or --show.");
-  if (show && (from !== null || reason !== null || source !== null)) {
+  const window = windowOption(args);
+  if (show && (from !== null || reason !== null || source !== null || option(args, "--window") !== null)) {
     throw new Error("switch --show takes no other options.");
   }
 
@@ -95,7 +103,7 @@ export async function runSwitch(args, { env, home, nowMs = Date.now(), loadPanel
 
   const sourceState = await activeSource(env, home);
   if (sourceState.demo) throw new Error("Cannot switch while demo data is showing.");
-  const view = loadPanel ? await loadPanel() : await currentProviderStates(env, home);
+  const view = loadPanel ? await loadPanel() : await currentProviderStates(env, home, window);
   if (view.demo === true) throw new Error("Cannot switch while demo data is showing.");
   const target = view.providers.find((card) => card.id === to);
   if (!target || target.state !== "normal") {

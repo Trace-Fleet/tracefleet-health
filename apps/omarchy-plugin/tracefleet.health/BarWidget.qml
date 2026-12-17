@@ -73,7 +73,7 @@ BarWidget {
 
   function runSwitch(fromId, toId, reason) {
     root.switchError = ""
-    root.switchCommand = ["tracefleet-health", "switch", "--to", toId, "--from", fromId, "--reason", reason || "Confirmed switch.", "--source", "health-panel"]
+    root.switchCommand = ["tracefleet-health", "switch", "--to", toId, "--from", fromId, "--reason", reason || "Confirmed switch.", "--source", "health-panel", "--window", root.window]
     if (!switchProc.running) switchProc.running = true
   }
 

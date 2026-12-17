@@ -171,3 +171,8 @@ test("sparkline geometry scales reply times and the normal range into the box, a
   const flat = plainObject(Model.sparkGeometry({ points: [800, 800, ...Array(10).fill(null)], band: null }, 110, 50, 5));
   assert.deepEqual(flat.lines[0].map((p) => p.y), [25, 25]);
 });
+
+test("the panel switch command judges the selected window", () => {
+  const bar = readFileSync(new URL("../tracefleet.health/BarWidget.qml", import.meta.url), "utf8");
+  assert.match(bar, /"switch", "--to".*"--window", root\.window/);
+});

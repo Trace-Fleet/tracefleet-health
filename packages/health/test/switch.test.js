@@ -125,6 +125,25 @@ test("switch --clear removes the file and records history", async () => {
   );
 });
 
+test("switch --window judges the target with the same window the panel shows", async () => {
+  const paths = await fixture();
+  await writeStore(paths.storePath, [
+    ...Array.from({ length: 25 }, (_, i) => apiCall(2 * 86_400 + i * 60, { provider: "xai", model: "grok-5" })),
+    ...Array.from({ length: 96 }, (_, i) => apiCall(1800 + i, { provider: "xai", model: "grok-5" })),
+    ...Array.from({ length: 4 }, (_, i) => apiCall(i * 30, { provider: "xai", model: "grok-5", durationMs: 2200 })),
+  ]);
+  await assert.rejects(switchCmd(paths, ["--to", "xai"]), (error) => {
+    assert.match(error.stderr, /Cannot switch to Grok/);
+    return true;
+  });
+  const printed = JSON.parse(await switchCmd(paths, ["--to", "xai", "--window", "1h", "--reason", "Grok is working normally."]));
+  assert.equal(printed.provider, "xai");
+  await assert.rejects(switchCmd(paths, ["--to", "xai", "--window", "2w"]), (error) => {
+    assert.match(error.stderr, /--window takes 15m, 1h, 1d/);
+    return true;
+  });
+});
+
 test("switch refuses to persist a preference judged from demo data", async () => {
   const paths = await fixture();
   await writeStore(paths.storePath, healthy("xai", "grok-5"));
