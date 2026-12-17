@@ -16,10 +16,11 @@ Spot when an AI provider the fleet depends on degrades, explain each incident, a
 3. Baselines per provider and model, and an Omarchy bar dot. Done (#5).
 4. Terminal app: provider cards and incidents. Done (#5).
 5. Fleet Health Usage view (cost, tokens, limits). Done (#21).
-6. Fleet Health Session list view (one row per agent session across vendors). In progress (#26).
-7. Health panel: a single bar dot, provider cards, and each provider's own status note.
-8. Codex and Gemini polish, canary runs, and the flight recorder.
-9. Session timeline (click a session for its waterfall), then the live fleet map and replay scrubber.
+6. Fleet Health Session list view (one row per agent session across vendors). Done (#26).
+7. Fleet Health Session timeline (click a session for its waterfall). In progress (#36).
+8. Health panel: a single bar dot, provider cards, and each provider's own status note.
+9. Codex and Gemini polish, canary runs, and the flight recorder.
+10. Live fleet map and replay scrubber.
 
 ## Health signals
 - Latency and time to first token per model.

@@ -32,6 +32,10 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList sessionsProviderChoices READ sessionsProviderChoices NOTIFY sessionsChanged)
     Q_PROPERTY(QVariantList sessionsStatusChoices READ sessionsStatusChoices NOTIFY sessionsChanged)
     Q_PROPERTY(QStringList sessionsRanges READ sessionsRanges CONSTANT)
+    Q_PROPERTY(QString selectedSessionId READ selectedSessionId NOTIFY sessionDetailChanged)
+    Q_PROPERTY(QVariantMap sessionDetail READ sessionDetail NOTIFY sessionDetailChanged)
+    Q_PROPERTY(QString sessionDetailError READ sessionDetailError NOTIFY sessionDetailChanged)
+    Q_PROPERTY(QString sessionDetailDetail READ sessionDetailDetail NOTIFY sessionDetailChanged)
     Q_PROPERTY(QString iconAssetsDir READ iconAssetsDir CONSTANT)
 
 public:
@@ -60,6 +64,10 @@ public:
     QVariantList sessionsProviderChoices() const { return m_sessionsProviderChoices; }
     QVariantList sessionsStatusChoices() const { return m_sessionsStatusChoices; }
     QStringList sessionsRanges() const { return {"24h", "7d", "30d", "90d"}; }
+    QString selectedSessionId() const { return m_selectedSessionId; }
+    QVariantMap sessionDetail() const { return m_sessionDetail; }
+    QString sessionDetailError() const { return m_sessionDetailError; }
+    QString sessionDetailDetail() const { return m_sessionDetailDetail; }
     QString iconAssetsDir() const;
 
     void setPage(const QString &page);
@@ -74,9 +82,13 @@ public:
     Q_INVOKABLE void reload();
     Q_INVOKABLE void reloadUsage();
     Q_INVOKABLE void reloadSessions();
+    Q_INVOKABLE void reloadSessionDetail();
+    Q_INVOKABLE void openSession(const QString &id);
+    Q_INVOKABLE void closeSession();
     Q_INVOKABLE void applyStatus(const QByteArray &json);
     Q_INVOKABLE void applyUsage(const QByteArray &json);
     Q_INVOKABLE void applySessions(const QByteArray &json);
+    Q_INVOKABLE void applySessionDetail(const QByteArray &json);
     Q_INVOKABLE QStringList iconCandidates(const QString &iconId, bool lightSurface) const;
     Q_INVOKABLE QString providerLabel(const QString &provider) const;
     Q_INVOKABLE QString sessionStatusLabel(const QString &status) const;
@@ -86,22 +98,28 @@ signals:
     void pageChanged();
     void usageChanged();
     void sessionsChanged();
+    void sessionDetailChanged();
 
 private:
     void fail(const QString &error, const QString &detail);
     void failUsage(const QString &error, const QString &detail);
     void failSessions(const QString &error, const QString &detail);
+    void failSessionDetail(const QString &error, const QString &detail);
     void refreshUsageProviderChoices();
     void refreshSessionsChoices();
 
     QProcess m_process;
     QProcess m_usageProcess;
     QProcess m_sessionsProcess;
+    QProcess m_sessionDetailProcess;
     bool m_failedToStart = false;
     bool m_usageFailedToStart = false;
     bool m_sessionsFailedToStart = false;
+    bool m_sessionDetailFailedToStart = false;
     int m_sessionsEpoch = 0;
     int m_sessionsRunningEpoch = 0;
+    int m_sessionDetailEpoch = 0;
+    int m_sessionDetailRunningEpoch = 0;
     QString m_program;
     QString m_summary;
     QString m_error;
@@ -123,4 +141,9 @@ private:
     QString m_sessionsDetail;
     QVariantList m_sessionsProviderChoices;
     QVariantList m_sessionsStatusChoices;
+    QString m_selectedSessionId;
+    QVariantMap m_sessionDetail;
+    QString m_sessionDetailError;
+    QString m_sessionDetailDetail;
+    qint64 m_sessionsNowMs = 0;
 };

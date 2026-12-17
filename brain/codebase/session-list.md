@@ -12,6 +12,8 @@
 - Vendors do not write session-end into `calls.jsonl`. Stuck vs finished is therefore time-based until an end signal exists. JSON reports the effective (clamped) idle/finish thresholds.
 - Cost may be `priced` with a parallel `unpricedTokens` count when some models in the session lack rates.
 - Cost reuses Usage pricing (`callTokens` + `pricing.js`); unknown models stay `unpriced`.
-- Session object may include `calls` when `includeCalls` is set — the timeline/waterfall hangs off that next; the list view omits it.
-- CLI: `tracefleet-health sessions [--idle-seconds N] [--finish-after-seconds N] [--provider id] [--status s] [--range 24h|7d|30d|90d]`
-- Related: [[codebase/usage-aggregation]], [[codebase/api-call]]
+- Session object includes `calls` when `includeCalls` is set or when looking up by `--id` — each call has `startMs`, `startOffsetMs` (from session start), `durationMs`, tokens, per-call cost, and `ok`. The Sessions timeline/waterfall reads that shape; the list view omits calls.
+- Timeline lookup uses the same session `id` (including `anon:…`) with the same range/provider window so clustering stays consistent. Do not re-join from `requestId`.
+- Snapshot JSON includes `nowMs`. Detail lookup should pass the same value via `--now-ms` so window-edge `anon:` clusters stay openable.
+- CLI: `tracefleet-health sessions [--idle-seconds N] [--finish-after-seconds N] [--provider id] [--status s] [--range 24h|7d|30d|90d] [--id sessionId] [--include-calls] [--now-ms MS]`
+- Related: [[codebase/session-timeline]], [[codebase/usage-aggregation]], [[codebase/api-call]]

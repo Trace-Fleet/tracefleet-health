@@ -189,7 +189,7 @@ test("aggregateSessions groups by session id and sums tokens, cost, errors", () 
   assert.equal(failed.tokens.uncachedInput, 1_000_000);
   assert.equal(failed.cost.kind, "priced");
   assert.equal(other.status, "running");
-  assert.equal(other.cost.kind, "unpriced");
+  assert.equal(other.cost.kind, "priced");
   assert.equal(snapshot.sessions[0].sessionId, "g1");
 });
 
@@ -428,18 +428,152 @@ test("aggregateSessions reports clamped finishAfterMs when idle is larger", () =
   assert.equal(snapshot.sessions[0].status, "finished");
 });
 
-test("aggregateSessions includeCalls attaches ordered calls for a future timeline", () => {
+test("aggregateSessions includeCalls attaches ordered calls with offsets and cost", () => {
   const snapshot = aggregateSessions(
     [
-      call({ sessionId: "t", atMs: NOW - 2000, durationMs: 100 }),
-      call({ sessionId: "t", atMs: NOW - 1000, durationMs: 200, ok: false }),
+      call({ sessionId: "t", atMs: NOW - 2000, durationMs: 100, inputTokens: 1_000_000 }),
+      call({
+        sessionId: "t",
+        atMs: NOW - 1000,
+        durationMs: 200,
+        ok: false,
+        model: "unknown-model-xyz",
+        inputTokens: 10,
+      }),
     ],
     { nowMs: NOW, range: "24h", includeCalls: true },
   );
-  assert.equal(snapshot.sessions[0].calls.length, 2);
-  assert.equal(snapshot.sessions[0].calls[0].atMs, NOW - 2000);
-  assert.equal(snapshot.sessions[0].calls[0].startMs, NOW - 2100);
-  assert.equal(snapshot.sessions[0].calls[1].ok, false);
+  const row = snapshot.sessions[0];
+  assert.equal(row.calls.length, 2);
+  assert.equal(row.calls[0].atMs, NOW - 2000);
+  assert.equal(row.calls[0].startMs, NOW - 2100);
+  assert.equal(row.calls[0].startOffsetMs, 0);
+  assert.equal(row.calls[0].cost.kind, "priced");
+  assert.equal(row.calls[1].ok, false);
+  assert.equal(row.calls[1].startOffsetMs, NOW - 1200 - (NOW - 2100));
+  assert.equal(row.calls[1].cost.kind, "unpriced");
+});
+
+test("aggregateSessions orders timeline by start even when completion order differs", () => {
+  const snapshot = aggregateSessions(
+    [
+      call({ sessionId: "overlap", atMs: NOW - 1000, durationMs: 500, model: "claude-haiku-5-5", inputTokens: 10 }),
+      call({ sessionId: "overlap", atMs: NOW - 1500, durationMs: 2000, model: "claude-haiku-5-5", inputTokens: 20 }),
+    ],
+    { nowMs: NOW, range: "24h", includeCalls: true },
+  );
+  const calls = snapshot.sessions[0].calls;
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].startMs, NOW - 3500);
+  assert.equal(calls[0].atMs, NOW - 1500);
+  assert.equal(calls[1].startMs, NOW - 1500);
+  assert.equal(calls[1].atMs, NOW - 1000);
+  assert.equal(calls[0].startOffsetMs, 0);
+  assert.equal(calls[1].startOffsetMs, 2000);
+});
+
+test("aggregateSessions prices long-context Grok like Usage", () => {
+  const snapshot = aggregateSessions(
+    [
+      call({
+        provider: "xai",
+        model: "grok-4.7",
+        sessionId: "long",
+        atMs: NOW - MINUTE,
+        inputTokens: 200_000,
+        outputTokens: 0,
+      }),
+    ],
+    { nowMs: NOW, range: "24h", includeCalls: true },
+  );
+  const row = snapshot.sessions[0];
+  assert.equal(row.cost.kind, "priced");
+  assert.equal(row.cost.usd, 0.8);
+  assert.equal(row.calls[0].cost.kind, "priced");
+  assert.equal(row.calls[0].cost.usd, 0.8);
+});
+
+test("aggregateSessions id filter returns one session with its clustered calls", () => {
+  const nearA = call({
+    provider: "openai",
+    sessionId: null,
+    atMs: NOW - 5 * MINUTE,
+    durationMs: 1000,
+    model: "gpt-6.3-astra",
+    inputTokens: 100,
+  });
+  const nearB = call({
+    provider: "openai",
+    sessionId: null,
+    atMs: NOW - 4 * MINUTE,
+    durationMs: 500,
+    model: "gpt-6.3-astra",
+    inputTokens: 50,
+  });
+  const far = call({
+    provider: "openai",
+    sessionId: null,
+    atMs: NOW - 40 * MINUTE,
+    durationMs: 100,
+    model: "gpt-6.3-astra",
+    inputTokens: 10,
+  });
+  const attributed = call({ sessionId: "shared", atMs: NOW - 3000, inputTokens: 30 });
+  const list = aggregateSessions([nearA, nearB, far, attributed], { nowMs: NOW, range: "24h" });
+  const anon = list.sessions.find((s) => s.synthetic && s.callCount === 2);
+  assert.ok(anon);
+
+  const detail = aggregateSessions([nearA, nearB, far, attributed], {
+    nowMs: NOW,
+    range: "24h",
+    id: anon.id,
+  });
+  assert.equal(detail.sessionCount, 1);
+  assert.equal(detail.idFilter, anon.id);
+  assert.equal(detail.nowMs, NOW);
+  assert.equal(detail.sessions[0].id, anon.id);
+  assert.equal(detail.sessions[0].calls.length, 2);
+  assert.deepEqual(
+    detail.sessions[0].calls.map((c) => c.startMs),
+    [callStartedAtMs(nearA), callStartedAtMs(nearB)],
+  );
+});
+
+test("aggregateSessions id lookup with frozen nowMs keeps a window-edge anon cluster", () => {
+  const DAY = 24 * HOUR;
+  const first = call({
+    provider: "openai",
+    sessionId: null,
+    atMs: NOW - DAY + 1000,
+    durationMs: 100,
+    model: "gpt-6.3-astra",
+    inputTokens: 10,
+  });
+  const second = call({
+    provider: "openai",
+    sessionId: null,
+    atMs: NOW - DAY + 60_000,
+    durationMs: 100,
+    model: "gpt-6.3-astra",
+    inputTokens: 20,
+  });
+  const list = aggregateSessions([first, second], { nowMs: NOW, range: "24h" });
+  assert.equal(list.sessionCount, 1);
+  const id = list.sessions[0].id;
+
+  const drifted = aggregateSessions([first, second], { nowMs: NOW + 1500, range: "24h", id });
+  assert.equal(drifted.sessionCount, 0);
+
+  const frozen = aggregateSessions([first, second], { nowMs: list.nowMs, range: "24h", id });
+  assert.equal(frozen.sessionCount, 1);
+  assert.equal(frozen.sessions[0].calls.length, 2);
+});
+
+test("aggregateSessions id filter rejects empty ids", () => {
+  assert.throws(
+    () => aggregateSessions([call()], { nowMs: NOW, range: "24h", id: "" }),
+    /id needs a non-empty session id/,
+  );
 });
 
 test("querySessions reads the store path", async () => {

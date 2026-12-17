@@ -42,6 +42,16 @@ QQuickItem *item(QQuickItem *from, const QString &name) {
     return nullptr;
 }
 
+QList<QQuickItem *> items(QQuickItem *from, const QString &name) {
+    QList<QQuickItem *> found;
+    for (auto *child : from->childItems()) {
+        if (child->objectName() == name)
+            found << child;
+        found += items(child, name);
+    }
+    return found;
+}
+
 // A hyprctl that answers with response.json beside it and counts its calls.
 QString fakeHyprctl(const QString &directory) {
     const QString command = directory + "/hyprctl";
@@ -256,6 +266,147 @@ private slots:
         backend.applySessions("not json");
         QCOMPARE(backend.sessionsError(), QString("The sessions were not JSON."));
         QVERIFY(backend.sessions().isEmpty());
+    }
+
+    void sessionDetailBecomesTheTimeline() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("slow-detail");
+        QVERIFY(write(script,
+                      "#!/bin/bash\n"
+                      "if [ \"$1\" = sessions ]; then sleep 5; echo '{\"sessionCount\":0,\"sessions\":[]}'; exit 0; fi\n"
+                      "echo '{\"summary\":\"ok\",\"providers\":[]}'\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        Backend backend;
+        backend.openSession("anthropic:s1");
+        backend.applySessionDetail(R"({
+            "sessionCount":1,
+            "sessions":[{
+                "id":"anthropic:s1",
+                "sessionId":"s1",
+                "provider":"anthropic",
+                "model":"claude-haiku-5-5",
+                "status":"finished",
+                "startMs":1000,
+                "durationMs":5000,
+                "callCount":2,
+                "errorCount":1,
+                "tokens":{"processed":40},
+                "cost":{"kind":"priced","usd":0.2},
+                "calls":[{
+                    "startMs":1000,
+                    "startOffsetMs":0,
+                    "durationMs":1000,
+                    "model":"claude-haiku-5-5",
+                    "ok":true,
+                    "tokens":{"processed":10},
+                    "cost":{"kind":"priced","usd":0.05}
+                },{
+                    "startMs":3000,
+                    "startOffsetMs":2000,
+                    "durationMs":2000,
+                    "model":"claude-haiku-5-5",
+                    "ok":false,
+                    "tokens":{"processed":30},
+                    "cost":{"kind":"unpriced","tokens":30}
+                }]
+            }]
+        })");
+        QCOMPARE(backend.sessionDetailError(), QString());
+        QCOMPARE(backend.sessionDetail().value("id").toString(), QString("anthropic:s1"));
+        QCOMPARE(backend.sessionDetail().value("calls").toList().size(), 2);
+        QCOMPARE(backend.sessionDetail().value("calls").toList().at(1).toMap().value("startOffsetMs").toInt(), 2000);
+        QCOMPARE(backend.sessionDetail().value("calls").toList().at(1).toMap().value("ok").toBool(), false);
+        qunsetenv("FLEET_HEALTH_BIN");
+    }
+
+    void emptySessionDetailIsNotFound() {
+        Backend backend;
+        backend.applySessionDetail(R"({"sessionCount":0,"sessions":[]})");
+        QCOMPARE(backend.sessionDetailError(), QString("Session not found."));
+        QVERIFY(backend.sessionDetail().isEmpty());
+    }
+
+    void sessionDetailMustMatchSelectedId() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("slow-detail");
+        QVERIFY(write(script,
+                      "#!/bin/bash\n"
+                      "if [ \"$1\" = sessions ]; then sleep 5; echo '{\"sessionCount\":0,\"sessions\":[]}'; exit 0; fi\n"
+                      "echo '{\"summary\":\"ok\",\"providers\":[]}'\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        Backend backend;
+        backend.openSession("anthropic:wanted");
+        QCOMPARE(backend.selectedSessionId(), QString("anthropic:wanted"));
+        backend.applySessionDetail(R"({
+            "sessionCount":1,
+            "sessions":[{"id":"anthropic:other","calls":[]}]
+        })");
+        QCOMPARE(backend.sessionDetailError(), QString("Session not found."));
+        QVERIFY(backend.sessionDetail().isEmpty());
+
+        backend.applySessionDetail(R"({
+            "sessionCount":2,
+            "sessions":[
+                {"id":"anthropic:other","calls":[]},
+                {"id":"anthropic:wanted","callCount":1,"calls":[{"startOffsetMs":0}]}
+            ]
+        })");
+        QCOMPARE(backend.sessionDetailError(), QString());
+        QCOMPARE(backend.sessionDetail().value("id").toString(), QString("anthropic:wanted"));
+        QCOMPARE(backend.sessionDetail().value("callCount").toInt(), 1);
+        qunsetenv("FLEET_HEALTH_BIN");
+    }
+
+    void junkSessionDetailIsAnError() {
+        Backend backend;
+        backend.applySessionDetail("not json");
+        QCOMPARE(backend.sessionDetailError(), QString("The session was not JSON."));
+        QVERIFY(backend.sessionDetail().isEmpty());
+    }
+
+    void openSessionFetchesDetailById() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("echo-session");
+        QVERIFY(write(script,
+                      "#!/bin/bash\n"
+                      "if [ \"$1\" = sessions ]; then\n"
+                      "  echo \"$*\" >> '" + dir.path().toUtf8() + "/args'\n"
+                      "  echo '{\"sessionCount\":1,\"sessions\":[{\"id\":\"anon:openai:1000\",\"synthetic\":true,\"calls\":[{\"startOffsetMs\":0,\"durationMs\":10,\"ok\":true}]}]}'\n"
+                      "  exit 0\n"
+                      "fi\n"
+                      "echo '{\"summary\":\"ok\",\"providers\":[]}'\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        Backend backend;
+        backend.openSession("anon:openai:1000");
+        QTRY_COMPARE(backend.selectedSessionId(), QString("anon:openai:1000"));
+        QTRY_COMPARE(backend.sessionDetail().value("id").toString(), QString("anon:openai:1000"));
+        QCOMPARE(backend.sessionDetail().value("calls").toList().size(), 1);
+        QFile argsFile(dir.filePath("args"));
+        QVERIFY(argsFile.open(QIODevice::ReadOnly));
+        const QString args = QString::fromUtf8(argsFile.readAll());
+        QVERIFY(args.contains("--id anon:openai:1000"));
+        QVERIFY(!args.contains("--include-calls"));
+
+        backend.closeSession();
+        backend.applySessions(R"({"sessionCount":1,"nowMs":42,"sessions":[]})");
+        backend.openSession("anon:openai:1000");
+        QTRY_VERIFY([&]() {
+            QFile again(dir.filePath("args"));
+            if (!again.open(QIODevice::ReadOnly))
+                return false;
+            return QString::fromUtf8(again.readAll()).contains("--now-ms 42");
+        }());
+
+        backend.closeSession();
+        QCOMPARE(backend.selectedSessionId(), QString());
+        QVERIFY(backend.sessionDetail().isEmpty());
+        qunsetenv("FLEET_HEALTH_BIN");
     }
 
     void iconCandidatesPreferOmarchyAssets() {
@@ -629,7 +780,7 @@ private slots:
 
         backend.setPage("sessions");
         backend.applySessions(R"({
-            "range":"24h","providerFilter":"all","statusFilter":"all","sessionCount":1,
+            "range":"24h","providerFilter":"all","statusFilter":"all","sessionCount":1,"nowMs":1700000000000,
             "sessions":[{
                 "id":"anthropic:s1","sessionId":"s1","synthetic":false,"provider":"anthropic","iconId":"claude",
                 "model":"claude-haiku-5-5","status":"failed","startMs":0,"lastActivityMs":1000,"durationMs":1000,
@@ -642,6 +793,47 @@ private slots:
         QVERIFY(sessionsHeadline->property("text").toString().contains("session"));
         QTRY_VERIFY(item(window->contentItem(), "sessionStatus"));
         QCOMPARE(item(window->contentItem(), "sessionStatus")->property("text").toString(), QString("Failed"));
+
+        QVERIFY(item(window->contentItem(), "sessionRow"));
+        backend.openSession("anthropic:s1");
+        QCOMPARE(backend.selectedSessionId(), QString("anthropic:s1"));
+        backend.applySessionDetail(R"({
+            "sessionCount":1,
+            "sessions":[{
+                "id":"anthropic:s1",
+                "provider":"anthropic",
+                "iconId":"claude",
+                "model":"claude-haiku-5-5",
+                "status":"failed",
+                "startMs":0,
+                "durationMs":1000,
+                "callCount":2,
+                "errorCount":1,
+                "tokens":{"processed":10},
+                "cost":{"kind":"priced","usd":0.01},
+                "calls":[
+                    {"startMs":0,"startOffsetMs":0,"durationMs":200,"model":"claude-haiku-5-5","ok":true,
+                     "tokens":{"processed":4},"cost":{"kind":"priced","usd":0.004}},
+                    {"startMs":800,"startOffsetMs":800,"durationMs":null,"model":"claude-haiku-5-5","ok":false,
+                     "tokens":{"processed":6},"cost":{"kind":"priced","usd":0.006}}
+                ]
+            }]
+        })");
+        QTRY_VERIFY(item(window->contentItem(), "sessionBackButton")->isVisible());
+        QTRY_VERIFY(item(window->contentItem(), "timelineHeadline"));
+        const auto offsets = items(window->contentItem(), "timelineOffset");
+        QCOMPARE(offsets.size(), 2);
+        QCOMPARE(offsets.at(0)->property("text").toString(), QString("+0ms"));
+        QCOMPARE(offsets.at(1)->property("text").toString(), QString("+800ms"));
+        const auto bars = items(window->contentItem(), "timelineBar");
+        QCOMPARE(bars.size(), 2);
+        QVERIFY(bars.at(0)->width() >= 2);
+        QVERIFY(bars.at(1)->width() >= 2);
+        QVERIFY(bars.at(1)->x() + bars.at(1)->width() <= bars.at(1)->parentItem()->width() + 0.5);
+
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_COMPARE(backend.selectedSessionId(), QString());
+        QTRY_VERIFY(item(window->contentItem(), "sessionsHeadline")->isVisible());
 
         auto *help = window->findChild<QObject *>("help");
         QTest::keyClick(window, '?');
