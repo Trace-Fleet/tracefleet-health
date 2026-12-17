@@ -50,6 +50,32 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
         applyStatus(out);
     });
 
+    connect(&m_switchProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        m_switchFailedToStart = true;
+        m_preferenceError = tr("Could not switch provider.");
+        emit boardChanged();
+    });
+    connect(&m_switchProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        if (m_switchFailedToStart) {
+            m_switchFailedToStart = false;
+            return;
+        }
+        const QByteArray err = m_switchProcess.readAllStandardError();
+        const QByteArray out = m_switchProcess.readAllStandardOutput();
+        if (status != QProcess::NormalExit || code != 0) {
+            m_preferenceError = QString::fromUtf8(err.isEmpty() ? out : err).trimmed();
+            if (m_preferenceError.isEmpty())
+                m_preferenceError = tr("Could not switch provider.");
+            emit boardChanged();
+            return;
+        }
+        m_preferenceError.clear();
+        reload();
+        emit boardChanged();
+    });
+
     connect(&m_usageProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart)
             return;
@@ -122,12 +148,17 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
 
 Backend::~Backend() {
     m_process.disconnect();
+    m_switchProcess.disconnect();
     m_usageProcess.disconnect();
     m_sessionsProcess.disconnect();
     m_sessionDetailProcess.disconnect();
     if (m_process.state() != QProcess::NotRunning) {
         m_process.kill();
         m_process.waitForFinished(1000);
+    }
+    if (m_switchProcess.state() != QProcess::NotRunning) {
+        m_switchProcess.kill();
+        m_switchProcess.waitForFinished(1000);
     }
     if (m_usageProcess.state() != QProcess::NotRunning) {
         m_usageProcess.kill();
@@ -237,6 +268,27 @@ void Backend::reload() {
     m_process.start(m_program, {"status"});
 }
 
+void Backend::switchProvider(const QString &from, const QString &to, const QString &reason) {
+    if (to.isEmpty() || m_switchProcess.state() != QProcess::NotRunning)
+        return;
+    m_switchFailedToStart = false;
+    m_preferenceError.clear();
+    QStringList args{"switch", "--to", to, "--source", "fleet-health-app"};
+    if (!from.isEmpty())
+        args << "--from" << from;
+    if (!reason.isEmpty())
+        args << "--reason" << reason;
+    m_switchProcess.start(m_program, args);
+}
+
+void Backend::clearPreference() {
+    if (m_switchProcess.state() != QProcess::NotRunning)
+        return;
+    m_switchFailedToStart = false;
+    m_preferenceError.clear();
+    m_switchProcess.start(m_program, {"switch", "--clear", "--source", "fleet-health-app"});
+}
+
 void Backend::reloadUsage() {
     if (m_usageProcess.state() != QProcess::NotRunning)
         return;
@@ -318,6 +370,7 @@ void Backend::fail(const QString &error, const QString &detail) {
     m_detail = detail;
     m_summary.clear();
     m_providers.clear();
+    m_preference.clear();
     emit boardChanged();
 }
 
@@ -429,12 +482,34 @@ void Backend::applyStatus(const QByteArray &json) {
         const QString name = provider.value("name").toString();
         if (name.isEmpty())
             continue;
-        providers.append(QVariantMap{{"name", name},
+        QVariantList switchTo;
+        for (const QJsonValue &target : provider.value("switchTo").toArray()) {
+            if (!target.isObject())
+                continue;
+            const QJsonObject item = target.toObject();
+            const QString id = item.value("id").toString();
+            const QString targetName = item.value("name").toString();
+            if (id.isEmpty() || targetName.isEmpty())
+                continue;
+            switchTo.append(QVariantMap{{"id", id}, {"name", targetName}});
+        }
+        providers.append(QVariantMap{{"id", provider.value("id").toString()},
+                                     {"name", name},
                                      {"pill", provider.value("pill").toString()},
-                                     {"sentence", provider.value("sentence").toString()}});
+                                     {"sentence", provider.value("sentence").toString()},
+                                     {"hint", provider.value("hint").toString()},
+                                     {"switchTo", switchTo}});
+    }
+    const QJsonValue preferenceValue = document.object().value("preference");
+    QVariantMap preference;
+    if (preferenceValue.isObject()) {
+        const QJsonObject object = preferenceValue.toObject();
+        if (object.value("version").toInt() == 1 && !object.value("provider").toString().isEmpty())
+            preference = object.toVariantMap();
     }
     m_summary = document.object().value("summary").toString();
     m_providers = providers;
+    m_preference = preference;
     m_error.clear();
     m_detail.clear();
     emit boardChanged();

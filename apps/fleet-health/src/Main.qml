@@ -156,6 +156,35 @@ ApplicationWindow {
                     color: theme.colors.muted || theme.foreground
                 }
 
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    visible: backend.preference.provider !== undefined && backend.preference.provider !== ""
+
+                    Label {
+                        objectName: "preference"
+                        Layout.fillWidth: true
+                        text: qsTr("Chief-of-staff prefers %1").arg(backend.providerLabel(backend.preference.provider || ""))
+                        wrapMode: Text.Wrap
+                    }
+
+                    Button {
+                        objectName: "clearPreference"
+                        text: qsTr("Clear")
+                        Material.roundedScale: theme.radius
+                        onClicked: backend.clearPreference()
+                    }
+                }
+
+                Label {
+                    objectName: "preferenceError"
+                    Layout.fillWidth: true
+                    visible: backend.preferenceError !== ""
+                    text: backend.preferenceError
+                    color: theme.colors.red || theme.foreground
+                    wrapMode: Text.Wrap
+                }
+
                 ListView {
                     objectName: "providers"
                     Layout.fillWidth: true
@@ -165,11 +194,14 @@ ApplicationWindow {
                     model: backend.providers
 
                     delegate: Item {
+                        id: providerRow
                         required property var modelData
+                        property bool confirming: false
                         width: ListView.view.width
-                        height: 64
+                        height: Math.max(64, cardColumn.implicitHeight + 12)
 
                         Column {
+                            id: cardColumn
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
@@ -187,6 +219,55 @@ ApplicationWindow {
                                 text: modelData.sentence
                                 elide: Text.ElideRight
                                 color: theme.colors.muted || theme.foreground
+                            }
+                            Label {
+                                width: parent.width
+                                visible: modelData.hint !== undefined && modelData.hint !== ""
+                                text: modelData.hint || ""
+                                wrapMode: Text.Wrap
+                                color: theme.colors.muted || theme.foreground
+                            }
+                            RowLayout {
+                                visible: modelData.switchTo && modelData.switchTo.length > 0 && !providerRow.confirming
+                                spacing: 8
+
+                                Button {
+                                    objectName: "switchProvider"
+                                    text: qsTr("Switch")
+                                    Material.roundedScale: theme.radius
+                                    onClicked: providerRow.confirming = true
+                                }
+                            }
+                            Column {
+                                visible: modelData.switchTo && modelData.switchTo.length > 0 && providerRow.confirming
+                                width: parent.width
+                                spacing: 4
+
+                                Label {
+                                    width: parent.width
+                                    text: qsTr("Confirm switch to %1").arg(modelData.switchTo && modelData.switchTo.length > 0 ? modelData.switchTo[0].name : "")
+                                    wrapMode: Text.Wrap
+                                }
+                                RowLayout {
+                                    spacing: 8
+
+                                    Button {
+                                        objectName: "confirmSwitch"
+                                        text: qsTr("Switch")
+                                        Material.roundedScale: theme.radius
+                                        onClicked: {
+                                            if (modelData.switchTo && modelData.switchTo.length > 0)
+                                                backend.switchProvider(modelData.id || "", modelData.switchTo[0].id, modelData.hint || "")
+                                            providerRow.confirming = false
+                                        }
+                                    }
+                                    Button {
+                                        objectName: "cancelSwitch"
+                                        text: qsTr("Cancel")
+                                        Material.roundedScale: theme.radius
+                                        onClicked: providerRow.confirming = false
+                                    }
+                                }
                             }
                         }
                     }

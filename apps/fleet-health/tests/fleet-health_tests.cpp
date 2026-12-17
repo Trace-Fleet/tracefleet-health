@@ -187,6 +187,16 @@ private slots:
         QCOMPARE(backend.providers().size(), 1);
         QCOMPARE(backend.providers().at(0).toMap().value("name").toString(), QString("Claude"));
         QCOMPARE(backend.providers().at(0).toMap().value("pill").toString(), QString("Normal"));
+        QVERIFY(backend.preference().isEmpty());
+    }
+
+    void statusKeepsHintSwitchTargetsAndPreference() {
+        Backend backend;
+        backend.applyStatus(R"({"summary":"1 of 4 providers failing","preference":{"version":1,"provider":"xai","from":"openai","setAt":"2026-12-17T20:10:00.000Z","source":"health-panel","reason":"Codex is failing; Grok is working normally."},"providers":[{"id":"openai","name":"Codex","pill":"Failing","sentence":"The only call failed.","hint":"Grok is working normally.","switchTo":[{"id":"xai","name":"Grok"}]}]})");
+        QCOMPARE(backend.preference().value("provider").toString(), QString("xai"));
+        QCOMPARE(backend.providers().at(0).toMap().value("hint").toString(), QString("Grok is working normally."));
+        QCOMPARE(backend.providers().at(0).toMap().value("switchTo").toList().at(0).toMap().value("id").toString(),
+                 QString("xai"));
     }
 
     void junkStatusIsAnError() {
@@ -750,6 +760,10 @@ private slots:
         QCOMPARE(item(window->contentItem(), "providerName")->property("text").toString(),
                  QString("Grok  ·  Failing"));
 
+        backend.applyStatus(R"({"summary":"1 of 4 providers failing","providers":[{"id":"openai","name":"Codex","pill":"Failing","sentence":"The only call failed.","hint":"Grok is working normally.","switchTo":[{"id":"xai","name":"Grok"}]}]})");
+        QTRY_VERIFY(item(window->contentItem(), "switchProvider"));
+        QVERIFY(item(window->contentItem(), "switchProvider")->isVisible());
+
         // The caption reads on the accent: black on the fallback yellow.
         auto *button = item(window->contentItem(), "refreshButton");
         QVERIFY(button);
@@ -772,7 +786,8 @@ private slots:
         QTRY_VERIFY(item(window->contentItem(), "usagePage")->isVisible());
         auto *headline = item(window->contentItem(), "usageHeadline");
         QVERIFY(headline);
-        QVERIFY(headline->property("text").toString().contains("API estimate"));
+        QVERIFY(headline->property("text").toString().contains("Usage"));
+        QVERIFY(headline->property("text").toString().contains("$0.10"));
         backend.setUsageMetric("limits");
         QTRY_VERIFY(item(window->contentItem(), "limitsPanel")->isVisible());
         QTRY_VERIFY(item(window->contentItem(), "resetLine"));
