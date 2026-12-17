@@ -160,9 +160,28 @@ test("an alert card names the providers that are working normally, and others ca
     ...current(5, { ...codex, durationMs: 1600 }),
   ]);
   assert.equal(card(result, "openai").hint, "Claude and Grok are working normally.");
+  assert.deepEqual(card(result, "openai").switchTo, [
+    { id: "anthropic", name: "Claude" },
+    { id: "xai", name: "Grok" },
+  ]);
   assert.equal(card(result, "anthropic").hint, null);
+  assert.deepEqual(card(result, "anthropic").switchTo, []);
   assert.equal(card(result, "google").hint, null);
+  assert.deepEqual(card(result, "google").switchTo, []);
   assert.equal(result.summary, "1 of 4 providers slower than usual");
+});
+
+test("Switch only offers known providers even when an unknown card is normal", () => {
+  const result = view([
+    ...baseline(30, grok),
+    ...current(5, grok),
+    ...baseline(30, codex),
+    ...current(5, { ...codex, durationMs: 1600 }),
+    ...baseline(30, { provider: "mistral", model: "large" }),
+    ...current(5, { provider: "mistral", model: "large" }),
+  ]);
+  assert.equal(card(result, "mistral").state, "normal");
+  assert.deepEqual(card(result, "openai").switchTo, [{ id: "xai", name: "Grok" }]);
 });
 
 test("the bar dot is grey only when nothing reports, and the tooltip marks demo data", () => {

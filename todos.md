@@ -6,7 +6,7 @@
 ## Inbox
 1. [ ] Canary runs and the flight recorder (build order step 6)
 2. [ ] Live fleet map and replay scrubber, after the Fleet Health window (build order step 7)
-3. [ ] Provider switching: act on the health panel hint (#7, after the health panel)
+3. [ ] Provider switching: confirmed Switch writes the preferred-provider file (#7; implementation in this change, close after merge)
 4. [ ] Evaluate the prior art listed in HANDOFF.md and record the result in NOTICE.md
 
 ## Done

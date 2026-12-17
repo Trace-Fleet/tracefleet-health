@@ -550,15 +550,15 @@ Item {
 
                             Repeater {
                                 model: [
-                                    { title: qsTr("Session"), window: modelData.session },
-                                    { title: qsTr("Weekly"), window: modelData.weekly },
-                                    { title: qsTr("Monthly"), window: modelData.monthly }
+                                    { title: qsTr("Session"), window: modelData.session || ({}) },
+                                    { title: qsTr("Weekly"), window: modelData.weekly || ({}) },
+                                    { title: qsTr("Monthly"), window: modelData.monthly || ({}) }
                                 ]
                                 delegate: ColumnLayout {
                                     required property var modelData
                                     Layout.fillWidth: true
                                     spacing: 2
-                                    visible: modelData.window !== undefined && modelData.window !== null
+                                    visible: modelData.window.percent !== undefined
 
                                     RowLayout {
                                         Layout.fillWidth: true

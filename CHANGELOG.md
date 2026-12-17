@@ -10,6 +10,7 @@ There are no release tags. Everything below is unreleased.
 
 ### Added
 
+- Provider switching: confirmed **Switch** on a struggling health-panel hint writes the shared preferred-provider file Tracefleet's chief-of-staff reads; `tracefleet-health switch` refuses targets that are not normal in the selected window, refuses while demo data is showing, and offers only known provider ids.
 - Per-provider Usage billing modes (`plan`, `api`, `prepaid`, `local`) with Omarchy `tierLabel` detection and `$XDG_CONFIG_HOME/tracefleet-health/billing.json` overrides; plan providers show API-equivalent dollars only as a secondary note.
 - TraceFleet read-only limits fallbacks when Omarchy usage records are missing, empty, stale, or waiting for auth (Codex rollouts, Claude OAuth usage, Grok billing, Grok Bot keyring + `GetSandUsageStatus`), with `source` / freshness on each limits row.
 - Fleet Health Session timeline: click a Sessions row for a call waterfall (start offset, duration, tokens, cost, errors) with Back/Esc to the list; `sessions --id` / `--include-calls`.

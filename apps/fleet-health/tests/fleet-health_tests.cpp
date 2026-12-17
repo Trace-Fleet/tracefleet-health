@@ -187,6 +187,16 @@ private slots:
         QCOMPARE(backend.providers().size(), 1);
         QCOMPARE(backend.providers().at(0).toMap().value("name").toString(), QString("Claude"));
         QCOMPARE(backend.providers().at(0).toMap().value("pill").toString(), QString("Normal"));
+        QVERIFY(backend.preference().isEmpty());
+    }
+
+    void statusKeepsHintSwitchTargetsAndPreference() {
+        Backend backend;
+        backend.applyStatus(R"({"summary":"1 of 4 providers failing","preference":{"version":1,"provider":"xai","from":"openai","setAt":"2026-12-17T20:10:00.000Z","source":"health-panel","reason":"Codex is failing; Grok is working normally."},"providers":[{"id":"openai","name":"Codex","pill":"Failing","sentence":"The only call failed.","hint":"Grok is working normally.","switchTo":[{"id":"xai","name":"Grok"}]}]})");
+        QCOMPARE(backend.preference().value("provider").toString(), QString("xai"));
+        QCOMPARE(backend.providers().at(0).toMap().value("hint").toString(), QString("Grok is working normally."));
+        QCOMPARE(backend.providers().at(0).toMap().value("switchTo").toList().at(0).toMap().value("id").toString(),
+                 QString("xai"));
     }
 
     void junkStatusIsAnError() {
@@ -423,6 +433,78 @@ private slots:
         QCOMPARE(dark.size(), 1);
         QVERIFY(dark.at(0).contains("claude.svg"));
         qunsetenv("FLEET_HEALTH_ICON_ASSETS");
+    }
+
+    void queuedSwitchRunsAfterTheCurrentCommandFailsToStart() {
+        QTemporaryDir dir;
+        qputenv("FLEET_HEALTH_BIN", dir.filePath("missing-health").toUtf8());
+
+        Backend backend;
+        int changes = 0;
+        connect(&backend, &Backend::boardChanged, this, [&] { ++changes; });
+        backend.switchProvider("openai", "xai", "Grok is working normally.");
+        backend.clearPreference();
+        QTRY_VERIFY(changes >= 2);
+        QCOMPARE(backend.preferenceError(), QString("Could not switch provider."));
+        qunsetenv("FLEET_HEALTH_BIN");
+    }
+
+    void laterSwitchActionsRunAfterTheInFlightSwitch() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("switch-queue");
+        const QString log = dir.filePath("log");
+        QVERIFY(write(script, QByteArray("#!/bin/bash\n"
+                                         "if [ \"$1\" = switch ]; then\n"
+                                         "  echo \"$*\" >> '")
+                                  + log.toUtf8()
+                                  + "'\n"
+                                    "  sleep 0.3\n"
+                                    "  echo '{}'\n"
+                                    "  exit 0\n"
+                                    "fi\n"
+                                    "echo '{\"summary\":\"ok\",\"providers\":[]}'\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        Backend backend;
+        backend.switchProvider("openai", "xai", "Grok is working normally.");
+        QTest::qWait(50);
+        backend.clearPreference();
+        QTRY_VERIFY([&]() {
+            QFile file(log);
+            if (!file.open(QIODevice::ReadOnly))
+                return false;
+            const QString text = QString::fromUtf8(file.readAll());
+            return text.contains("--to xai") && text.contains("--clear");
+        }());
+        qunsetenv("FLEET_HEALTH_BIN");
+    }
+
+    void reloadQueuedWhileStatusRunsAppliesTheLaterBoard() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("status-queue");
+        const QString count = dir.filePath("count");
+        QVERIFY(write(script, QByteArray("#!/bin/bash\n"
+                                         "n=0\n"
+                                         "if [ -f '")
+                                  + count.toUtf8()
+                                  + "' ]; then n=$(cat '" + count.toUtf8()
+                                  + "'); fi\n"
+                                    "n=$((n+1))\n"
+                                    "echo \"$n\" > '"
+                                  + count.toUtf8()
+                                  + "'\n"
+                                    "if [ \"$n\" = 1 ]; then sleep 0.4; echo '{\"summary\":\"before\",\"providers\":[]}'; exit 0; fi\n"
+                                    "echo '{\"summary\":\"after\",\"providers\":[]}'\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        Backend backend;
+        backend.reload();
+        QTest::qWait(50);
+        backend.reload();
+        QTRY_COMPARE(backend.summary(), QString("after"));
+        qunsetenv("FLEET_HEALTH_BIN");
     }
 
     void destroyingBackendWhileStatusRunsDoesNotTouchTheBoard() {
@@ -750,6 +832,18 @@ private slots:
         QCOMPARE(item(window->contentItem(), "providerName")->property("text").toString(),
                  QString("Grok  ·  Failing"));
 
+        backend.applyStatus(R"({"summary":"1 of 4 providers failing","providers":[{"id":"openai","name":"Codex","pill":"Failing","sentence":"The only call failed.","hint":"Grok is working normally.","switchTo":[{"id":"xai","name":"Grok"}]}]})");
+        QTRY_VERIFY(item(window->contentItem(), "switchProvider"));
+        QVERIFY(item(window->contentItem(), "switchProvider")->isVisible());
+        auto *switchButton = item(window->contentItem(), "switchProvider");
+        QVERIFY(QMetaObject::invokeMethod(switchButton, "clicked"));
+        QTRY_VERIFY(item(window->contentItem(), "cancelSwitch") && item(window->contentItem(), "cancelSwitch")->isVisible());
+        backend.applyStatus(R"({"summary":"1 of 4 providers failing","providers":[{"id":"openai","name":"Codex","pill":"Failing","sentence":"The only call failed."}]})");
+        QTRY_VERIFY(item(window->contentItem(), "cancelSwitch") && item(window->contentItem(), "cancelSwitch")->isVisible());
+        auto *cancelButton = item(window->contentItem(), "cancelSwitch");
+        QVERIFY(QMetaObject::invokeMethod(cancelButton, "clicked"));
+        QTRY_VERIFY(!item(window->contentItem(), "cancelSwitch") || !item(window->contentItem(), "cancelSwitch")->isVisible());
+
         // The caption reads on the accent: black on the fallback yellow.
         auto *button = item(window->contentItem(), "refreshButton");
         QVERIFY(button);
@@ -772,7 +866,8 @@ private slots:
         QTRY_VERIFY(item(window->contentItem(), "usagePage")->isVisible());
         auto *headline = item(window->contentItem(), "usageHeadline");
         QVERIFY(headline);
-        QVERIFY(headline->property("text").toString().contains("API estimate"));
+        QVERIFY(headline->property("text").toString().contains("Usage"));
+        QVERIFY(headline->property("text").toString().contains("$0.10"));
         backend.setUsageMetric("limits");
         QTRY_VERIFY(item(window->contentItem(), "limitsPanel")->isVisible());
         QTRY_VERIFY(item(window->contentItem(), "resetLine"));

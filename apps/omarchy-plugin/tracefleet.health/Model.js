@@ -26,7 +26,8 @@ function unavailable(error) {
     summary: "",
     window: "",
     windows: [],
-    providers: []
+    providers: [],
+    preference: null
   }
 }
 
@@ -63,6 +64,31 @@ function parseDetail(raw) {
   return { label: text(raw && raw.label, SHORT), value: text(raw && raw.value, SHORT), help: text(raw && raw.help, LONG) }
 }
 
+function parseSwitchTo(raw) {
+  var items = list(raw, MAX_PROVIDERS)
+  var out = []
+  for (var i = 0; i < items.length; i++) {
+    var id = text(items[i] && items[i].id, SHORT)
+    var name = text(items[i] && items[i].name, SHORT)
+    if (id !== "" && name !== "") out.push({ id: id, name: name })
+  }
+  return out
+}
+
+function parsePreference(raw) {
+  if (!raw || typeof raw !== "object") return null
+  var provider = text(raw.provider, SHORT)
+  if (provider === "" || raw.version !== 1) return null
+  return {
+    version: 1,
+    provider: provider,
+    from: raw.from === null ? null : text(raw.from, SHORT),
+    setAt: text(raw.setAt, SHORT),
+    source: text(raw.source, SHORT),
+    reason: text(raw.reason, LONG)
+  }
+}
+
 function parseCard(raw) {
   if (!raw || typeof raw !== "object") return null
   var dot = parseDot(raw.dot)
@@ -73,6 +99,7 @@ function parseCard(raw) {
     maker: text(raw.maker, SHORT),
     model: text(raw.model, 80),
     moreModels: text(raw.moreModels, SHORT),
+    state: text(raw.state, SHORT),
     pill: text(raw.pill, SHORT),
     dot: dot,
     open: raw.open === true,
@@ -81,7 +108,8 @@ function parseCard(raw) {
     learning: parseLearning(raw.learning),
     details: list(raw.details, MAX_DETAILS).map(parseDetail),
     status: text(raw.status, LONG),
-    hint: text(raw.hint, LONG)
+    hint: text(raw.hint, LONG),
+    switchTo: parseSwitchTo(raw.switchTo)
   }
 }
 
@@ -115,8 +143,24 @@ function parseStatus(raw) {
     summary: text(parsed.summary, LONG),
     window: text(parsed.window, 8),
     windows: list(parsed.windows, MAX_WINDOWS).filter(function(w) { return typeof w === "string" }).map(function(w) { return plain(w, 8) }),
-    providers: providers
+    providers: providers,
+    preference: parsePreference(parsed.preference)
   }
+}
+
+function switchTarget(card) {
+  if (!card || !card.switchTo || card.switchTo.length === 0) return null
+  return card.switchTo[0]
+}
+
+function switchConfirmVisible(confirming) {
+  return confirming === true
+}
+
+function switchErrorAfterExit(exitCode, stderrText, exitFallback) {
+  if (exitCode === 0) return ""
+  var text = String(stderrText || "").trim()
+  return text !== "" ? text : String(exitFallback || "")
 }
 
 function glyph(dot) {

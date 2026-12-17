@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QProcess>
 #include <QString>
+#include <QList>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
@@ -14,6 +15,8 @@ class Backend : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY boardChanged)
     Q_PROPERTY(QString detail READ detail NOTIFY boardChanged)
     Q_PROPERTY(QVariantList providers READ providers NOTIFY boardChanged)
+    Q_PROPERTY(QVariantMap preference READ preference NOTIFY boardChanged)
+    Q_PROPERTY(QString preferenceError READ preferenceError NOTIFY boardChanged)
     Q_PROPERTY(QString page READ page WRITE setPage NOTIFY pageChanged)
     Q_PROPERTY(QString usageMetric READ usageMetric WRITE setUsageMetric NOTIFY usageChanged)
     Q_PROPERTY(QString usageRange READ usageRange WRITE setUsageRange NOTIFY usageChanged)
@@ -46,6 +49,8 @@ public:
     QString error() const { return m_error; }
     QString detail() const { return m_detail; }
     QVariantList providers() const { return m_providers; }
+    QVariantMap preference() const { return m_preference; }
+    QString preferenceError() const { return m_preferenceError; }
     QString page() const { return m_page; }
     QString usageMetric() const { return m_usageMetric; }
     QString usageRange() const { return m_usageRange; }
@@ -80,6 +85,8 @@ public:
 
     Q_INVOKABLE void primaryAction();
     Q_INVOKABLE void reload();
+    Q_INVOKABLE void switchProvider(const QString &from, const QString &to, const QString &reason);
+    Q_INVOKABLE void clearPreference();
     Q_INVOKABLE void reloadUsage();
     Q_INVOKABLE void reloadSessions();
     Q_INVOKABLE void reloadSessionDetail();
@@ -102,6 +109,9 @@ signals:
 
 private:
     void fail(const QString &error, const QString &detail);
+    void finishStatusRead();
+    void startSwitchCommand(const QStringList &args);
+    void runQueuedSwitch();
     void failUsage(const QString &error, const QString &detail);
     void failSessions(const QString &error, const QString &detail);
     void failSessionDetail(const QString &error, const QString &detail);
@@ -109,10 +119,14 @@ private:
     void refreshSessionsChoices();
 
     QProcess m_process;
+    QProcess m_switchProcess;
     QProcess m_usageProcess;
     QProcess m_sessionsProcess;
     QProcess m_sessionDetailProcess;
     bool m_failedToStart = false;
+    bool m_reloadQueued = false;
+    bool m_switchFailedToStart = false;
+    QList<QStringList> m_switchQueue;
     bool m_usageFailedToStart = false;
     bool m_sessionsFailedToStart = false;
     bool m_sessionDetailFailedToStart = false;
@@ -125,6 +139,8 @@ private:
     QString m_error;
     QString m_detail;
     QVariantList m_providers;
+    QVariantMap m_preference;
+    QString m_preferenceError;
     QString m_page = QStringLiteral("board");
     QString m_usageMetric = QStringLiteral("cost");
     QString m_usageRange = QStringLiteral("24h");

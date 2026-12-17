@@ -16,6 +16,7 @@ test("the panel guide names every state, window and detail label the panel shows
     view.title,
     "Normal range",
     "Details",
+    "Switch",
   ];
   const missing = shown.filter((words) => !guide.includes(words));
   assert.deepEqual(missing, [], `docs/reading-the-panel.md does not mention: ${missing.join(", ")}`);
