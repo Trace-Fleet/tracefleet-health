@@ -4,6 +4,8 @@
     "other": "%n sessions"
   },
   "API estimate": "API estimate",
+  "API spend": "API spend",
+  "API-equivalent": "API-equivalent",
   "All providers": "All providers",
   "All statuses": "All statuses",
   "Back to sessions": "Back to sessions",
@@ -34,6 +36,9 @@
   "No sessions in this range.": "No sessions in this range.",
   "OK": "OK",
   "Output": "Output",
+  "Plan": "Plan",
+  "Plan usage": "Plan usage",
+  "Prepaid": "Prepaid",
   "Processed tokens": "Processed tokens",
   "Quit": "Quit",
   "Refresh": "Refresh",
@@ -62,7 +67,11 @@
   "Weekly": "Weekly",
   "limits stale": "limits stale",
   "limits unavailable": "limits unavailable",
+  "no cost": "no cost",
   "resets in %1": "resets in %1",
   "unknown": "unknown",
-  "unpriced": "unpriced"
+  "unpriced": "unpriced",
+  "via Omarchy": "via Omarchy",
+  "via TraceFleet": "via TraceFleet",
+  "via local": "via local"
 }

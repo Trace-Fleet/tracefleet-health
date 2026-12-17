@@ -379,6 +379,10 @@ QString Backend::providerLabel(const QString &provider) const {
         return QStringLiteral("Codex");
     if (provider == QLatin1String("google"))
         return QStringLiteral("Gemini");
+    if (provider == QLatin1String("grokbot"))
+        return QStringLiteral("Grok Bot");
+    if (provider == QLatin1String("local"))
+        return QStringLiteral("Local");
     return provider;
 }
 

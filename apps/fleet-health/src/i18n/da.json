@@ -4,6 +4,8 @@
     "other": "%n sessioner"
   },
   "API estimate": "API-estimat",
+  "API spend": "API-forbrug",
+  "API-equivalent": "API-ækvivalent",
   "All providers": "Alle udbydere",
   "All statuses": "Alle statusser",
   "Back to sessions": "Tilbage til sessioner",
@@ -34,6 +36,9 @@
   "No sessions in this range.": "Ingen sessioner i dette interval.",
   "OK": "OK",
   "Output": "Output",
+  "Plan": "Abonnement",
+  "Plan usage": "Abonnementsforbrug",
+  "Prepaid": "Forudbetalt",
   "Processed tokens": "Behandlede tokens",
   "Quit": "Afslut",
   "Refresh": "Opdater",
@@ -62,7 +67,11 @@
   "Weekly": "Ugentlig",
   "limits stale": "grænser forældede",
   "limits unavailable": "grænser utilgængelige",
+  "no cost": "ingen pris",
   "resets in %1": "nulstilles om %1",
   "unknown": "ukendt",
-  "unpriced": "uden pris"
+  "unpriced": "uden pris",
+  "via Omarchy": "via Omarchy",
+  "via TraceFleet": "via TraceFleet",
+  "via local": "via lokalt"
 }
