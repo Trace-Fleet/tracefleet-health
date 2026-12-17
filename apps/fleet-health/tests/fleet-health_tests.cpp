@@ -435,6 +435,33 @@ private slots:
         qunsetenv("FLEET_HEALTH_ICON_ASSETS");
     }
 
+    void reloadQueuedWhileStatusRunsAppliesTheLaterBoard() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("status-queue");
+        const QString count = dir.filePath("count");
+        QVERIFY(write(script, QByteArray("#!/bin/bash\n"
+                                         "n=0\n"
+                                         "if [ -f '")
+                                  + count.toUtf8()
+                                  + "' ]; then n=$(cat '" + count.toUtf8()
+                                  + "'); fi\n"
+                                    "n=$((n+1))\n"
+                                    "echo \"$n\" > '"
+                                  + count.toUtf8()
+                                  + "'\n"
+                                    "if [ \"$n\" = 1 ]; then sleep 0.4; echo '{\"summary\":\"before\",\"providers\":[]}'; exit 0; fi\n"
+                                    "echo '{\"summary\":\"after\",\"providers\":[]}'\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        Backend backend;
+        backend.reload();
+        QTest::qWait(50);
+        backend.reload();
+        QTRY_COMPARE(backend.summary(), QString("after"));
+        qunsetenv("FLEET_HEALTH_BIN");
+    }
+
     void destroyingBackendWhileStatusRunsDoesNotTouchTheBoard() {
         QTemporaryDir dir;
         const QString script = dir.filePath("slow-status");

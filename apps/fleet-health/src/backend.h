@@ -108,6 +108,7 @@ signals:
 
 private:
     void fail(const QString &error, const QString &detail);
+    void finishStatusRead();
     void failUsage(const QString &error, const QString &detail);
     void failSessions(const QString &error, const QString &detail);
     void failSessionDetail(const QString &error, const QString &detail);
@@ -120,6 +121,7 @@ private:
     QProcess m_sessionsProcess;
     QProcess m_sessionDetailProcess;
     bool m_failedToStart = false;
+    bool m_reloadQueued = false;
     bool m_switchFailedToStart = false;
     bool m_usageFailedToStart = false;
     bool m_sessionsFailedToStart = false;

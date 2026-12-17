@@ -39,15 +39,18 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
     connect(&m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         if (m_failedToStart) {
             m_failedToStart = false;
+            finishStatusRead();
             return;
         }
         const QByteArray out = m_process.readAllStandardOutput();
         const QByteArray err = m_process.readAllStandardError();
         if (status != QProcess::NormalExit || code != 0) {
             fail(tr("Could not read provider health."), QString::fromUtf8(err.isEmpty() ? out : err).trimmed());
+            finishStatusRead();
             return;
         }
         applyStatus(out);
+        finishStatusRead();
     });
 
     connect(&m_switchProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
@@ -261,9 +264,18 @@ void Backend::primaryAction() {
         reload();
 }
 
-void Backend::reload() {
-    if (m_process.state() != QProcess::NotRunning)
+void Backend::finishStatusRead() {
+    if (!m_reloadQueued)
         return;
+    m_reloadQueued = false;
+    reload();
+}
+
+void Backend::reload() {
+    if (m_process.state() != QProcess::NotRunning) {
+        m_reloadQueued = true;
+        return;
+    }
     m_failedToStart = false;
     m_process.start(m_program, {"status"});
 }
