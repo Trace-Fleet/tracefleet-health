@@ -24,13 +24,36 @@ export const PRICING = {
     "gpt-6-astra": { inputPerMTok: 10, outputPerMTok: 50, cacheReadPerMTok: 1, cacheWritePerMTok: 12.5 },
     "gpt-6-sol": { inputPerMTok: 2, outputPerMTok: 10, cacheReadPerMTok: 0.2, cacheWritePerMTok: 2.5 },
     "gpt-6-luna": { inputPerMTok: 0.1, outputPerMTok: 0.5, cacheReadPerMTok: 0.01, cacheWritePerMTok: 0.125 },
-    "grok-4.7": { inputPerMTok: 2, outputPerMTok: 6, cacheReadPerMTok: 0.5 },
+    "grok-4.7": {
+      inputPerMTok: 2,
+      outputPerMTok: 6,
+      cacheReadPerMTok: 0.5,
+      longContextFromTokens: 200_000,
+      longContext: { inputPerMTok: 4, outputPerMTok: 12, cacheReadPerMTok: 1 },
+    },
     "gemini-4-neon": { inputPerMTok: 3, outputPerMTok: 15, cacheReadPerMTok: 0.15 },
   },
 };
 
 export function modelRates(model, pricing = PRICING) {
   return pricing.models[model] ?? null;
+}
+
+function tokenOrZero(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+export function ratesForCall(call, pricing = PRICING) {
+  const base = modelRates(call.model, pricing);
+  if (base === null) return null;
+  if (
+    typeof base.longContextFromTokens === "number" &&
+    base.longContext &&
+    tokenOrZero(call.inputTokens) >= base.longContextFromTokens
+  ) {
+    return base.longContext;
+  }
+  return base;
 }
 
 function perMTok(count, rate) {

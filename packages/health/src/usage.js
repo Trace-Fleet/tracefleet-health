@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { cacheSavingsUsd, costUsdForTokens, modelRates, PRICING } from "./pricing.js";
+import { cacheSavingsUsd, costUsdForTokens, ratesForCall, PRICING } from "./pricing.js";
 import { iconIdForProvider } from "./provider-icons.js";
 import { readVendorLimits } from "./limits.js";
 import { readCalls } from "./store.js";
@@ -62,8 +62,9 @@ function addTokens(into, part) {
 }
 
 function costLine(pricedUsd, unpricedTokenCount, hasUnknown = false) {
-  if ((unpricedTokenCount > 0 || hasUnknown) && pricedUsd <= 0) {
-    return { kind: "unpriced", tokens: unpricedTokenCount };
+  if (unpricedTokenCount > 0 || hasUnknown) {
+    if (pricedUsd <= 0) return { kind: "unpriced", tokens: unpricedTokenCount };
+    return { kind: "partial", usd: pricedUsd, unpricedTokens: unpricedTokenCount };
   }
   return { kind: "priced", usd: pricedUsd };
 }
@@ -131,7 +132,7 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
   for (const call of filtered) {
     const tokens = callTokens(call);
     addTokens(totals, tokens);
-    const rates = modelRates(call.model, pricing);
+    const rates = ratesForCall(call, pricing);
     const callCostUsd = tokens.unknown || rates === null ? null : costUsdForTokens(tokens, rates);
     if (tokens.unknown) unknownCalls += 1;
     else if (callCostUsd === null) unpricedTokens += tokens.processed;
@@ -190,9 +191,12 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
       point = { startMs: bucketStart, byProvider: {} };
       seriesMap.set(bucketStart, point);
     }
-    const slot = point.byProvider[call.provider] ?? { tokens: 0, costUsd: 0 };
+    const slot = point.byProvider[call.provider] ?? { tokens: 0, costUsd: 0, hasPriced: false };
     slot.tokens += tokens.processed;
-    if (callCostUsd !== null) slot.costUsd += callCostUsd;
+    if (callCostUsd !== null) {
+      slot.costUsd += callCostUsd;
+      slot.hasPriced = true;
+    }
     point.byProvider[call.provider] = slot;
   }
 
@@ -222,27 +226,28 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
       byProvider: Object.fromEntries(
         Object.entries(point.byProvider).map(([id, slot]) => [
           id,
-          { tokens: slot.tokens, costUsd: slot.costUsd },
+          { tokens: slot.tokens, costUsd: slot.hasPriced ? slot.costUsd : null },
         ]),
       ),
     }));
 
+  const byTypeCostsComplete = unpricedTokens === 0 && unknownCalls === 0;
   const byTypeOut = {
     input: {
       tokens: totals.uncachedInput,
-      costUsd: pricedUsd > 0 ? byType.input.costUsd : null,
+      costUsd: byTypeCostsComplete && pricedUsd > 0 ? byType.input.costUsd : null,
     },
     cacheRead: {
       tokens: totals.cachedInput,
-      costUsd: pricedUsd > 0 ? byType.cacheRead.costUsd : null,
+      costUsd: byTypeCostsComplete && pricedUsd > 0 ? byType.cacheRead.costUsd : null,
     },
     cacheWrite: {
       tokens: totals.cacheCreation,
-      costUsd: pricedUsd > 0 ? byType.cacheWrite.costUsd : null,
+      costUsd: byTypeCostsComplete && pricedUsd > 0 ? byType.cacheWrite.costUsd : null,
     },
     output: {
       tokens: totals.output,
-      costUsd: pricedUsd > 0 ? byType.output.costUsd : null,
+      costUsd: byTypeCostsComplete && pricedUsd > 0 ? byType.output.costUsd : null,
     },
   };
 
@@ -262,7 +267,11 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
   return {
     range,
     providerFilter: provider,
-    pricing: { sourceUrl: pricing.sourceUrl, asOf: pricing.asOf },
+    pricing: {
+      sourceUrl: pricing.sourceUrl,
+      asOf: pricing.asOf,
+      sources: pricing.sources ?? [pricing.sourceUrl],
+    },
     sessionCount: countSessions(filtered),
     totals,
     totalCost,
