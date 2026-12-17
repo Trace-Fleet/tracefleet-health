@@ -99,6 +99,20 @@ function meterFrom(window, nowMs, { timeZone } = {}) {
   };
 }
 
+export function fetchedAtMsFrom(raw) {
+  const fetched = Number(raw?.limitsFetchedAt);
+  if (Number.isFinite(fetched) && fetched > 0) return fetched;
+  const updated = Date.parse(raw?.updatedAt || raw?.fetchedAt || "");
+  return Number.isFinite(updated) ? updated : null;
+}
+
+export function needsLimitsFallback(record) {
+  if (record === null || record === undefined) return true;
+  if (record.status === "unavailable" || record.status === "stale") return true;
+  const statusText = String(record.usageStatusText || "").toLowerCase();
+  return statusText.includes("waiting for auth");
+}
+
 export function parseLimitsRecord(raw, nowMs, options = {}) {
   const omarchyId = typeof raw?.id === "string" ? raw.id : null;
   if (omarchyId === null) return null;
@@ -109,12 +123,19 @@ export function parseLimitsRecord(raw, nowMs, options = {}) {
   const weekly = pickKind(windows, "Weekly");
   const stale = raw.limitsStale === true;
   const empty = windows.length === 0;
+  const fetchedAtMs = fetchedAtMsFrom(raw);
+  const source = typeof options.source === "string" && options.source !== "" ? options.source : "omarchy";
   return {
     provider,
     iconId: iconIdForProvider(provider),
     status: empty ? "unavailable" : stale ? "stale" : "ok",
     session: meterFrom(session, nowMs, options),
     weekly: meterFrom(weekly, nowMs, options),
+    source,
+    fetchedAtMs,
+    ageMs: fetchedAtMs === null ? null : Math.max(0, nowMs - fetchedAtMs),
+    tierLabel: String(raw?.tierLabel || "").trim(),
+    usageStatusText: String(raw?.usageStatusText || ""),
   };
 }
 

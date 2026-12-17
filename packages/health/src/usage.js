@@ -1,7 +1,15 @@
 import { join } from "node:path";
+import {
+  billingConfigPathFrom,
+  loadBillingOverrides,
+  presentTotalCost,
+  presentVendorCost,
+  resolveBillingMode,
+} from "./billing.js";
 import { cacheSavingsUsd, costUsdForTokens, ratesForCall, PRICING } from "./pricing.js";
 import { iconIdForProvider } from "./provider-icons.js";
 import { readVendorLimits } from "./limits.js";
+import { mergeVendorLimits } from "./limits-fallback.js";
 import { readCalls } from "./store.js";
 
 export const USAGE_RANGES = {
@@ -105,7 +113,10 @@ function emptyGroup(provider) {
   };
 }
 
-export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, pricing = PRICING } = {}) {
+export function aggregateUsage(
+  calls,
+  { range = "24h", provider = "all", nowMs, pricing = PRICING, billingOverrides = {}, tierByProvider = {} } = {},
+) {
   if (!Object.hasOwn(USAGE_RANGES, range)) throw new Error(`range takes ${Object.keys(USAGE_RANGES).join(", ")}.`);
   const { ms: windowMs, bucket } = USAGE_RANGES[range];
   const startMs = nowMs - windowMs;
@@ -205,12 +216,21 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
   const vendors = [...byVendor.values()]
     .map((vendor) => {
       const cost = costLine(vendor.pricedUsd, vendor.unpricedTokens, vendor.unknownCalls > 0);
+      const tierLabel = String(tierByProvider[vendor.provider] || "");
+      const { mode: billingMode, source: billingModeSource } = resolveBillingMode(vendor.provider, {
+        tierLabel,
+        overrides: billingOverrides,
+      });
       return {
         provider: vendor.provider,
         iconId: vendor.iconId,
         sessions: countSessions(vendor.calls),
         tokens: vendor.tokens,
         cost,
+        billingMode,
+        billingModeSource,
+        tierLabel,
+        costPresentation: presentVendorCost({ billingMode, cost, tierLabel }),
         unpricedTokens: vendor.unpricedTokens,
         unknownCalls: vendor.unknownCalls,
         share: shareOf(vendor.tokens.processed, shareBasis),
@@ -264,6 +284,7 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
     }))
     .sort((a, b) => b.tokens.processed - a.tokens.processed || a.model.localeCompare(b.model));
 
+  const costPresentation = presentTotalCost({ vendors, totalCost });
   return {
     range,
     providerFilter: provider,
@@ -275,6 +296,7 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
     sessionCount: countSessions(filtered),
     totals,
     totalCost,
+    costPresentation,
     unpricedTokens,
     unknownCalls,
     cacheSavingsUsd: savingsAny ? savingsSum : null,
@@ -297,10 +319,40 @@ export async function queryUsage({
   provider = "all",
   nowMs = Date.now(),
   pricing = PRICING,
+  billingConfigPath,
+  billingOverrides,
+  home,
+  fetchImpl,
+  secretLookup,
+  enableLimitsFallback = true,
 } = {}) {
-  const calls = await readCalls(storePath);
-  const snapshot = aggregateUsage(calls, { range, provider, nowMs, pricing });
+  const overrides = billingOverrides ?? (await loadBillingOverrides(billingConfigPath));
   let limits = await readVendorLimits(limitsDir, nowMs);
+  if (enableLimitsFallback) {
+    limits = await mergeVendorLimits(limits, { home, nowMs, fetchImpl, secretLookup });
+  }
   if (provider !== "all") limits = limits.filter((row) => row.provider === provider);
+
+  const tierByProvider = Object.fromEntries(limits.map((row) => [row.provider, row.tierLabel || ""]));
+  for (const row of limits) {
+    const resolved = resolveBillingMode(row.provider, {
+      tierLabel: row.tierLabel,
+      overrides,
+    });
+    row.billingMode = resolved.mode;
+    row.billingModeSource = resolved.source;
+  }
+
+  const calls = await readCalls(storePath);
+  const snapshot = aggregateUsage(calls, {
+    range,
+    provider,
+    nowMs,
+    pricing,
+    billingOverrides: overrides,
+    tierByProvider,
+  });
   return { ...snapshot, limits };
 }
+
+export { billingConfigPathFrom };
