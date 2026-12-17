@@ -13,3 +13,8 @@ There are no release tags. Everything below is unreleased.
 - Repository scaffold: standing rules, brain vault, agent skills, comment check, regression-test check, CodeQL, test workflow, and the merge gate, carried over from `Trace-Fleet/tracefleet`.
 - ShellCheck and dependency-review workflows from `Trace-Fleet/tracefleet`; CodeQL language matrix includes `python`.
 - `HANDOFF.md` with the fleet-health plan and build order.
+- Workflow lint CI (`actionlint` and offline `zizmor` with SARIF upload) on `.github/**` changes and a weekly schedule.
+
+### Changed
+
+- Pin GitHub Actions to full commit SHAs, set `persist-credentials: false` on checkouts, install pnpm via `pnpm/action-setup`, pin the Semgrep container image by digest, set a 7-day Dependabot cooldown, watch `github-actions` in Dependabot, and move CodeQL to action v4.39.7.

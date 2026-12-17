@@ -31,6 +31,9 @@ On pull requests to `main`:
 | `.github/workflows/shellcheck.yml` | ShellCheck via `.github/scripts/list-shellcheck-files.sh` on tracked `*.sh` (including `ops/install.sh`) and shebang `sh`/`bash` scripts (`env -S`, CRLF), severity `error` |
 | `.github/workflows/dependency-review.yml` | Dependency review on pull request dependency changes |
 | `.github/workflows/semgrep.yml` | Semgrep on pull requests (skipped for Dependabot) |
+| `.github/workflows/workflow-lint.yml` | actionlint plus offline zizmor (SARIF to code scanning) when `.github/**` changes; also weekly on `main` |
+
+The workflow-lint zizmor job uploads SARIF and stays green even when findings exist. Treat open code-scanning alerts as the signal, not the Actions check mark.
 
 The comment check fails first-party code under `apps`, `packages`, `tools`, `adapters`, `.claude/hooks`, and `ops` when it finds a comment. Encode the constraint as a lint, a test, a type, or a clearer name instead.
 
