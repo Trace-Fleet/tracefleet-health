@@ -573,6 +573,7 @@ private slots:
         QCOMPARE(theme.foreground(), QColor("#202020"));
         QCOMPARE(theme.colors().value("red").value<QColor>(), QColor("#aa0000"));
         QVERIFY(theme.light());
+        QCOMPARE(theme.boardNote(), QColor("#202020"));
     }
 
     void themeAsksHyprlandAgainOnlyWhenItReloads() {

@@ -194,9 +194,11 @@ QColor Theme::accentForeground() const {
     return luminance(accent()) > .179 ? QColor("black") : QColor("white");
 }
 
-// Yellow when that palette slot reads on the background. Some dark themes, Matte Black
-// among them, store a dark red in yellow. Accent is the next amber, then foreground.
+// On a light theme, foreground already reads. On a dark theme, yellow when that slot
+// reads: Matte Black stores a dark red there. Accent is the next amber, then foreground.
 QColor Theme::boardNote() const {
+    if (light())
+        return foreground();
     const QColor surface = background();
     for (const char *key : {"yellow", "accent"}) {
         const QColor ink = color(key);
