@@ -19,4 +19,4 @@ Aligned with `Trace-Fleet/tracefleet`. Contributor table of record: repository `
 
 ## Board
 
-Roadmap: [Tracefleet project board](https://github.com/orgs/Trace-Fleet/projects/1)
+Roadmap: [Trace-Fleet project board](https://github.com/orgs/Trace-Fleet/projects/1)

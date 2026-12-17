@@ -110,7 +110,7 @@ flowchart LR
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Work lands through pull requests to `main` behind the merge gate described there. Copied files and prior art are recorded in [NOTICE.md](NOTICE.md).
 
-Roadmap and status are tracked on the [Tracefleet project board](https://github.com/orgs/Trace-Fleet/projects/1).
+Roadmap and status are tracked on the [Trace-Fleet project board](https://github.com/orgs/Trace-Fleet/projects/1).
 
 ## Security
 
