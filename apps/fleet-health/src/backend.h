@@ -14,6 +14,8 @@ class Backend : public QObject {
     Q_PROPERTY(QString summary READ summary NOTIFY boardChanged)
     Q_PROPERTY(QString error READ error NOTIFY boardChanged)
     Q_PROPERTY(QString detail READ detail NOTIFY boardChanged)
+    Q_PROPERTY(QString boardWindow READ boardWindow WRITE setBoardWindow NOTIFY boardChanged)
+    Q_PROPERTY(QStringList boardWindows READ boardWindows CONSTANT)
     Q_PROPERTY(QVariantList providers READ providers NOTIFY boardChanged)
     Q_PROPERTY(QVariantMap preference READ preference NOTIFY boardChanged)
     Q_PROPERTY(QString preferenceError READ preferenceError NOTIFY boardChanged)
@@ -48,6 +50,8 @@ public:
     QString summary() const { return m_summary; }
     QString error() const { return m_error; }
     QString detail() const { return m_detail; }
+    QString boardWindow() const { return m_boardWindow; }
+    QStringList boardWindows() const { return {QStringLiteral("15m"), QStringLiteral("1h"), QStringLiteral("1d")}; }
     QVariantList providers() const { return m_providers; }
     QVariantMap preference() const { return m_preference; }
     QString preferenceError() const { return m_preferenceError; }
@@ -76,6 +80,7 @@ public:
     QString iconAssetsDir() const;
 
     void setPage(const QString &page);
+    void setBoardWindow(const QString &window);
     void setUsageMetric(const QString &metric);
     void setUsageRange(const QString &range);
     void setUsageProvider(const QString &provider);
@@ -109,6 +114,7 @@ signals:
 
 private:
     void fail(const QString &error, const QString &detail);
+    bool statusReadSuperseded() const;
     void finishStatusRead();
     void startSwitchCommand(const QStringList &args);
     void runQueuedSwitch();
@@ -138,6 +144,9 @@ private:
     QString m_summary;
     QString m_error;
     QString m_detail;
+    QString m_boardWindow = QStringLiteral("15m");
+    QString m_statusWindow = QStringLiteral("15m");
+    QString m_cardsWindow = QStringLiteral("15m");
     QVariantList m_providers;
     QVariantMap m_preference;
     QString m_preferenceError;

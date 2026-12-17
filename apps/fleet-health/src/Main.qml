@@ -19,8 +19,6 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
-    property string confirmingProviderId: ""
-
     Shortcut { sequence: "?"; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Q"; onActivated: Qt.quit() }
     Shortcut { sequence: "Space"; onActivated: backend.primaryAction() }
@@ -113,168 +111,33 @@ ApplicationWindow {
                     }
                 }
                 Item { Layout.fillWidth: true }
+
+                Button {
+                    id: refreshButton
+                    objectName: "refreshButton"
+                    text: qsTr("Refresh")
+                    Material.roundedScale: theme.radius
+                    focusPolicy: Qt.NoFocus
+                    onClicked: backend.primaryAction()
+                    background: Rectangle {
+                        color: theme.accent
+                        radius: theme.radius
+                    }
+                    contentItem: Label {
+                        text: refreshButton.text
+                        font: refreshButton.font
+                        color: theme.accentForeground
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
             }
 
-            ColumnLayout {
+            BoardView {
+                objectName: "boardPage"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 16
                 visible: backend.page === "board"
-
-                Label {
-                    objectName: "summary"
-                    Layout.fillWidth: true
-                    text: backend.summary
-                    font.pixelSize: 22
-                    wrapMode: Text.Wrap
-                    visible: text !== ""
-                }
-
-                Label {
-                    objectName: "empty"
-                    Layout.fillWidth: true
-                    visible: backend.providers.length === 0 && backend.error === ""
-                    text: qsTr("No provider is reporting.")
-                    color: theme.colors.muted || theme.foreground
-                    wrapMode: Text.Wrap
-                }
-
-                Label {
-                    objectName: "error"
-                    Layout.fillWidth: true
-                    visible: backend.error !== ""
-                    text: backend.error
-                    color: theme.colors.red || theme.foreground
-                    wrapMode: Text.Wrap
-                }
-
-                Label {
-                    objectName: "detail"
-                    Layout.fillWidth: true
-                    visible: backend.detail !== ""
-                    text: backend.detail
-                    wrapMode: Text.Wrap
-                    color: theme.colors.muted || theme.foreground
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    visible: backend.preference.provider !== undefined && backend.preference.provider !== ""
-
-                    Label {
-                        objectName: "preference"
-                        Layout.fillWidth: true
-                        text: qsTr("Chief-of-staff prefers %1").arg(backend.providerLabel(backend.preference.provider || ""))
-                        wrapMode: Text.Wrap
-                    }
-
-                    Button {
-                        objectName: "clearPreference"
-                        text: qsTr("Clear")
-                        Material.roundedScale: theme.radius
-                        onClicked: backend.clearPreference()
-                    }
-                }
-
-                Label {
-                    objectName: "preferenceError"
-                    Layout.fillWidth: true
-                    visible: backend.preferenceError !== ""
-                    text: backend.preferenceError
-                    color: theme.colors.red || theme.foreground
-                    wrapMode: Text.Wrap
-                }
-
-                ListView {
-                    objectName: "providers"
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    clip: true
-                    spacing: 8
-                    model: backend.providers
-
-                    delegate: Item {
-                        id: providerRow
-                        required property var modelData
-                        readonly property bool confirming: win.confirmingProviderId !== "" && win.confirmingProviderId === (modelData.id || "")
-                        width: ListView.view.width
-                        height: Math.max(64, cardColumn.implicitHeight + 12)
-
-                        Column {
-                            id: cardColumn
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 4
-
-                            Label {
-                                objectName: "providerName"
-                                width: parent.width
-                                text: modelData.name + "  ·  " + modelData.pill
-                                elide: Text.ElideRight
-                                font.pixelSize: 18
-                            }
-                            Label {
-                                width: parent.width
-                                text: modelData.sentence
-                                elide: Text.ElideRight
-                                color: theme.colors.muted || theme.foreground
-                            }
-                            Label {
-                                width: parent.width
-                                visible: modelData.hint !== undefined && modelData.hint !== ""
-                                text: modelData.hint || ""
-                                wrapMode: Text.Wrap
-                                color: theme.colors.muted || theme.foreground
-                            }
-                            RowLayout {
-                                visible: modelData.switchTo && modelData.switchTo.length > 0 && !providerRow.confirming
-                                spacing: 8
-
-                                Button {
-                                    objectName: "switchProvider"
-                                    text: qsTr("Switch")
-                                    Material.roundedScale: theme.radius
-                                    onClicked: win.confirmingProviderId = modelData.id || ""
-                                }
-                            }
-                            Column {
-                                objectName: "switchConfirm"
-                                visible: providerRow.confirming
-                                width: parent.width
-                                spacing: 4
-
-                                Label {
-                                    width: parent.width
-                                    text: qsTr("Confirm switch to %1").arg(modelData.switchTo && modelData.switchTo.length > 0 ? modelData.switchTo[0].name : "")
-                                    wrapMode: Text.Wrap
-                                }
-                                RowLayout {
-                                    spacing: 8
-
-                                    Button {
-                                        objectName: "confirmSwitch"
-                                        text: qsTr("Switch")
-                                        enabled: modelData.switchTo && modelData.switchTo.length > 0
-                                        Material.roundedScale: theme.radius
-                                        onClicked: {
-                                            if (modelData.switchTo && modelData.switchTo.length > 0)
-                                                backend.switchProvider(modelData.id || "", modelData.switchTo[0].id, modelData.hint || "")
-                                            win.confirmingProviderId = ""
-                                        }
-                                    }
-                                    Button {
-                                        objectName: "cancelSwitch"
-                                        text: qsTr("Cancel")
-                                        Material.roundedScale: theme.radius
-                                        onClicked: win.confirmingProviderId = ""
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             ColumnLayout {
@@ -463,23 +326,6 @@ ApplicationWindow {
                 }
             }
 
-            Button {
-                id: refreshButton
-                objectName: "refreshButton"
-                Layout.alignment: Qt.AlignHCenter
-                text: qsTr("Refresh")
-                highlighted: true
-                Material.roundedScale: theme.radius
-                focusPolicy: Qt.NoFocus
-                onClicked: backend.primaryAction()
-                contentItem: Label {
-                    text: refreshButton.text
-                    font: refreshButton.font
-                    color: theme.accentForeground
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-            }
         }
     }
 

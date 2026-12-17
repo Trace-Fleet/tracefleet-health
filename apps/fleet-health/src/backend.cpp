@@ -25,6 +25,36 @@ QString assetsDir() {
         return chosen;
     return QStringLiteral("/usr/share/omarchy/shell/plugins/agents/assets");
 }
+
+QString iconIdForProvider(const QString &id) {
+    if (id == QLatin1String("anthropic"))
+        return QStringLiteral("claude");
+    if (id == QLatin1String("openai"))
+        return QStringLiteral("codex");
+    if (id == QLatin1String("google"))
+        return QStringLiteral("agy");
+    if (id == QLatin1String("xai"))
+        return QStringLiteral("grok");
+    return id;
+}
+
+QString stateForPill(const QString &pill) {
+    if (pill == QLatin1String("Normal"))
+        return QStringLiteral("normal");
+    if (pill == QLatin1String("Failing"))
+        return QStringLiteral("failing");
+    if (pill == QLatin1String("Still learning"))
+        return QStringLiteral("learning");
+    if (pill == QLatin1String("Not reporting"))
+        return QStringLiteral("idle");
+    if (pill == QLatin1String("Slower than usual") || pill == QLatin1String("Degraded"))
+        return QStringLiteral("slower");
+    return QString();
+}
+
+QString jsonText(const QJsonValue &value) {
+    return value.isString() ? value.toString() : QString();
+}
 }
 
 Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) {
@@ -35,6 +65,8 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
         if (error != QProcess::FailedToStart)
             return;
         m_failedToStart = true;
+        if (statusReadSuperseded())
+            return;
         fail(tr("Could not read provider health."), m_process.errorString());
     });
     connect(&m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
@@ -46,7 +78,8 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
         const QByteArray out = m_process.readAllStandardOutput();
         const QByteArray err = m_process.readAllStandardError();
         if (status != QProcess::NormalExit || code != 0) {
-            fail(tr("Could not read provider health."), QString::fromUtf8(err.isEmpty() ? out : err).trimmed());
+            if (!statusReadSuperseded())
+                fail(tr("Could not read provider health."), QString::fromUtf8(err.isEmpty() ? out : err).trimmed());
             finishStatusRead();
             return;
         }
@@ -186,6 +219,14 @@ QString Backend::iconAssetsDir() const {
     return assetsDir();
 }
 
+void Backend::setBoardWindow(const QString &window) {
+    if (!boardWindows().contains(window) || m_boardWindow == window)
+        return;
+    m_boardWindow = window;
+    emit boardChanged();
+    reload();
+}
+
 void Backend::setPage(const QString &page) {
     QString next = QStringLiteral("board");
     if (page == QLatin1String("usage"))
@@ -269,6 +310,10 @@ void Backend::primaryAction() {
         reload();
 }
 
+bool Backend::statusReadSuperseded() const {
+    return m_reloadQueued || m_statusWindow != m_boardWindow;
+}
+
 void Backend::finishStatusRead() {
     if (!m_reloadQueued)
         return;
@@ -282,7 +327,8 @@ void Backend::reload() {
         return;
     }
     m_failedToStart = false;
-    m_process.start(m_program, {"status"});
+    m_statusWindow = m_boardWindow;
+    m_process.start(m_program, {"status", "--window", m_statusWindow});
 }
 
 void Backend::startSwitchCommand(const QStringList &args) {
@@ -310,6 +356,7 @@ void Backend::switchProvider(const QString &from, const QString &to, const QStri
         args << "--from" << from;
     if (!reason.isEmpty())
         args << "--reason" << reason;
+    args << "--window" << m_cardsWindow;
     startSwitchCommand(args);
 }
 
@@ -399,6 +446,7 @@ void Backend::fail(const QString &error, const QString &detail) {
     m_summary.clear();
     m_providers.clear();
     m_preference.clear();
+    m_cardsWindow = m_boardWindow;
     emit boardChanged();
 }
 
@@ -502,6 +550,9 @@ void Backend::applyStatus(const QByteArray &json) {
         fail(tr("The status was not JSON."), parseError.errorString());
         return;
     }
+    const QString window = document.object().value(QStringLiteral("window")).toString();
+    if (!window.isEmpty() && window != m_boardWindow)
+        return;
     QVariantList providers;
     for (const QJsonValue &value : document.object().value("providers").toArray()) {
         if (!value.isObject())
@@ -521,11 +572,39 @@ void Backend::applyStatus(const QByteArray &json) {
                 continue;
             switchTo.append(QVariantMap{{"id", id}, {"name", targetName}});
         }
-        providers.append(QVariantMap{{"id", provider.value("id").toString()},
+        const QString id = provider.value("id").toString();
+        QString state = provider.value("state").toString();
+        const QString pill = provider.value("pill").toString();
+        if (state.isEmpty())
+            state = stateForPill(pill);
+        QString iconId = provider.value("iconId").toString();
+        if (iconId.isEmpty())
+            iconId = iconIdForProvider(id);
+        QVariantMap metrics;
+        if (provider.value("metrics").isObject()) {
+            const QJsonObject object = provider.value("metrics").toObject();
+            metrics.insert(QStringLiteral("present"), true);
+            metrics.insert(QStringLiteral("calls"), object.value("calls").toInt(0));
+            metrics.insert(QStringLiteral("errorRate"), jsonText(object.value("errorRate")));
+            metrics.insert(QStringLiteral("median"), jsonText(object.value("median")));
+            metrics.insert(QStringLiteral("slow"), jsonText(object.value("slow")));
+            metrics.insert(QStringLiteral("lastSeen"), jsonText(object.value("lastSeen")));
+        }
+        QString learningText;
+        if (provider.value("learning").isObject())
+            learningText = provider.value("learning").toObject().value("text").toString();
+        providers.append(QVariantMap{{"id", id},
                                      {"name", name},
-                                     {"pill", provider.value("pill").toString()},
+                                     {"iconId", iconId},
+                                     {"maker", provider.value("maker").toString()},
+                                     {"model", provider.value("model").toString()},
+                                     {"state", state},
+                                     {"pill", pill},
                                      {"sentence", provider.value("sentence").toString()},
                                      {"hint", provider.value("hint").toString()},
+                                     {"status", provider.value("status").toString()},
+                                     {"learningText", learningText},
+                                     {"metrics", metrics},
                                      {"switchTo", switchTo}});
     }
     const QJsonValue preferenceValue = document.object().value("preference");
@@ -538,6 +617,7 @@ void Backend::applyStatus(const QByteArray &json) {
     m_summary = document.object().value("summary").toString();
     m_providers = providers;
     m_preference = preference;
+    m_cardsWindow = window.isEmpty() ? m_boardWindow : window;
     m_error.clear();
     m_detail.clear();
     emit boardChanged();

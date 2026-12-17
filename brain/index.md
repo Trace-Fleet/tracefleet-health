@@ -6,6 +6,7 @@
 - [[codebase/ci]]
 - [[codebase/claude-code-otlp]]
 - [[codebase/codex-otlp]]
+- [[codebase/fleet-health-board]]
 - [[codebase/grok-otlp]]
 - [[codebase/lgtm-tempo-live-store]]
 - [[codebase/omarchy-plugin]]

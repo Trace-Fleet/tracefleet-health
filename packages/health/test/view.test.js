@@ -140,6 +140,37 @@ test("details use plain labels with help, and no user-facing text says p50, p95 
   assert.doesNotMatch(JSON.stringify(result), /p50|p95|ttft/i);
 });
 
+test("metrics count the window, the error rate, reply times, and the latest call", () => {
+  const healthy = card(view([...baseline(30), ...current(10)]), "anthropic");
+  assert.equal(healthy.metrics.calls, 10);
+  assert.equal(healthy.metrics.errorRate, "0%");
+  assert.equal(healthy.metrics.median, "1.0 s");
+  assert.equal(healthy.metrics.slow, "1.0 s");
+  assert.equal(healthy.metrics.lastSeen, "just now");
+
+  const mixed = card(view([...baseline(30), ...current(5), ...current(5, { ok: false, durationMs: null, ttftMs: null })]), "anthropic");
+  assert.equal(mixed.metrics.calls, 10);
+  assert.equal(mixed.metrics.errorRate, "50%");
+  assert.equal(mixed.metrics.median, "1.0 s");
+
+  const down = card(view([...baseline(30), ...current(3, { ok: false, durationMs: null, ttftMs: null })]), "anthropic");
+  assert.equal(down.metrics.calls, 3);
+  assert.equal(down.metrics.errorRate, "100%");
+  assert.equal(down.metrics.median, null);
+  assert.equal(down.metrics.slow, null);
+
+  const quiet = card(view(baseline(30)), "anthropic");
+  assert.equal(quiet.state, "idle");
+  assert.equal(quiet.metrics.calls, 0);
+  assert.equal(quiet.metrics.errorRate, null);
+  assert.equal(quiet.metrics.median, null);
+  assert.equal(quiet.metrics.lastSeen, "2 d ago");
+
+  const unseen = card(view([]), "google");
+  assert.equal(unseen.metrics.calls, 0);
+  assert.equal(unseen.metrics.lastSeen, null);
+});
+
 test("a provider card leads with its worst model, then the busiest, and counts the others", () => {
   const worst = card(view([...baseline(30), ...current(9), ...baseline(30, { model: "claude-opus-5-5" }), ...current(3, { model: "claude-opus-5-5", durationMs: 1600 })]), "anthropic");
   assert.equal(worst.model, "claude-opus-5-5");

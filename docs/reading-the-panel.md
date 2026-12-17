@@ -66,3 +66,19 @@ After that, a card turns:
 | Failing | 25% or more of calls fail, or slow replies or the time to start answering reach 2 times their normal value. |
 
 Speed counts only when the window has at least 3 calls. Failures always count, even with one call. A provider with no calls in the window shows **Still learning** if it has some history but not enough. Otherwise it shows **Not reporting**.
+
+## The Fleet Health window
+
+The Board tab in the Fleet Health app reads the same `status` JSON as this panel. **15m**, **1h**, and **1d** sit beside the summary. **Refresh** is in the window toolbar. The cards use the same pills and sentences as the panel.
+
+The Board lays the cards in two columns when the window is wide, and one column when it is narrow. A card shows the vendor mark, the pill, the sentence, and, when the payload has them:
+
+| Label | Meaning |
+| --- | --- |
+| Calls | Calls in the selected window. |
+| Error rate | Share of those calls that failed. |
+| Typical reply | Half of replies finish faster than this. |
+| Slow replies | 1 in 20 replies takes longer than this. |
+| Last seen | When the newest stored call for that provider arrived. **Not seen yet** means the store has none. |
+
+A card with no calls in the window still shows Calls as 0, Last seen when a call exists outside the window, and the learning line when the provider is still learning. **Switch** and **Clear** follow the same rules as the panel, and Switch is judged in the window the Board is showing.

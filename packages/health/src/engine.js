@@ -61,6 +61,14 @@ function judge(rule, current, baseline, learning) {
   return { metric: rule.metric, level: grade(value / base, rule), value, limit: base };
 }
 
+function latestAt(calls) {
+  let latest = null;
+  for (const call of calls) {
+    if (latest === null || call.atMs > latest) latest = call.atMs;
+  }
+  return latest;
+}
+
 function spark(calls, startMs, windowMs, buckets) {
   const width = windowMs / buckets;
   return Array.from({ length: buckets }, (_, i) => {
@@ -75,7 +83,15 @@ function modelHealth(model, calls, nowMs, windowMs, policy) {
   const current = stats(inWindow);
   const baseline = stats(calls.filter((c) => c.atMs > windowStart - policy.baselineMs && c.atMs <= windowStart));
   const learning = baseline.successes < policy.minBaselineSuccesses;
-  const health = { model, learning, verdicts: [], current, baseline, spark: spark(inWindow, windowStart, windowMs, policy.sparkBuckets) };
+  const health = {
+    model,
+    learning,
+    verdicts: [],
+    current,
+    baseline,
+    spark: spark(inWindow, windowStart, windowMs, policy.sparkBuckets),
+    lastSeenMs: latestAt(calls),
+  };
   if (current.calls === 0) return { ...health, state: learning && baseline.calls > 0 ? "learning" : "idle" };
   const unjudged = learning ? "learning" : "normal";
   const enoughCalls = current.calls >= policy.minCurrentCalls;
