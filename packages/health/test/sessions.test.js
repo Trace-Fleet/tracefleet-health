@@ -264,6 +264,36 @@ test("aggregateSessions clusters null session ids by provider time proximity", (
   assert.equal(snapshot.sessions.find((s) => s.sessionId === "shared").callCount, 2);
 });
 
+test("aggregateSessions uses the latest completed model on a synthetic session", () => {
+  const snapshot = aggregateSessions(
+    [
+      call({
+        provider: "openai",
+        sessionId: null,
+        atMs: NOW - 3 * MINUTE,
+        durationMs: 100,
+        model: "gpt-6-luna",
+        inputTokens: null,
+        outputTokens: null,
+        cacheReadTokens: null,
+        cacheCreationTokens: null,
+      }),
+      call({
+        provider: "openai",
+        sessionId: null,
+        atMs: NOW - 2 * MINUTE,
+        durationMs: 100,
+        model: "gpt-6.3-astra",
+        inputTokens: 10,
+        outputTokens: 0,
+      }),
+    ],
+    { nowMs: NOW, range: "24h" },
+  );
+  assert.equal(snapshot.sessionCount, 1);
+  assert.equal(snapshot.sessions[0].model, "gpt-6.3-astra");
+});
+
 test("aggregateSessions does not treat each null-session call as its own session", () => {
   const many = Array.from({ length: 20 }, (_, i) =>
     call({

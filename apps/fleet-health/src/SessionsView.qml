@@ -42,11 +42,14 @@ Item {
     function costLabel(row) {
         if (!row.cost || row.cost.kind === "unpriced")
             return qsTr("unpriced")
-        var label = formatUsd(row.cost.usd)
+        return formatUsd(row.cost.usd)
+    }
+
+    function unpricedHint(row) {
         var unpriced = Number(row.unpricedTokens || 0)
-        if (unpriced > 0)
-            label += " · " + formatTokens(unpriced) + " " + qsTr("unpriced")
-        return label
+        if (!row.cost || row.cost.kind === "unpriced" || unpriced <= 0)
+            return ""
+        return formatTokens(unpriced) + " " + qsTr("unpriced")
     }
 
     function statusColor(status) {
@@ -191,10 +194,24 @@ Item {
                             horizontalAlignment: Text.AlignRight
                         }
 
-                        Label {
-                            Layout.preferredWidth: 72
-                            text: root.costLabel(modelData)
-                            horizontalAlignment: Text.AlignRight
+                        ColumnLayout {
+                            Layout.preferredWidth: 96
+                            spacing: 0
+                            Label {
+                                Layout.fillWidth: true
+                                text: root.costLabel(modelData)
+                                horizontalAlignment: Text.AlignRight
+                                elide: Text.ElideRight
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                visible: root.unpricedHint(modelData) !== ""
+                                text: root.unpricedHint(modelData)
+                                color: theme.colors.muted || theme.foreground
+                                font.pixelSize: 11
+                                horizontalAlignment: Text.AlignRight
+                                elide: Text.ElideRight
+                            }
                         }
 
                         Label {

@@ -234,8 +234,6 @@ export function aggregateSessions(
   for (const cluster of clusterUnattributedCalls(unattributed, unattributedGapMs)) {
     const key = { id: cluster.id, sessionId: null, synthetic: true };
     const group = newGroup(key, cluster.calls[0]);
-    group.startMs = cluster.startMs;
-    group.lastActivityMs = cluster.lastActivityMs;
     groups.set(key.id, group);
     for (const call of cluster.calls) absorbCall(group, call, absorbOpts);
   }
