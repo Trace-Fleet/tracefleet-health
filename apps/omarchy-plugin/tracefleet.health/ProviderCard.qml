@@ -11,14 +11,19 @@ Rectangle {
   property bool expanded: false
   property var colorFor
   property var strings
+  property bool confirming: false
 
   signal toggled()
+  signal switchRequested()
+  signal switchConfirmed()
+  signal switchCancelled()
 
   readonly property color roleColor: root.colorFor(root.card.dot.color)
   readonly property color muted: Util.alpha(Commons.Color.popups.text, 0.62)
   readonly property color pillColor: root.card.dot.color === "muted" ? root.muted : root.roleColor
   readonly property int pad: Style.space(10)
   readonly property string subtitle: [root.card.maker, root.card.model, root.card.moreModels].filter(function(part) { return part !== "" }).join(" · ")
+  readonly property var switchTarget: root.card.switchTo && root.card.switchTo.length > 0 ? root.card.switchTo[0] : null
 
   implicitHeight: column.implicitHeight + root.pad * 2
   radius: Style.cornerRadius
@@ -159,6 +164,57 @@ Rectangle {
       text: root.card.hint
       color: root.muted
       font.pixelSize: Style.font.bodySmall
+    }
+
+    Row {
+      visible: root.switchTarget !== null && !root.confirming
+      spacing: Style.space(8)
+
+      Button {
+        objectName: "switch-" + root.card.id
+        text: root.strings.t("switch")
+        fontSize: Style.font.bodySmall
+        foreground: Commons.Color.popups.text
+        horizontalPadding: Style.space(8)
+        verticalPadding: Style.space(2)
+        onClicked: root.switchRequested()
+      }
+    }
+
+    Column {
+      visible: root.switchTarget !== null && root.confirming
+      width: parent.width
+      spacing: Style.space(6)
+
+      PlainText {
+        width: parent.width
+        text: root.switchTarget ? root.strings.t("confirmSwitch").arg(root.switchTarget.name) : ""
+        font.pixelSize: Style.font.bodySmall
+      }
+
+      Row {
+        spacing: Style.space(8)
+
+        Button {
+          objectName: "confirm-switch-" + root.card.id
+          text: root.strings.t("switch")
+          fontSize: Style.font.bodySmall
+          foreground: Commons.Color.popups.text
+          horizontalPadding: Style.space(8)
+          verticalPadding: Style.space(2)
+          onClicked: root.switchConfirmed()
+        }
+
+        Button {
+          objectName: "cancel-switch-" + root.card.id
+          text: root.strings.t("cancel")
+          fontSize: Style.font.bodySmall
+          foreground: Commons.Color.popups.text
+          horizontalPadding: Style.space(8)
+          verticalPadding: Style.space(2)
+          onClicked: root.switchCancelled()
+        }
+      }
     }
 
     Column {

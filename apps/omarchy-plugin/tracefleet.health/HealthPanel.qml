@@ -10,12 +10,27 @@ Column {
   property var view
   property string window: ""
   property var expanded: ({})
+  property var confirming: ({})
   property var colorFor
   property var strings
+  property string switchError: ""
 
   signal windowChosen(string window)
   signal cardToggled(string id, bool open)
   signal openApp()
+  signal switchRequested(string id)
+  signal switchConfirmed(string fromId, string toId, string reason)
+  signal switchCancelled(string id)
+  signal clearPreference()
+
+  function preferenceName() {
+    if (!root.view.preference) return ""
+    var id = root.view.preference.provider
+    for (var i = 0; i < root.view.providers.length; i++) {
+      if (root.view.providers[i].id === id) return root.view.providers[i].name
+    }
+    return id
+  }
 
   spacing: Style.space(8)
 
@@ -59,6 +74,36 @@ Column {
     color: root.view.ok ? Util.alpha(Commons.Color.popups.text, 0.75) : Commons.Color.urgent
   }
 
+  RowLayout {
+    visible: root.view.preference !== null
+    width: parent.width
+    spacing: Style.space(8)
+
+    PlainText {
+      Layout.fillWidth: true
+      text: root.strings.t("preference").arg(root.preferenceName())
+      font.pixelSize: Style.font.bodySmall
+    }
+
+    Button {
+      objectName: "clearPreference"
+      text: root.strings.t("clearPreference")
+      fontSize: Style.font.bodySmall
+      foreground: Commons.Color.popups.text
+      horizontalPadding: Style.space(8)
+      verticalPadding: Style.space(2)
+      onClicked: root.clearPreference()
+    }
+  }
+
+  PlainText {
+    visible: root.switchError !== ""
+    width: parent.width
+    text: root.strings.t("switchFailed").arg(root.switchError)
+    color: Commons.Color.urgent
+    font.pixelSize: Style.font.bodySmall
+  }
+
   Repeater {
     model: root.view.providers
 
@@ -69,7 +114,14 @@ Column {
       expanded: root.expanded[modelData.id] !== undefined ? root.expanded[modelData.id] : modelData.open
       colorFor: root.colorFor
       strings: root.strings
+      confirming: root.confirming[modelData.id] === true
       onToggled: root.cardToggled(modelData.id, expanded)
+      onSwitchRequested: root.switchRequested(modelData.id)
+      onSwitchConfirmed: {
+        var target = modelData.switchTo && modelData.switchTo.length > 0 ? modelData.switchTo[0] : null
+        if (target) root.switchConfirmed(modelData.id, target.id, modelData.hint)
+      }
+      onSwitchCancelled: root.switchCancelled(modelData.id)
     }
   }
 }

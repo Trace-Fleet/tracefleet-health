@@ -18,13 +18,20 @@ BarWidget {
   property bool popupOpen: false
   property bool panelQueued: false
   property var expanded: ({})
+  property var confirming: ({})
   property string themeGreen: ""
+  property string switchError: ""
+  property var switchCommand: ["tracefleet-health", "switch", "--show"]
 
   function close() { root.popupOpen = false }
 
   onPopupOpenChanged: {
     if (root.popupOpen) root.refreshPanel()
-    else root.expanded = ({})
+    else {
+      root.expanded = ({})
+      root.confirming = ({})
+      root.switchError = ""
+    }
   }
 
   function roleColor(role, fallback) {
@@ -50,6 +57,30 @@ BarWidget {
   function refreshPanel() {
     if (panelProc.running) root.panelQueued = true
     else panelProc.running = true
+  }
+
+  function askSwitch(id) {
+    var next = Object.assign({}, root.confirming)
+    next[id] = true
+    root.confirming = next
+  }
+
+  function cancelSwitch(id) {
+    var next = Object.assign({}, root.confirming)
+    delete next[id]
+    root.confirming = next
+  }
+
+  function runSwitch(fromId, toId, reason) {
+    root.switchError = ""
+    root.switchCommand = ["tracefleet-health", "switch", "--to", toId, "--from", fromId, "--reason", reason || "Confirmed switch.", "--source", "health-panel"]
+    if (!switchProc.running) switchProc.running = true
+  }
+
+  function clearPreference() {
+    root.switchError = ""
+    root.switchCommand = ["tracefleet-health", "switch", "--clear", "--source", "health-panel"]
+    if (!switchProc.running) switchProc.running = true
   }
 
   Translations { id: tr; directory: Qt.resolvedUrl("i18n") }
@@ -92,6 +123,24 @@ BarWidget {
   Process {
     id: appProc
     command: ["fleet-health"]
+  }
+
+  Process {
+    id: switchProc
+    command: root.switchCommand
+    stdout: StdioCollector { waitForEnd: true }
+    stderr: StdioCollector {
+      id: switchErr
+      waitForEnd: true
+    }
+    onExited: function(exitCode) {
+      if (exitCode !== 0) root.switchError = switchErr.text.trim() || ("tracefleet-health exited " + exitCode)
+      else {
+        root.confirming = ({})
+        root.refreshPanel()
+        if (!statusProc.running) statusProc.running = true
+      }
+    }
   }
 
   Process {
@@ -156,11 +205,17 @@ BarWidget {
         view: root.panelView
         window: root.window
         expanded: root.expanded
+        confirming: root.confirming
+        switchError: root.switchError
         colorFor: function(role) { return root.roleColor(role, Commons.Color.popups.text) }
         strings: tr
         onWindowChosen: function(window) { root.chooseWindow(window) }
         onCardToggled: function(id, open) { root.toggleCard(id, open) }
         onOpenApp: if (!appProc.running) appProc.running = true
+        onSwitchRequested: function(id) { root.askSwitch(id) }
+        onSwitchConfirmed: function(fromId, toId, reason) { root.runSwitch(fromId, toId, reason) }
+        onSwitchCancelled: function(id) { root.cancelSwitch(id) }
+        onClearPreference: root.clearPreference()
       }
     }
   }

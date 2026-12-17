@@ -2,5 +2,11 @@
   "openApp": "Open",
   "unavailable": "Fleet health unavailable: %1",
   "details": "Details",
-  "hideDetails": "Hide details"
+  "hideDetails": "Hide details",
+  "switch": "Switch",
+  "confirmSwitch": "Confirm switch to %1",
+  "cancel": "Cancel",
+  "clearPreference": "Clear",
+  "preference": "Chief-of-staff prefers %1",
+  "switchFailed": "Could not switch: %1"
 }

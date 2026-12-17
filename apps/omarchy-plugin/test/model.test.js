@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("../tracefleet.health/Model.js", import.meta.url), "utf8");
-const Model = vm.runInNewContext(`${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry })`);
+const Model = vm.runInNewContext(`${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget })`);
 
 function plainObject(value) {
   return JSON.parse(JSON.stringify(value));
@@ -40,6 +40,7 @@ const codex = {
   details: [{ label: "Typical reply", value: "2.1 s", help: "Half of replies finish faster than this." }],
   status: "OpenAI status: degraded since 8:05. It's them, not you.",
   hint: "Claude is working normally.",
+  switchTo: [{ id: "anthropic", name: "Claude" }],
 };
 
 const grok = {
@@ -56,6 +57,7 @@ const grok = {
   learning: { seen: 3, needed: 20, text: "Seen 3 of 20 successful calls" },
   status: null,
   hint: null,
+  switchTo: [],
 };
 
 test("parseStatus keeps the bar dot, the popup header and every card as sent", () => {
@@ -68,11 +70,27 @@ test("parseStatus keeps the bar dot, the popup header and every card as sent", (
   assert.equal(result.summary, "1 of 4 providers slower than usual");
   assert.equal(result.window, "15m");
   assert.deepEqual(result.windows, ["15m", "1h", "1d"]);
-  const { state, ...shown } = codex;
-  assert.deepEqual(result.providers[0], { ...shown, moreModels: "+1 model" });
+  assert.deepEqual(result.providers[0], { ...codex, moreModels: "+1 model" });
   assert.deepEqual(result.providers[1].learning, { seen: 3, needed: 20, text: "Seen 3 of 20 successful calls" });
   assert.equal(result.providers[1].spark, null);
   assert.equal(result.providers[1].status, "");
+  assert.equal(result.preference, null);
+});
+
+test("parseStatus keeps a version 1 preference and the first healthy switch target", () => {
+  const preference = {
+    version: 1,
+    provider: "xai",
+    from: "openai",
+    setAt: "2026-12-17T20:10:00.000Z",
+    source: "health-panel",
+    reason: "Codex is failing; Grok is working normally.",
+  };
+  const result = plainObject(Model.parseStatus(status({ preference, providers: [codex] })));
+  assert.deepEqual(result.preference, preference);
+  assert.deepEqual(plainObject(Model.switchTarget(result.providers[0])), { id: "anthropic", name: "Claude" });
+  assert.equal(Model.parseStatus(status({ preference: { ...preference, version: 2 } })).preference, null);
+  assert.equal(Model.switchTarget({ switchTo: [] }), null);
 });
 
 test("parseStatus reports output that is not status JSON", () => {
