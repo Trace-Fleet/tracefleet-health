@@ -123,7 +123,7 @@ test("an oversized feed is unavailable", async (t) => {
   assert.deepEqual(result, { anthropic: null });
 });
 
-test("a feed whose connection drops partway is unavailable", async (t) => {
+test("a feed whose connection drops partway is unavailable", { timeout: 2000 }, async (t) => {
   const server = await feedServer((_, response) => {
     response.writeHead(200, { "content-length": "5000" });
     response.write("{", () => setTimeout(() => response.destroy(), 20));
@@ -132,6 +132,19 @@ test("a feed whose connection drops partway is unavailable", async (t) => {
   const dir = join(await mkdtemp(join(tmpdir(), "tfh-feeds-")), "feeds");
   const result = await providerStatuses([provider(server.url)], { dir, nowMs: NOW });
   assert.deepEqual(result, { anthropic: null });
+});
+
+test("a feed that stalls after headers gives up after the timeout", async (t) => {
+  const server = await feedServer((_, response) => {
+    response.writeHead(200, { "content-length": "100" });
+    response.write("{");
+  });
+  t.after(server.close);
+  const dir = join(await mkdtemp(join(tmpdir(), "tfh-feeds-")), "feeds");
+  const started = performance.now();
+  const result = await providerStatuses([provider(server.url)], { dir, nowMs: NOW, policy: { ...FEED_POLICY, timeoutMs: 300 } });
+  assert.deepEqual(result, { anthropic: null });
+  assert.ok(performance.now() - started < 1500, `took ${performance.now() - started} ms`);
 });
 
 test("providers without a feed are skipped", async () => {
