@@ -157,6 +157,12 @@ function switchConfirmVisible(confirming) {
   return confirming === true
 }
 
+function switchErrorAfterExit(exitCode, stderrText, exitFallback) {
+  if (exitCode === 0) return ""
+  var text = String(stderrText || "").trim()
+  return text !== "" ? text : String(exitFallback || "")
+}
+
 function glyph(dot) {
   return dot.hollow ? "○" : "●"
 }

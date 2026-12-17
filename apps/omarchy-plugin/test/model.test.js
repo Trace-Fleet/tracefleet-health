@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("../tracefleet.health/Model.js", import.meta.url), "utf8");
-const Model = vm.runInNewContext(`${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget, switchConfirmVisible })`);
+const Model = vm.runInNewContext(`${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget, switchConfirmVisible, switchErrorAfterExit })`);
 
 function plainObject(value) {
   return JSON.parse(JSON.stringify(value));
@@ -183,6 +183,13 @@ test("confirmation stays visible when the switch target disappears", () => {
   assert.equal(Model.switchTarget({ switchTo: [] }), null);
   const card = readFileSync(new URL("../tracefleet.health/ProviderCard.qml", import.meta.url), "utf8");
   assert.match(card, /visible: Model\.switchConfirmVisible\(root\.confirming\)/);
+});
+
+test("a successful queued Switch or Clear clears an earlier switch failure", () => {
+  assert.equal(Model.switchErrorAfterExit(1, "Cannot switch to Grok: it is failing.\n", "tracefleet-health exited 1"), "Cannot switch to Grok: it is failing.");
+  assert.equal(Model.switchErrorAfterExit(0, "Cannot switch to Grok: it is failing.\n", "tracefleet-health exited 1"), "");
+  const bar = readFileSync(new URL("../tracefleet.health/BarWidget.qml", import.meta.url), "utf8");
+  assert.match(bar, /switchErrorAfterExit/);
 });
 
 test("a later Switch or Clear waits for the in-flight switch process", () => {

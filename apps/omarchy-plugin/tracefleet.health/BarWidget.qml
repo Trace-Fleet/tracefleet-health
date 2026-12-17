@@ -77,6 +77,7 @@ BarWidget {
       root.switchQueue = root.switchQueue.concat([command])
       return
     }
+    root.switchError = ""
     root.switchCommand = command
     switchProc.running = true
   }
@@ -142,8 +143,8 @@ BarWidget {
       waitForEnd: true
     }
     onExited: function(exitCode) {
-      if (exitCode !== 0) root.switchError = switchErr.text.trim() || ("tracefleet-health exited " + exitCode)
-      else {
+      root.switchError = Model.switchErrorAfterExit(exitCode, switchErr.text, "tracefleet-health exited " + exitCode)
+      if (exitCode === 0) {
         root.confirming = ({})
         root.refreshPanel()
         if (!statusProc.running) statusProc.running = true
