@@ -741,6 +741,7 @@ private slots:
         auto *empty = item(window->contentItem(), "empty");
         QVERIFY(empty);
         QVERIFY(empty->isVisible());
+        QCOMPARE(empty->property("color").value<QColor>(), theme.colors().value("yellow").value<QColor>());
 
         backend.applyStatus(R"({"summary":"1 of 4 providers failing","providers":[{"name":"Grok","pill":"Failing","sentence":"The only call failed."}]})");
         auto *summary = item(window->contentItem(), "summary");
@@ -749,6 +750,10 @@ private slots:
         QTRY_VERIFY(item(window->contentItem(), "providerName"));
         QCOMPARE(item(window->contentItem(), "providerName")->property("text").toString(),
                  QString("Grok  ·  Failing"));
+        auto *sentence = item(window->contentItem(), "providerSentence");
+        QVERIFY(sentence);
+        QCOMPARE(sentence->property("text").toString(), QString("The only call failed."));
+        QCOMPARE(sentence->property("color").value<QColor>(), theme.colors().value("yellow").value<QColor>());
 
         // The caption reads on the accent: black on the fallback yellow.
         auto *button = item(window->contentItem(), "refreshButton");

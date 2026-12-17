@@ -19,6 +19,7 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+    readonly property color boardNote: theme.light ? theme.foreground : theme.colors.yellow
 
     Shortcut { sequence: "?"; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Q"; onActivated: Qt.quit() }
@@ -134,7 +135,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     visible: backend.providers.length === 0 && backend.error === ""
                     text: qsTr("No provider is reporting.")
-                    color: theme.colors.muted || theme.foreground
+                    color: win.boardNote
                     wrapMode: Text.Wrap
                 }
 
@@ -153,7 +154,7 @@ ApplicationWindow {
                     visible: backend.detail !== ""
                     text: backend.detail
                     wrapMode: Text.Wrap
-                    color: theme.colors.muted || theme.foreground
+                    color: win.boardNote
                 }
 
                 ListView {
@@ -183,10 +184,11 @@ ApplicationWindow {
                                 font.pixelSize: 18
                             }
                             Label {
+                                objectName: "providerSentence"
                                 width: parent.width
                                 text: modelData.sentence
                                 elide: Text.ElideRight
-                                color: theme.colors.muted || theme.foreground
+                                color: win.boardNote
                             }
                         }
                     }
