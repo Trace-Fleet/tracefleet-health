@@ -141,10 +141,11 @@ export function aggregateUsage(calls, { range = "24h", provider = "all", nowMs, 
       byType.cacheRead.tokens += tokens.cachedInput;
       byType.cacheWrite.tokens += tokens.cacheCreation;
       byType.output.tokens += tokens.output;
-      byType.input.costUsd += (tokens.uncachedInput / 1_000_000) * rates.inputPerMTok;
-      byType.cacheRead.costUsd += (tokens.cachedInput / 1_000_000) * rates.cacheReadPerMTok;
-      byType.cacheWrite.costUsd += (tokens.cacheCreation / 1_000_000) * rates.cacheWritePerMTok;
-      byType.output.costUsd += (tokens.output / 1_000_000) * rates.outputPerMTok;
+      byType.input.costUsd += tokens.uncachedInput > 0 ? (tokens.uncachedInput / 1_000_000) * rates.inputPerMTok : 0;
+      byType.cacheRead.costUsd += tokens.cachedInput > 0 ? (tokens.cachedInput / 1_000_000) * rates.cacheReadPerMTok : 0;
+      byType.cacheWrite.costUsd +=
+        tokens.cacheCreation > 0 ? (tokens.cacheCreation / 1_000_000) * rates.cacheWritePerMTok : 0;
+      byType.output.costUsd += tokens.output > 0 ? (tokens.output / 1_000_000) * rates.outputPerMTok : 0;
       const savings = cacheSavingsUsd(tokens.cachedInput, rates);
       if (savings !== null) {
         savingsSum += savings;

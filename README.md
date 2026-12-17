@@ -80,6 +80,8 @@ export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4320
 
 Claude Code calls are stored with provider `anthropic`, Grok calls with `xai` and Antigravity calls with `google`. Antigravity calls show on the Gemini card. Codex calls are stored from `codex.sse_event` logs with provider `openai`, including token counts for the Usage view.
 
+The Usage view cost is an **API estimate** from `packages/health/src/pricing.js`, not the tool-reported `costUsd`. Rates are keyed by the exact model id the collector stores (for example `grok-4.7`, `claude-opus-5-5`, `gemini-4-neon`). Vendor pages are listed in `PRICING.sources`. Models or cache fields the vendor page does not list stay out of the table and show as unpriced.
+
 Point Codex CLI at the relay in `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`):
 
 ```toml
