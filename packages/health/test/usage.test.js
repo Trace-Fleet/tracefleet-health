@@ -12,7 +12,7 @@ import {
   windowSpanMs,
   windowTitle,
 } from "../src/limits.js";
-import { costUsdForTokens, modelRates, PRICING } from "../src/pricing.js";
+import { costUsdForTokens, modelRates, ratesForCall, PRICING } from "../src/pricing.js";
 import { iconIdForProvider } from "../src/provider-icons.js";
 import { parseCall } from "../src/store.js";
 
@@ -90,10 +90,147 @@ test("callTokens splits cache read, cache write, uncached input and output", () 
 test("pricing table prices known models and leaves unknown models unpriced", () => {
   const rates = modelRates("claude-haiku-5-5");
   assert.equal(costUsdForTokens({ uncachedInput: 1_000_000, cachedInput: 0, cacheCreation: 0, output: 0 }, rates), 0.1);
-  assert.equal(modelRates("grok-4.7"), null);
+  assert.ok(modelRates("grok-4.7"));
+  assert.ok(modelRates("gemini-4-neon"));
+  assert.equal(modelRates("fanout-test-model"), null);
+  assert.equal(modelRates("grok-4.7-latest"), null);
   const host = new URL(PRICING.sourceUrl).hostname;
   assert.equal(host === "platform.claude.com" || host.endsWith(".anthropic.com") || host === "anthropic.com", true);
-  assert.equal(PRICING.asOf, "2026-12-16");
+  assert.equal(PRICING.asOf, "2026-12-17");
+  assert.equal(
+    PRICING.sources.some((url) => {
+      const parsed = new URL(url);
+      return parsed.origin === "https://docs.grok.com" && parsed.pathname === "/developers/pricing";
+    }),
+    true,
+  );
+  assert.equal(
+    PRICING.sources.some((url) => {
+      const parsed = new URL(url);
+      return parsed.origin === "https://ai.google.dev" && parsed.pathname === "/gemini-api/docs/pricing";
+    }),
+    true,
+  );
+});
+
+test("Usage cost prices a Grok, Claude, and Gemini call from the vendor table", () => {
+  const snapshot = aggregateUsage(
+    [
+      call({
+        provider: "xai",
+        model: "grok-4.7",
+        inputTokens: 100_000,
+        cacheReadTokens: 0,
+        outputTokens: 100_000,
+        cacheCreationTokens: 0,
+        sessionId: "grok",
+      }),
+      call({
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        inputTokens: 1_000_000,
+        cacheReadTokens: 0,
+        outputTokens: 0,
+        cacheCreationTokens: 0,
+        sessionId: "claude",
+        atMs: NOW - 120_000,
+      }),
+      call({
+        provider: "google",
+        model: "gemini-4-neon",
+        inputTokens: 1_000_000,
+        cacheReadTokens: 0,
+        outputTokens: 0,
+        cacheCreationTokens: 0,
+        sessionId: "gemini",
+        atMs: NOW - 180_000,
+      }),
+    ],
+    { range: "24h", nowMs: NOW },
+  );
+
+  const grok = snapshot.breakdown.find((row) => row.model === "grok-4.7");
+  const claude = snapshot.breakdown.find((row) => row.model === "claude-opus-5-5");
+  const gemini = snapshot.breakdown.find((row) => row.model === "gemini-4-neon");
+  assert.equal(grok.cost.kind, "priced");
+  assert.ok(Math.abs(grok.cost.usd - (0.2 + 0.6)) < 1e-12);
+  assert.equal(claude.cost.kind, "priced");
+  assert.ok(Math.abs(claude.cost.usd - 4) < 1e-12);
+  assert.equal(gemini.cost.kind, "priced");
+  assert.ok(Math.abs(gemini.cost.usd - 3) < 1e-12);
+  assert.equal(snapshot.totalCost.kind, "priced");
+  assert.ok(Math.abs(snapshot.totalCost.usd - (0.8 + 4 + 3)) < 1e-12);
+});
+
+test("missing cache write rate leaves a call unpriced when cache creation tokens are present", () => {
+  const rates = modelRates("grok-4.7");
+  assert.equal(rates.cacheWritePerMTok, undefined);
+  assert.equal(
+    costUsdForTokens({ uncachedInput: 100, cachedInput: 0, cacheCreation: 50, output: 10 }, rates),
+    null,
+  );
+  assert.ok(
+    costUsdForTokens({ uncachedInput: 100, cachedInput: 20, cacheCreation: 0, output: 10 }, rates) > 0,
+  );
+});
+
+test("Grok prompts at or above 200k use official long-context rates", () => {
+  const shortCall = call({
+    provider: "xai",
+    model: "grok-4.7",
+    inputTokens: 199_999,
+    cacheReadTokens: 0,
+    outputTokens: 0,
+    cacheCreationTokens: 0,
+  });
+  const longCall = call({
+    provider: "xai",
+    model: "grok-4.7",
+    inputTokens: 200_000,
+    cacheReadTokens: 0,
+    outputTokens: 0,
+    cacheCreationTokens: 0,
+  });
+  assert.equal(ratesForCall(shortCall).inputPerMTok, 2);
+  assert.equal(ratesForCall(longCall).inputPerMTok, 4);
+  const snapshot = aggregateUsage([longCall], { range: "24h", nowMs: NOW });
+  assert.equal(snapshot.totalCost.kind, "priced");
+  assert.ok(Math.abs(snapshot.totalCost.usd - 0.8) < 1e-12);
+});
+
+test("mixed priced and unpriced calls are partial, not a $0 byType lie", () => {
+  const snapshot = aggregateUsage(
+    [
+      call({
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        inputTokens: 1_000_000,
+        cacheReadTokens: 0,
+        outputTokens: 0,
+        cacheCreationTokens: 0,
+        sessionId: "priced",
+      }),
+      call({
+        provider: "google",
+        model: "gemini-4-neon",
+        inputTokens: 1_000_000,
+        cacheReadTokens: 0,
+        outputTokens: 0,
+        cacheCreationTokens: 100_000,
+        sessionId: "unpriced",
+        atMs: NOW - 120_000,
+      }),
+    ],
+    { range: "24h", nowMs: NOW },
+  );
+  assert.equal(snapshot.totalCost.kind, "partial");
+  assert.ok(Math.abs(snapshot.totalCost.usd - 4) < 1e-12);
+  assert.equal(snapshot.totalCost.unpricedTokens, 1_100_000);
+  assert.equal(snapshot.byType.input.costUsd, null);
+  assert.equal(snapshot.byType.cacheWrite.costUsd, null);
+  assert.equal(snapshot.byType.cacheWrite.tokens, 100_000);
+  assert.deepEqual(snapshot.pricing.sources, PRICING.sources);
+  assert.equal(snapshot.series[0].byProvider.google.costUsd, null);
 });
 
 test("Grok input tokens already include cache reads", () => {
@@ -228,19 +365,23 @@ test("aggregateUsage totals cost, cache savings, and per-vendor shares", () => {
   assert.equal(snapshot.totals.output, 1_000_500);
   assert.equal(snapshot.cacheSavingsUsd, (0.1 - 0.01) * 1);
   assert.equal(snapshot.totalCost.kind, "priced");
-  assert.ok(Math.abs(snapshot.totalCost.usd - (0.1 + 0.01 + 0.5)) < 1e-12);
-  assert.equal(snapshot.unpricedTokens, 1000);
+  const grokExpected = costUsdForTokens(
+    { uncachedInput: 500, cachedInput: 0, cacheCreation: 0, output: 500 },
+    modelRates("grok-4.7"),
+  );
+  assert.ok(Math.abs(snapshot.totalCost.usd - (0.1 + 0.01 + 0.5 + grokExpected)) < 1e-12);
+  assert.equal(snapshot.unpricedTokens, 0);
   assert.equal(snapshot.sessionCount, 2);
   assert.equal(snapshot.vendors.length, 2);
   const anthropic = snapshot.vendors.find((v) => v.provider === "anthropic");
   const xai = snapshot.vendors.find((v) => v.provider === "xai");
   assert.equal(anthropic.cost.kind, "priced");
-  assert.equal(xai.cost.kind, "unpriced");
-  assert.equal(xai.cost.tokens, 1000);
+  assert.equal(xai.cost.kind, "priced");
+  assert.ok(Math.abs(xai.cost.usd - grokExpected) < 1e-12);
   assert.equal(anthropic.share, anthropic.tokens.processed / snapshot.totals.processed);
   assert.equal(xai.share, xai.tokens.processed / snapshot.totals.processed);
-  assert.equal(anthropic.costShare, 1);
-  assert.equal(xai.costShare, 0);
+  assert.ok(Math.abs(anthropic.costShare - anthropic.cost.usd / snapshot.totalCost.usd) < 1e-12);
+  assert.ok(Math.abs(xai.costShare - xai.cost.usd / snapshot.totalCost.usd) < 1e-12);
   assert.equal(iconIdForProvider("anthropic"), "claude");
   assert.equal(anthropic.iconId, "claude");
   assert.equal(xai.iconId, "grok");
