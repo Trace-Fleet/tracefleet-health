@@ -435,6 +435,37 @@ private slots:
         qunsetenv("FLEET_HEALTH_ICON_ASSETS");
     }
 
+    void laterSwitchActionsRunAfterTheInFlightSwitch() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("switch-queue");
+        const QString log = dir.filePath("log");
+        QVERIFY(write(script, QByteArray("#!/bin/bash\n"
+                                         "if [ \"$1\" = switch ]; then\n"
+                                         "  echo \"$*\" >> '")
+                                  + log.toUtf8()
+                                  + "'\n"
+                                    "  sleep 0.3\n"
+                                    "  echo '{}'\n"
+                                    "  exit 0\n"
+                                    "fi\n"
+                                    "echo '{\"summary\":\"ok\",\"providers\":[]}'\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        Backend backend;
+        backend.switchProvider("openai", "xai", "Grok is working normally.");
+        QTest::qWait(50);
+        backend.clearPreference();
+        QTRY_VERIFY([&]() {
+            QFile file(log);
+            if (!file.open(QIODevice::ReadOnly))
+                return false;
+            const QString text = QString::fromUtf8(file.readAll());
+            return text.contains("--to xai") && text.contains("--clear");
+        }());
+        qunsetenv("FLEET_HEALTH_BIN");
+    }
+
     void reloadQueuedWhileStatusRunsAppliesTheLaterBoard() {
         QTemporaryDir dir;
         const QString script = dir.filePath("status-queue");

@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QProcess>
 #include <QString>
+#include <QList>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
@@ -109,6 +110,8 @@ signals:
 private:
     void fail(const QString &error, const QString &detail);
     void finishStatusRead();
+    void startSwitchCommand(const QStringList &args);
+    void runQueuedSwitch();
     void failUsage(const QString &error, const QString &detail);
     void failSessions(const QString &error, const QString &detail);
     void failSessionDetail(const QString &error, const QString &detail);
@@ -123,6 +126,7 @@ private:
     bool m_failedToStart = false;
     bool m_reloadQueued = false;
     bool m_switchFailedToStart = false;
+    QList<QStringList> m_switchQueue;
     bool m_usageFailedToStart = false;
     bool m_sessionsFailedToStart = false;
     bool m_sessionDetailFailedToStart = false;

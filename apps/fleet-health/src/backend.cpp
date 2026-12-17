@@ -63,6 +63,7 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
     connect(&m_switchProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         if (m_switchFailedToStart) {
             m_switchFailedToStart = false;
+            runQueuedSwitch();
             return;
         }
         const QByteArray err = m_switchProcess.readAllStandardError();
@@ -72,11 +73,13 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
             if (m_preferenceError.isEmpty())
                 m_preferenceError = tr("Could not switch provider.");
             emit boardChanged();
+            runQueuedSwitch();
             return;
         }
         m_preferenceError.clear();
         reload();
         emit boardChanged();
+        runQueuedSwitch();
     });
 
     connect(&m_usageProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
@@ -280,25 +283,36 @@ void Backend::reload() {
     m_process.start(m_program, {"status"});
 }
 
-void Backend::switchProvider(const QString &from, const QString &to, const QString &reason) {
-    if (to.isEmpty() || m_switchProcess.state() != QProcess::NotRunning)
+void Backend::startSwitchCommand(const QStringList &args) {
+    if (m_switchProcess.state() != QProcess::NotRunning) {
+        m_switchQueue.append(args);
         return;
+    }
     m_switchFailedToStart = false;
     m_preferenceError.clear();
+    m_switchProcess.start(m_program, args);
+}
+
+void Backend::runQueuedSwitch() {
+    if (m_switchQueue.isEmpty() || m_switchProcess.state() != QProcess::NotRunning)
+        return;
+    const QStringList args = m_switchQueue.takeFirst();
+    startSwitchCommand(args);
+}
+
+void Backend::switchProvider(const QString &from, const QString &to, const QString &reason) {
+    if (to.isEmpty())
+        return;
     QStringList args{"switch", "--to", to, "--source", "fleet-health-app"};
     if (!from.isEmpty())
         args << "--from" << from;
     if (!reason.isEmpty())
         args << "--reason" << reason;
-    m_switchProcess.start(m_program, args);
+    startSwitchCommand(args);
 }
 
 void Backend::clearPreference() {
-    if (m_switchProcess.state() != QProcess::NotRunning)
-        return;
-    m_switchFailedToStart = false;
-    m_preferenceError.clear();
-    m_switchProcess.start(m_program, {"switch", "--clear", "--source", "fleet-health-app"});
+    startSwitchCommand({"switch", "--clear", "--source", "fleet-health-app"});
 }
 
 void Backend::reloadUsage() {

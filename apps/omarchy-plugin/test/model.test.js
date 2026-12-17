@@ -176,3 +176,10 @@ test("the panel switch command judges the selected window", () => {
   const bar = readFileSync(new URL("../tracefleet.health/BarWidget.qml", import.meta.url), "utf8");
   assert.match(bar, /"switch", "--to".*"--window", root\.window/);
 });
+
+test("a later Switch or Clear waits for the in-flight switch process", () => {
+  const bar = readFileSync(new URL("../tracefleet.health/BarWidget.qml", import.meta.url), "utf8");
+  assert.match(bar, /switchQueue/);
+  assert.match(bar, /root\.switchQueue = root\.switchQueue\.concat\(\[command\]\)/);
+  assert.match(bar, /root\.startSwitch\(next\)/);
+});

@@ -22,6 +22,7 @@ BarWidget {
   property string themeGreen: ""
   property string switchError: ""
   property var switchCommand: ["tracefleet-health", "switch", "--show"]
+  property var switchQueue: []
 
   function close() { root.popupOpen = false }
 
@@ -71,16 +72,23 @@ BarWidget {
     root.confirming = next
   }
 
+  function startSwitch(command) {
+    if (switchProc.running) {
+      root.switchQueue = root.switchQueue.concat([command])
+      return
+    }
+    root.switchCommand = command
+    switchProc.running = true
+  }
+
   function runSwitch(fromId, toId, reason) {
     root.switchError = ""
-    root.switchCommand = ["tracefleet-health", "switch", "--to", toId, "--from", fromId, "--reason", reason || "Confirmed switch.", "--source", "health-panel", "--window", root.window]
-    if (!switchProc.running) switchProc.running = true
+    root.startSwitch(["tracefleet-health", "switch", "--to", toId, "--from", fromId, "--reason", reason || "Confirmed switch.", "--source", "health-panel", "--window", root.window])
   }
 
   function clearPreference() {
     root.switchError = ""
-    root.switchCommand = ["tracefleet-health", "switch", "--clear", "--source", "health-panel"]
-    if (!switchProc.running) switchProc.running = true
+    root.startSwitch(["tracefleet-health", "switch", "--clear", "--source", "health-panel"])
   }
 
   Translations { id: tr; directory: Qt.resolvedUrl("i18n") }
@@ -139,6 +147,11 @@ BarWidget {
         root.confirming = ({})
         root.refreshPanel()
         if (!statusProc.running) statusProc.running = true
+      }
+      if (root.switchQueue.length > 0) {
+        var next = root.switchQueue[0]
+        root.switchQueue = root.switchQueue.slice(1)
+        root.startSwitch(next)
       }
     }
   }
