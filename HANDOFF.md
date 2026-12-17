@@ -32,7 +32,7 @@ Spot when an AI provider the fleet depends on degrades, explain each incident, a
 ## Making sense of it
 - Provider scorecard: speed, reliability, cost per finished task, tool success.
 - Incident grouping with before and after comparison.
-- Fallback hints for the chief-of-staff, traced as decisions.
+- Fallback hints for the chief-of-staff, traced as decisions. Confirmed Switch writes `preferred-provider.json`; see `docs/preferred-provider.md`.
 - Detection of quiet model swaps behind an unchanged name.
 - Cost burned per incident.
 - Usage billing modes + API-equivalent pricing: `packages/health/src/billing.js` and `pricing.js` price stored model ids from vendor pages in `PRICING.sources` (Claude, OpenAI, xAI, Gemini). Plan mode keeps dollars secondary. Never guess a missing model or cache rate. Limits: Omarchy-first with TraceFleet read-only fallbacks in `limits-fallback.js`.

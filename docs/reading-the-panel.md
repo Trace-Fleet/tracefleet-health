@@ -52,6 +52,7 @@ A dash (–) means the tool does not report that value. For example, Grok Build 
 
 - **The provider's own status.** For example "OpenAI status: degraded since 8:05. It's them, not you." The line comes from the provider's public status page. It is left out if the status page cannot be reached.
 - **Who is working normally.** For example "Grok and Claude are working normally." Use it to decide which tool to switch to.
+- **Switch.** Asks you to confirm, then writes the preferred provider for Tracefleet's chief-of-staff. It only offers a provider whose card is Normal. After a preference is set, the panel shows it and **Clear** removes it.
 
 ## When a card changes state
 

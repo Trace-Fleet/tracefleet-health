@@ -54,4 +54,4 @@ Omarchy's usage files under `~/.local/state/omarchy/agents/usage/` are primary. 
 
 ## Will it switch to a healthy provider for me?
 
-Not yet. The panel tells you which providers are working normally. Switching is planned in [issue #7](https://github.com/Trace-Fleet/tracefleet-health/issues/7).
+Only after you confirm. On a Failing or Slower than usual card, **Switch** asks you to confirm, then records a preferred provider for Tracefleet's chief-of-staff. It never switches on its own, and it never switches to a provider that is amber, red, still learning, or not reporting. **Clear** removes the preference. A preference older than 24 hours is ignored.
