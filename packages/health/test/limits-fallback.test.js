@@ -19,6 +19,7 @@ import {
   readClaudeAccessToken,
   readCursorAccessTokenFromSecret,
   readGrokAccessToken,
+  readGrokTierLabel,
 } from "../src/limits-fallback.js";
 
 const NOW = Date.parse("2026-12-17T12:00:00Z");
@@ -186,7 +187,7 @@ test("collectCodexLimits reads the newest rollout rate_limits without tokens", a
   assert.equal(row.tierLabel, "Plus");
 });
 
-test("parseGrokBillingPayload builds weekly windows from credits JSON", () => {
+test("parseGrokBillingPayload builds weekly windows and treats omitted percent as zero", () => {
   const windows = parseGrokBillingPayload(
     {
       config: {
@@ -198,12 +199,49 @@ test("parseGrokBillingPayload builds weekly windows from credits JSON", () => {
   );
   assert.equal(windows[0].label, "Weekly");
   assert.ok(Math.abs(windows[0].percent - 0.22) < 1e-9);
+
+  const fresh = parseGrokBillingPayload(
+    {
+      config: {
+        currentPeriod: { type: "CREDITS_WEEK", end: "2026-12-23T00:00:00Z" },
+      },
+    },
+    null,
+  );
+  assert.equal(fresh.length, 1);
+  assert.equal(fresh[0].percent, 0);
+
+  const both = parseGrokBillingPayload(
+    {
+      config: {
+        creditUsagePercent: 10,
+        currentPeriod: { type: "CREDITS_WEEK", end: "2026-12-23T00:00:00Z" },
+      },
+    },
+    { config: { monthlyLimit: 100, used: 25, billingPeriodEnd: "2027-01-01T00:00:00Z" } },
+  );
+  assert.equal(both.map((w) => w.title).join(","), "Weekly,Monthly");
+  assert.equal(both[1].percent, 0.25);
 });
 
-test("collectGrokLimits uses mocked auth and billing fetch", async () => {
+test("readGrokTierLabel reads subscription_tier_display from settings_cache", () => {
+  assert.equal(
+    readGrokTierLabel({
+      payload: JSON.stringify({ settings: { subscription_tier_display: "SuperGrok Heavy" } }),
+    }),
+    "SuperGrok Heavy",
+  );
+  assert.equal(readGrokTierLabel({}), "");
+});
+
+test("collectGrokLimits uses mocked auth, settings cache, and billing fetch", async () => {
   const home = await mkdtemp(join(tmpdir(), "tfh-grok-"));
   await mkdir(join(home, ".grok"), { recursive: true });
   await writeFile(join(home, ".grok", "auth.json"), JSON.stringify({ "https://auth.x.ai::id": { key: "grok-secret" } }));
+  await writeFile(
+    join(home, ".grok", "settings_cache.json"),
+    JSON.stringify({ payload: JSON.stringify({ settings: { subscription_tier_display: "SuperGrok Heavy" } }) }),
+  );
   const fetchImpl = async (url, init) => {
     assert.equal(init.headers.Authorization, "Bearer grok-secret");
     if (String(url).includes("format=credits")) {
@@ -217,13 +255,18 @@ test("collectGrokLimits uses mocked auth and billing fetch", async () => {
         }),
       };
     }
-    return { ok: true, json: async () => ({ config: { monthlyLimit: 0, used: 0 } }) };
+    return {
+      ok: true,
+      json: async () => ({ config: { monthlyLimit: 100, used: 40, billingPeriodEnd: "2027-01-01T00:00:00Z" } }),
+    };
   };
   const row = await collectGrokLimits({ home, nowMs: NOW, fetchImpl });
   assert.equal(row.provider, "xai");
   assert.equal(row.source, "tracefleet");
   assert.equal(row.status, "ok");
+  assert.equal(row.tierLabel, "SuperGrok Heavy");
   assert.equal(row.weekly.percent, 0.22);
+  assert.equal(row.monthly.percent, 0.4);
 });
 
 test("parseGrokBotStatus and collectGrokBotLimits use keyring secret mock", async () => {
@@ -282,9 +325,22 @@ test("mergeVendorLimits keeps fresh Omarchy rows and fills fallbacks when needed
       NOW,
     ),
     parseLimitsRecord({ id: "grokbot", limits: [], usageStatusText: "Waiting for auth" }, NOW),
+    parseLimitsRecord(
+      {
+        id: "grok",
+        tierLabel: "SuperGrok Heavy",
+        limitsStale: true,
+        limits: [{ label: "Weekly", percent: 0.5, resetsAt: new Date(NOW + 86400_000).toISOString() }],
+      },
+      NOW,
+    ),
   ];
+  const home = await mkdtemp(join(tmpdir(), "tfh-merge-"));
+  await mkdir(join(home, ".grok"), { recursive: true });
+  await writeFile(join(home, ".grok", "auth.json"), JSON.stringify({ "https://auth.x.ai::id": { key: "grok-secret" } }));
   const merged = await mergeVendorLimits(omarchy, {
     nowMs: NOW,
+    home,
     secretLookup: async () => JSON.stringify({ accessToken: "cursor-secret" }),
     fetchImpl: async (url) => {
       if (String(url).includes("GetSandUsageStatus")) {
@@ -298,15 +354,32 @@ test("mergeVendorLimits keeps fresh Omarchy rows and fills fallbacks when needed
           }),
         };
       }
+      if (String(url).includes("format=credits")) {
+        return {
+          ok: true,
+          json: async () => ({
+            config: {
+              creditUsagePercent: 33,
+              currentPeriod: { type: "CREDITS_WEEK", end: "2026-12-23T00:00:00Z" },
+            },
+          }),
+        };
+      }
+      if (String(url).includes("cli-chat-proxy.grok.com")) {
+        return { ok: true, json: async () => ({ config: { monthlyLimit: 0, used: 0 } }) };
+      }
       throw new Error(`unexpected fetch ${url}`);
     },
-    home: await mkdtemp(join(tmpdir(), "tfh-merge-")),
   });
   const claude = merged.find((row) => row.provider === "anthropic");
   const bot = merged.find((row) => row.provider === "grokbot");
+  const grok = merged.find((row) => row.provider === "xai");
   assert.equal(claude.source, "omarchy");
   assert.equal(claude.status, "ok");
   assert.equal(bot.source, "tracefleet");
   assert.equal(bot.status, "ok");
   assert.equal(bot.weekly.percent, 0.12);
+  assert.equal(grok.source, "tracefleet");
+  assert.equal(grok.weekly.percent, 0.33);
+  assert.equal(grok.tierLabel, "SuperGrok Heavy");
 });

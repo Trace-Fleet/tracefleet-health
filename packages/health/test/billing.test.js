@@ -73,21 +73,32 @@ test("loadBillingOverrides reads config and ignores missing or invalid files", a
   await mkdir(join(dir, "empty"), { recursive: true });
 });
 
-test("presentVendorCost keeps API dollars secondary for plan billing", () => {
+test("presentVendorCost keeps plan primary even when models are unpriced", () => {
   assert.deepEqual(presentVendorCost({ billingMode: "plan", cost: { kind: "priced", usd: 1.25 }, tierLabel: "Pro" }), {
     billingMode: "plan",
     primaryKind: "plan",
     primaryLabel: "Pro",
     usd: null,
     apiEquivalentUsd: 1.25,
+    costKind: "priced",
+    partial: false,
+    unpricedTokens: 0,
     tierLabel: "Pro",
   });
+  assert.equal(
+    presentVendorCost({ billingMode: "plan", cost: { kind: "unpriced", tokens: 90 }, tierLabel: "Pro" }).primaryKind,
+    "plan",
+  );
+  assert.equal(
+    presentVendorCost({ billingMode: "plan", cost: { kind: "partial", usd: 1, unpricedTokens: 40 }, tierLabel: "Pro" }).partial,
+    true,
+  );
   assert.equal(presentVendorCost({ billingMode: "api", cost: { kind: "priced", usd: 2 } }).primaryLabel, "API spend");
   assert.equal(presentVendorCost({ billingMode: "local", cost: { kind: "priced", usd: 9 } }).primaryLabel, "no cost");
   assert.equal(presentVendorCost({ billingMode: "api", cost: { kind: "unpriced" } }).primaryKind, "unpriced");
 });
 
-test("presentTotalCost headlines by shared billing mode", () => {
+test("presentTotalCost headlines by shared billing mode without mislabeling mixed spend", () => {
   assert.equal(
     presentTotalCost({
       vendors: [{ billingMode: "plan" }, { billingMode: "plan" }],
@@ -102,11 +113,20 @@ test("presentTotalCost headlines by shared billing mode", () => {
     }).primaryLabel,
     "API spend",
   );
-  assert.equal(
-    presentTotalCost({
-      vendors: [{ billingMode: "plan" }, { billingMode: "api" }],
-      totalCost: { kind: "priced", usd: 3 },
-    }).headlineKind,
-    "mixed",
-  );
+  const mixed = presentTotalCost({
+    vendors: [
+      { billingMode: "plan", costPresentation: { apiEquivalentUsd: 1.5 } },
+      { billingMode: "api", costPresentation: { usd: 2 } },
+    ],
+    totalCost: { kind: "priced", usd: 3.5 },
+  });
+  assert.equal(mixed.headlineKind, "mixed");
+  assert.equal(mixed.usd, 3.5);
+  assert.equal(mixed.apiEquivalentUsd, 1.5);
+  const partial = presentTotalCost({
+    vendors: [{ billingMode: "api" }],
+    totalCost: { kind: "partial", usd: 2, unpricedTokens: 100 },
+  });
+  assert.equal(partial.partial, true);
+  assert.equal(partial.unpricedTokens, 100);
 });

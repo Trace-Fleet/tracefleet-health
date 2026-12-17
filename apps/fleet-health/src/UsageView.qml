@@ -38,37 +38,50 @@ Item {
         return usage.costPresentation || {}
     }
 
+    function withUnpricedNote(label, presentation) {
+        var unpriced = Number((presentation && presentation.unpricedTokens) || usage.unpricedTokens || 0)
+        var partial = presentation && presentation.partial === true
+        if (!partial && totalCost.kind !== "partial")
+            return label
+        if (unpriced > 0)
+            return label + "  ·  " + formatTokens(unpriced) + " " + qsTr("unpriced")
+        return label
+    }
+
     function costLabel() {
         var presentation = costPresentation()
         var kind = presentation.headlineKind || ""
         if (kind === "local")
             return qsTr("no cost")
-        if (kind === "unpriced" || totalCost.kind === "unpriced")
+        if (kind === "unpriced")
             return qsTr("unpriced")
         if (kind === "plan") {
             var planLabel = qsTr("Plan usage")
             if (presentation.apiEquivalentUsd != null)
                 planLabel += "  ·  " + qsTr("API-equivalent") + "  " + formatUsd(presentation.apiEquivalentUsd)
-            return planLabel
+            return withUnpricedNote(planLabel, presentation)
         }
         if (kind === "prepaid") {
-            if (presentation.usd == null)
-                return qsTr("Prepaid")
-            return qsTr("Prepaid") + "  ·  " + formatUsd(presentation.usd)
+            var prepaidLabel = qsTr("Prepaid")
+            if (presentation.usd != null)
+                prepaidLabel += "  ·  " + formatUsd(presentation.usd)
+            return withUnpricedNote(prepaidLabel, presentation)
         }
         if (kind === "api") {
-            if (presentation.usd == null && totalCost.usd == null)
-                return qsTr("API spend")
-            return qsTr("API spend") + "  ·  " + formatUsd(presentation.usd != null ? presentation.usd : totalCost.usd)
+            var apiLabel = qsTr("API spend")
+            if (presentation.usd != null)
+                apiLabel += "  ·  " + formatUsd(presentation.usd)
+            return withUnpricedNote(apiLabel, presentation)
         }
         if (kind === "mixed") {
-            if (presentation.apiEquivalentUsd != null)
-                return qsTr("Usage") + "  ·  " + qsTr("API-equivalent") + "  " + formatUsd(presentation.apiEquivalentUsd)
-            return qsTr("Usage")
+            var mixedLabel = qsTr("Usage")
+            if (presentation.usd != null)
+                mixedLabel += "  ·  " + formatUsd(presentation.usd)
+            return withUnpricedNote(mixedLabel, presentation)
         }
-        if (totalCost.usd == null)
+        if (totalCost.kind === "unpriced" || totalCost.usd == null)
             return qsTr("unpriced")
-        return qsTr("API-equivalent") + "  ·  " + formatUsd(totalCost.usd)
+        return withUnpricedNote(qsTr("Usage") + "  ·  " + formatUsd(totalCost.usd), presentation)
     }
 
     function headline() {
@@ -86,21 +99,24 @@ Item {
         var presentation = row.costPresentation || {}
         if (presentation.primaryKind === "local")
             return qsTr("no cost")
-        if (presentation.primaryKind === "unpriced" || (row.cost && row.cost.kind === "unpriced"))
-            return qsTr("unpriced")
         if (presentation.primaryKind === "plan") {
-            var label = presentation.primaryLabel || qsTr("Plan")
+            var planLabel = presentation.primaryLabel || qsTr("Plan")
             if (presentation.apiEquivalentUsd != null)
-                label += "  ·  " + qsTr("API-equivalent") + "  " + formatUsd(presentation.apiEquivalentUsd)
-            return label
+                planLabel += "  ·  " + qsTr("API-equivalent") + "  " + formatUsd(presentation.apiEquivalentUsd)
+            return withUnpricedNote(planLabel, presentation)
         }
         if (presentation.primaryKind === "prepaid") {
-            if (presentation.usd == null)
-                return qsTr("Prepaid")
-            return qsTr("Prepaid") + "  ·  " + formatUsd(presentation.usd)
+            var prepaidLabel = qsTr("Prepaid")
+            if (presentation.usd != null)
+                prepaidLabel += "  ·  " + formatUsd(presentation.usd)
+            return withUnpricedNote(prepaidLabel, presentation)
         }
-        if (presentation.primaryKind === "api")
-            return formatUsd(presentation.usd != null ? presentation.usd : (row.cost ? row.cost.usd : 0))
+        if (presentation.primaryKind === "unpriced")
+            return qsTr("unpriced")
+        if (presentation.primaryKind === "api") {
+            var apiLabel = presentation.usd != null ? formatUsd(presentation.usd) : qsTr("API spend")
+            return withUnpricedNote(apiLabel, presentation)
+        }
         if (row.cost && row.cost.kind === "unpriced")
             return qsTr("unpriced")
         return formatUsd(row.cost ? row.cost.usd : 0)
@@ -276,8 +292,11 @@ Item {
                         }
                         Label {
                             text: root.vendorAmount(modelData)
-                            Layout.preferredWidth: 96
+                            Layout.preferredWidth: 220
+                            Layout.maximumWidth: 280
                             horizontalAlignment: Text.AlignRight
+                            elide: Text.ElideRight
+                            wrapMode: Text.NoWrap
                         }
                         Label {
                             text: root.shareText(root.vendorShare(modelData))
@@ -524,7 +543,8 @@ Item {
                             Repeater {
                                 model: [
                                     { title: qsTr("Session"), window: modelData.session },
-                                    { title: qsTr("Weekly"), window: modelData.weekly }
+                                    { title: qsTr("Weekly"), window: modelData.weekly },
+                                    { title: qsTr("Monthly"), window: modelData.monthly }
                                 ]
                                 delegate: ColumnLayout {
                                     required property var modelData

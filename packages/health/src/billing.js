@@ -59,9 +59,16 @@ export async function loadBillingOverrides(configPath) {
   }
 }
 
-export function presentVendorCost({ billingMode, cost, tierLabel = "" } = {}) {
+function moneyFields(cost) {
   const kind = cost?.kind ?? "unpriced";
   const usd = typeof cost?.usd === "number" ? cost.usd : null;
+  const unpricedTokens =
+    kind === "partial" && typeof cost?.unpricedTokens === "number" ? cost.unpricedTokens : kind === "unpriced" ? (cost?.tokens ?? 0) : 0;
+  return { kind, usd, unpricedTokens, partial: kind === "partial" };
+}
+
+export function presentVendorCost({ billingMode, cost, tierLabel = "" } = {}) {
+  const { kind, usd, unpricedTokens, partial } = moneyFields(cost);
   const tier = String(tierLabel || "").trim();
 
   if (billingMode === "local") {
@@ -71,17 +78,9 @@ export function presentVendorCost({ billingMode, cost, tierLabel = "" } = {}) {
       primaryLabel: "no cost",
       usd: null,
       apiEquivalentUsd: null,
-      tierLabel: tier,
-    };
-  }
-
-  if (kind === "unpriced") {
-    return {
-      billingMode,
-      primaryKind: "unpriced",
-      primaryLabel: "unpriced",
-      usd: null,
-      apiEquivalentUsd: null,
+      costKind: kind,
+      partial: false,
+      unpricedTokens: 0,
       tierLabel: tier,
     };
   }
@@ -92,7 +91,10 @@ export function presentVendorCost({ billingMode, cost, tierLabel = "" } = {}) {
       primaryKind: "plan",
       primaryLabel: tier === "" ? "Plan" : tier,
       usd: null,
-      apiEquivalentUsd: usd,
+      apiEquivalentUsd: kind === "unpriced" ? null : usd,
+      costKind: kind,
+      partial,
+      unpricedTokens,
       tierLabel: tier,
     };
   }
@@ -102,8 +104,25 @@ export function presentVendorCost({ billingMode, cost, tierLabel = "" } = {}) {
       billingMode: "prepaid",
       primaryKind: "prepaid",
       primaryLabel: "Prepaid",
-      usd,
-      apiEquivalentUsd: usd,
+      usd: kind === "unpriced" ? null : usd,
+      apiEquivalentUsd: null,
+      costKind: kind,
+      partial,
+      unpricedTokens,
+      tierLabel: tier,
+    };
+  }
+
+  if (kind === "unpriced") {
+    return {
+      billingMode: billingMode === "api" ? "api" : billingMode || "api",
+      primaryKind: "unpriced",
+      primaryLabel: "unpriced",
+      usd: null,
+      apiEquivalentUsd: null,
+      costKind: "unpriced",
+      partial: false,
+      unpricedTokens,
       tierLabel: tier,
     };
   }
@@ -114,6 +133,9 @@ export function presentVendorCost({ billingMode, cost, tierLabel = "" } = {}) {
     primaryLabel: "API spend",
     usd,
     apiEquivalentUsd: null,
+    costKind: kind,
+    partial,
+    unpricedTokens,
     tierLabel: tier,
   };
 }
@@ -121,11 +143,18 @@ export function presentVendorCost({ billingMode, cost, tierLabel = "" } = {}) {
 export function presentTotalCost({ vendors, totalCost } = {}) {
   const list = Array.isArray(vendors) ? vendors : [];
   const modes = new Set(list.map((row) => row.billingMode).filter(Boolean));
-  const usd = typeof totalCost?.usd === "number" ? totalCost.usd : null;
-  const kind = totalCost?.kind ?? "unpriced";
+  const { kind, usd, unpricedTokens, partial } = moneyFields(totalCost);
 
   if (modes.size === 1 && modes.has("local")) {
-    return { headlineKind: "local", primaryLabel: "no cost", usd: null, apiEquivalentUsd: null };
+    return {
+      headlineKind: "local",
+      primaryLabel: "no cost",
+      usd: null,
+      apiEquivalentUsd: null,
+      costKind: kind,
+      partial: false,
+      unpricedTokens: 0,
+    };
   }
   if (modes.size === 1 && modes.has("plan")) {
     return {
@@ -133,6 +162,9 @@ export function presentTotalCost({ vendors, totalCost } = {}) {
       primaryLabel: "Plan usage",
       usd: null,
       apiEquivalentUsd: kind === "unpriced" ? null : usd,
+      costKind: kind,
+      partial,
+      unpricedTokens,
     };
   }
   if (modes.size === 1 && modes.has("prepaid")) {
@@ -141,23 +173,51 @@ export function presentTotalCost({ vendors, totalCost } = {}) {
       primaryLabel: "Prepaid",
       usd: kind === "unpriced" ? null : usd,
       apiEquivalentUsd: null,
+      costKind: kind,
+      partial,
+      unpricedTokens,
     };
   }
   if (modes.size === 1 && modes.has("api")) {
     return {
-      headlineKind: "api",
-      primaryLabel: "API spend",
+      headlineKind: kind === "unpriced" ? "unpriced" : "api",
+      primaryLabel: kind === "unpriced" ? "unpriced" : "API spend",
       usd: kind === "unpriced" ? null : usd,
       apiEquivalentUsd: null,
+      costKind: kind,
+      partial,
+      unpricedTokens,
     };
   }
   if (kind === "unpriced") {
-    return { headlineKind: "unpriced", primaryLabel: "unpriced", usd: null, apiEquivalentUsd: null };
+    return {
+      headlineKind: "unpriced",
+      primaryLabel: "unpriced",
+      usd: null,
+      apiEquivalentUsd: null,
+      costKind: "unpriced",
+      partial: false,
+      unpricedTokens,
+    };
   }
+
+  const planApiEquivalent = list
+    .filter((row) => row.billingMode === "plan")
+    .reduce((sum, row) => {
+      const value = row.costPresentation?.apiEquivalentUsd;
+      return typeof value === "number" ? sum + value : sum;
+    }, 0);
+  const hasPlanEquivalent = list.some(
+    (row) => row.billingMode === "plan" && typeof row.costPresentation?.apiEquivalentUsd === "number",
+  );
+
   return {
     headlineKind: "mixed",
     primaryLabel: "Usage",
-    usd: null,
-    apiEquivalentUsd: usd,
+    usd,
+    apiEquivalentUsd: hasPlanEquivalent ? planApiEquivalent : null,
+    costKind: kind,
+    partial,
+    unpricedTokens,
   };
 }

@@ -180,30 +180,45 @@ export function readGrokAccessToken(auth) {
   return "";
 }
 
+function grokAmount(value) {
+  if (value === null || value === undefined) return null;
+  const n = Number(typeof value === "object" ? value.val : value);
+  return Number.isFinite(n) ? n : null;
+}
+
 export function parseGrokBillingPayload(credits, monthly) {
   const windows = [];
   const config = credits?.config;
   if (config && typeof config === "object") {
     const period = config.currentPeriod;
-    const used = config.creditUsagePercent;
-    if (used !== undefined && used !== null && period && typeof period === "object") {
-      const percent = clampPercent(Number(typeof used === "object" ? used.val : used) / 100);
-      if (percent !== null) {
-        const type = String(period.type || "");
-        windows.push({
-          label: type.includes("WEEK") ? "Weekly" : "Monthly",
-          title: type.includes("WEEK") ? "Weekly" : "Monthly",
-          percent,
-          resetsAt: String(period.end || ""),
-        });
+    const usedRaw = config.creditUsagePercent;
+    const unified = config.isUnifiedBillingUser === true;
+    if (period && typeof period === "object") {
+      let used = grokAmount(usedRaw);
+      if (used === null && unified) {
+        used = null;
+      } else if (used === null) {
+        used = 0;
+      }
+      if (used !== null) {
+        const percent = clampPercent(used / 100);
+        if (percent !== null) {
+          const type = String(period.type || "");
+          windows.push({
+            label: type.includes("WEEK") ? "Weekly" : "Monthly",
+            title: type.includes("WEEK") ? "Weekly" : "Monthly",
+            percent,
+            resetsAt: String(period.end || ""),
+          });
+        }
       }
     }
   }
   const monthlyConfig = monthly?.config;
   if (monthlyConfig && typeof monthlyConfig === "object") {
-    const quota = Number(typeof monthlyConfig.monthlyLimit === "object" ? monthlyConfig.monthlyLimit?.val : monthlyConfig.monthlyLimit);
-    const used = Number(typeof monthlyConfig.used === "object" ? monthlyConfig.used?.val : monthlyConfig.used);
-    if (Number.isFinite(quota) && quota > 0 && Number.isFinite(used)) {
+    const quota = grokAmount(monthlyConfig.monthlyLimit);
+    const used = grokAmount(monthlyConfig.used);
+    if (quota !== null && quota > 0 && used !== null) {
       const percent = clampPercent(used / quota);
       if (percent !== null) {
         windows.push({
@@ -218,6 +233,22 @@ export function parseGrokBillingPayload(credits, monthly) {
   return windows;
 }
 
+export function readGrokTierLabel(settingsCache) {
+  if (settingsCache === null || typeof settingsCache !== "object") return "";
+  let payload = settingsCache.payload;
+  if (typeof payload === "string") {
+    try {
+      payload = JSON.parse(payload);
+    } catch {
+      return "";
+    }
+  }
+  if (payload === null || typeof payload !== "object") return "";
+  const settings = payload.settings;
+  if (settings === null || typeof settings !== "object") return "";
+  return String(settings.subscription_tier_display || "").trim();
+}
+
 export async function collectGrokLimits({
   home = homedir(),
   nowMs = Date.now(),
@@ -230,6 +261,13 @@ export async function collectGrokLimits({
     const auth = JSON.parse(await readFileImpl(join(home, ".grok", "auth.json"), "utf8"));
     const token = readGrokAccessToken(auth);
     if (!token) return unavailable(provider, "tracefleet", nowMs);
+    let tierLabel = "";
+    try {
+      const cache = JSON.parse(await readFileImpl(join(home, ".grok", "settings_cache.json"), "utf8"));
+      tierLabel = readGrokTierLabel(cache);
+    } catch {
+      tierLabel = "";
+    }
     const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
     let credits = null;
     let monthly = null;
@@ -243,14 +281,11 @@ export async function collectGrokLimits({
     } catch {
       monthly = null;
     }
-    const windows = parseGrokBillingPayload(credits, monthly).filter((w) => w.title === "Weekly" || w.title === "Session" || w.title === "Monthly");
-    const normalized = windows.map((w) => ({
-      ...w,
-      title: w.title === "Monthly" ? "Weekly" : w.title,
-      label: w.title === "Monthly" ? "Weekly" : w.label,
-    }));
-    if (normalized.length === 0) return unavailable(provider, "tracefleet", nowMs);
-    return recordFromWindows(provider, normalized, nowMs, { source: "tracefleet", fetchedAtMs: nowMs });
+    const windows = parseGrokBillingPayload(credits, monthly).filter(
+      (w) => w.title === "Weekly" || w.title === "Session" || w.title === "Monthly",
+    );
+    if (windows.length === 0) return unavailable(provider, "tracefleet", nowMs, { tierLabel });
+    return recordFromWindows(provider, windows, nowMs, { source: "tracefleet", tierLabel, fetchedAtMs: nowMs });
   } catch {
     return unavailable(provider, "tracefleet", nowMs);
   }
@@ -474,7 +509,13 @@ export async function mergeVendorLimits(omarchyLimits, options = {}) {
     const collect = COLLECTORS[provider];
     if (!collect) continue;
     const fallback = await collect(options);
-    if (fallback && fallback.status === "ok") byProvider.set(provider, fallback);
+    if (!(fallback && fallback.status === "ok")) continue;
+    const keptTier = String(current?.tierLabel || "").trim();
+    const nextTier = String(fallback.tierLabel || "").trim();
+    byProvider.set(
+      provider,
+      keptTier !== "" && nextTier === "" ? { ...fallback, tierLabel: keptTier } : fallback,
+    );
   }
 
   return [...byProvider.values()].sort((a, b) => a.provider.localeCompare(b.provider));

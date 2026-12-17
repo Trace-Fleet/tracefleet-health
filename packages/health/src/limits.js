@@ -121,6 +121,7 @@ export function parseLimitsRecord(raw, nowMs, options = {}) {
   const windows = limits.map((entry) => normalizeWindow(entry, nowMs)).filter((w) => w !== null);
   const session = pickKind(windows, "Session");
   const weekly = pickKind(windows, "Weekly");
+  const monthly = pickKind(windows, "Monthly");
   const stale = raw.limitsStale === true;
   const empty = windows.length === 0;
   const fetchedAtMs = fetchedAtMsFrom(raw);
@@ -131,6 +132,7 @@ export function parseLimitsRecord(raw, nowMs, options = {}) {
     status: empty ? "unavailable" : stale ? "stale" : "ok",
     session: meterFrom(session, nowMs, options),
     weekly: meterFrom(weekly, nowMs, options),
+    monthly: meterFrom(monthly, nowMs, options),
     source,
     fetchedAtMs,
     ageMs: fetchedAtMs === null ? null : Math.max(0, nowMs - fetchedAtMs),
