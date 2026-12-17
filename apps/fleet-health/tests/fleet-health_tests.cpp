@@ -1,5 +1,6 @@
 #include <QDir>
 #include <QFile>
+#include <cmath>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalServer>
@@ -22,6 +23,17 @@ namespace {
 bool write(const QString &path, const QByteArray &contents) {
     QFile file(path);
     return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
+}
+
+double contrastRatio(const QColor &ink, const QColor &surface) {
+    auto linear = [](double v) { return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4); };
+    auto luminance = [&](const QColor &color) {
+        return .2126 * linear(color.redF()) + .7152 * linear(color.greenF()) + .0722 * linear(color.blueF());
+    };
+    const double a = luminance(ink), b = luminance(surface);
+    const double lighter = a > b ? a : b;
+    const double darker = a > b ? b : a;
+    return (lighter + 0.05) / (darker + 0.05);
 }
 
 int lines(const QString &path) {
@@ -187,7 +199,80 @@ private slots:
         QCOMPARE(backend.providers().size(), 1);
         QCOMPARE(backend.providers().at(0).toMap().value("name").toString(), QString("Claude"));
         QCOMPARE(backend.providers().at(0).toMap().value("pill").toString(), QString("Normal"));
+        QCOMPARE(backend.providers().at(0).toMap().value("state").toString(), QString("normal"));
         QVERIFY(backend.preference().isEmpty());
+        QCOMPARE(backend.boardWindow(), QString("15m"));
+    }
+
+    void statusKeepsProviderMetrics() {
+        Backend backend;
+        backend.applyStatus(R"({
+            "summary":"1 of 4 providers failing",
+            "providers":[{
+                "id":"openai","name":"Codex","state":"failing","pill":"Failing",
+                "maker":"OpenAI","model":"gpt-5.5","sentence":"All 3 calls failed.",
+                "learning":{"text":"Seen 3 of 20 successful calls"},
+                "status":"OpenAI status: degraded since 8:05. It is them, not you.",
+                "metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now"}
+            },{
+                "id":"xai","name":"Grok","pill":"Still learning","sentence":"No calls in the last 15 minutes."
+            }]
+        })");
+        const QVariantMap codex = backend.providers().at(0).toMap();
+        QCOMPARE(codex.value("iconId").toString(), QString("codex"));
+        QCOMPARE(codex.value("state").toString(), QString("failing"));
+        QCOMPARE(codex.value("learningText").toString(), QString("Seen 3 of 20 successful calls"));
+        QCOMPARE(codex.value("metrics").toMap().value("present").toBool(), true);
+        QCOMPARE(codex.value("metrics").toMap().value("calls").toInt(), 3);
+        QCOMPARE(codex.value("metrics").toMap().value("errorRate").toString(), QString("100%"));
+        QCOMPARE(codex.value("metrics").toMap().value("median").toString(), QString());
+        QCOMPARE(codex.value("metrics").toMap().value("lastSeen").toString(), QString("just now"));
+        QCOMPARE(backend.providers().at(1).toMap().value("state").toString(), QString("learning"));
+        QCOMPARE(backend.providers().at(1).toMap().value("iconId").toString(), QString("grok"));
+        QVERIFY(backend.providers().at(1).toMap().value("metrics").toMap().isEmpty());
+    }
+
+    void statusFromAnotherWindowDoesNotReplaceTheBoard() {
+        Backend backend;
+        backend.applyStatus(R"({"summary":"keep","window":"15m","providers":[{"name":"Claude","pill":"Normal","sentence":"Quiet."}]})");
+        QCOMPARE(backend.summary(), QString("keep"));
+        backend.applyStatus(R"({"summary":"drop","window":"1h","providers":[{"name":"Grok","pill":"Failing","sentence":"No."}]})");
+        QCOMPARE(backend.summary(), QString("keep"));
+        QCOMPARE(backend.providers().at(0).toMap().value("name").toString(), QString("Claude"));
+        backend.applyStatus(R"({"summary":"next","providers":[{"name":"Gemini","pill":"Not reporting","sentence":"None."}]})");
+        QCOMPARE(backend.summary(), QString("next"));
+        QCOMPARE(backend.providers().at(0).toMap().value("state").toString(), QString("idle"));
+    }
+
+    void boardWindowIsSentToStatusAndSwitch() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("health");
+        const QString log = dir.filePath("log");
+        QVERIFY(write(script, QByteArray("#!/bin/bash\n"
+                                         "echo \"$*\" >> '")
+                                  + log.toUtf8()
+                                  + "'\n"
+                                    "if [ \"$1\" = switch ]; then echo '{}'; exit 0; fi\n"
+                                    "printf '{\"summary\":\"%s\",\"window\":\"%s\",\"providers\":[]}\\n' \"$3\" \"$3\"\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        Backend backend;
+        backend.setBoardWindow("1d");
+        QTRY_COMPARE(backend.summary(), QString("1d"));
+        backend.applyStatus(R"({"summary":"stale","window":"15m","providers":[{"name":"Claude","pill":"Normal","sentence":"Quiet."}]})");
+        QCOMPARE(backend.summary(), QString("1d"));
+        backend.setBoardWindow("2w");
+        QCOMPARE(backend.boardWindow(), QString("1d"));
+        backend.switchProvider("openai", "xai", "Grok is working normally.");
+        QTRY_VERIFY([&]() {
+            QFile file(log);
+            if (!file.open(QIODevice::ReadOnly))
+                return false;
+            const QString text = QString::fromUtf8(file.readAll());
+            return text.contains("status --window 1d") && text.contains("switch --to xai") && text.contains("--window 1d");
+        }());
+        qunsetenv("FLEET_HEALTH_BIN");
     }
 
     void statusKeepsHintSwitchTargetsAndPreference() {
@@ -613,8 +698,45 @@ private slots:
         Theme theme(dir.path());
         QCOMPARE(theme.accent(), QColor("#FFD60A"));
         QCOMPARE(theme.accentForeground(), QColor("black"));
+        QCOMPARE(theme.boardNote(), QColor("#e0af68"));
+        QCOMPARE(theme.statusInk("slower"), QColor("#e0af68"));
+        QCOMPARE(theme.statusInk("normal"), QColor("#9ece6a"));
+        QCOMPARE(theme.statusInk("failing"), QColor("#f7768e"));
+        QCOMPARE(theme.statusInk("learning"), theme.foreground());
+        QCOMPARE(theme.statusInk("idle"), theme.foreground());
+        QVERIFY(contrastRatio(theme.boardNote(), theme.background()) >= 4.5);
+        QVERIFY(contrastRatio(theme.statusInk("normal"), theme.background()) >= 4.5);
+        QVERIFY(contrastRatio(theme.statusInk("failing"), theme.background()) >= 4.5);
         QVERIFY(!theme.light());
         QCOMPARE(theme.radius(), 0);
+    }
+
+    void statusInkSkipsYellowThatDoesNotRead() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "mode = \"dark\"\n"
+                                                         "background = \"#121212\"\n"
+                                                         "foreground = \"#bebebe\"\n"
+                                                         "yellow = \"#b91c1c\"\n"
+                                                         "green = \"#9ece6a\"\n"
+                                                         "red = \"#f7768e\"\n"
+                                                         "accent = \"#e68e0d\"\n"));
+        Theme matte(dir.path());
+        QVERIFY(contrastRatio(QColor("#b91c1c"), QColor("#121212")) < 4.5);
+        QCOMPARE(matte.boardNote(), QColor("#e68e0d"));
+        QCOMPARE(matte.statusInk("slower"), QColor("#e68e0d"));
+        QVERIFY(contrastRatio(matte.statusInk("slower"), matte.background()) >= 4.5);
+        QCOMPARE(matte.statusInk("learning"), QColor("#bebebe"));
+
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "mode = \"dark\"\n"
+                                                         "background = \"#121212\"\n"
+                                                         "foreground = \"#bebebe\"\n"
+                                                         "yellow = \"#b91c1c\"\n"
+                                                         "accent = \"#3a0a0a\"\n"));
+        Theme neither(dir.path());
+        QCOMPARE(neither.boardNote(), QColor("#bebebe"));
+        QCOMPARE(neither.statusInk("slower"), QColor("#bebebe"));
+        QVERIFY(contrastRatio(neither.statusInk("slower"), neither.background()) >= 4.5);
     }
 
     void themeReadsThePalette() {
@@ -634,6 +756,10 @@ private slots:
         QCOMPARE(theme.foreground(), QColor("#202020"));
         QCOMPARE(theme.colors().value("red").value<QColor>(), QColor("#aa0000"));
         QVERIFY(theme.light());
+        QCOMPARE(theme.boardNote(), QColor("#202020"));
+        QCOMPARE(theme.statusInk("slower"), QColor("#202020"));
+        QCOMPARE(theme.statusInk("learning"), QColor("#202020"));
+        QVERIFY(contrastRatio(theme.boardNote(), theme.background()) >= 4.5);
     }
 
     void themeAsksHyprlandAgainOnlyWhenItReloads() {
@@ -795,6 +921,214 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
+    void boardRendersEmptyAndPopulatedCards() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("health");
+        const QString log = dir.filePath("log");
+        QVERIFY(write(script, QByteArray("#!/bin/bash\n"
+                                         "echo \"$*\" >> '")
+                                  + log.toUtf8()
+                                  + "'\n"
+                                    "if [ \"$1\" = switch ]; then echo '{}'; exit 0; fi\n"
+                                    "win=15m\n"
+                                    "if [ \"$2\" = --window ]; then win=\"$3\"; fi\n"
+                                    "printf '{\"summary\":\"%s\",\"window\":\"%s\",\"providers\":[]}\\n' \"$win\" \"$win\"\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        QTemporaryDir themeDir;
+        Translator translator(themeDir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(themeDir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->resize(960, 720);
+
+        backend.applyStatus(R"({
+            "summary":"2 of 4 providers still learning",
+            "providers":[
+                {"id":"anthropic","name":"Claude","state":"learning","pill":"Still learning","sentence":"No calls in the last 15 minutes.","learning":{"text":"Seen 4 of 20 successful calls"},"metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":null}},
+                {"id":"xai","name":"Grok","state":"learning","pill":"Still learning","sentence":"No calls in the last 15 minutes.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":"2 d ago"}},
+                {"id":"openai","name":"Codex","state":"idle","pill":"Not reporting","sentence":"No calls in the last 15 minutes.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":null}},
+                {"id":"google","name":"Gemini","state":"idle","pill":"Not reporting","sentence":"No calls in the last 15 minutes.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":null}}
+            ]
+        })");
+        QTRY_COMPARE(items(window->contentItem(), "providerCard").size(), 4);
+        QCOMPARE(item(window->contentItem(), "providerPill")->property("text").toString(), QString("Still learning"));
+        QCOMPARE(item(window->contentItem(), "providerPill")->property("color").value<QColor>(), theme.statusInk("learning"));
+        QCOMPARE(item(window->contentItem(), "providerSentence")->property("color").value<QColor>(), theme.foreground());
+        QCOMPARE(item(window->contentItem(), "providerSentence")->property("text").toString(),
+                 QString("No calls in the last 15 minutes."));
+        QCOMPARE(item(window->contentItem(), "providerLearning")->property("text").toString(),
+                 QString("Seen 4 of 20 successful calls"));
+        QCOMPARE(item(window->contentItem(), "providerCalls")->property("text").toString(), QString("0"));
+        bool sawUnseen = false, sawTwoDays = false;
+        for (auto *label : items(window->contentItem(), "providerLastSeen")) {
+            if (label->property("text").toString() == QLatin1String("Not seen yet"))
+                sawUnseen = true;
+            if (label->property("text").toString() == QLatin1String("2 d ago"))
+                sawTwoDays = true;
+        }
+        QVERIFY(sawUnseen);
+        QVERIFY(sawTwoDays);
+        QTRY_COMPARE(item(window->contentItem(), "providerGrid")->property("columns").toInt(), 2);
+        window->resize(640, 720);
+        QTRY_COMPARE(item(window->contentItem(), "providerGrid")->property("columns").toInt(), 1);
+        window->resize(960, 720);
+        QTRY_COMPARE(item(window->contentItem(), "providerGrid")->property("columns").toInt(), 2);
+
+        backend.applyStatus(R"({
+            "summary":"1 of 4 providers failing, 1 slower than usual, 1 still learning",
+            "preference":{"version":1,"provider":"anthropic","from":"openai","setAt":"2026-12-17T20:10:00.000Z","source":"fleet-health-app","reason":"Codex is failing."},
+            "providers":[
+                {"id":"openai","name":"Codex","state":"failing","pill":"Failing","maker":"OpenAI","model":"gpt-5.5","sentence":"All 3 calls failed.","hint":"Claude is working normally.","status":"OpenAI status: degraded since 8:05. It is them, not you.","metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now"},"switchTo":[{"id":"anthropic","name":"Claude"}]},
+                {"id":"xai","name":"Grok","state":"slower","pill":"Slower than usual","sentence":"Slow replies take 2.1 s, normally 1.0 s. No failures.","metrics":{"calls":5,"errorRate":"0%","median":"2.1 s","slow":"2.1 s","lastSeen":"just now"},"switchTo":[{"id":"anthropic","name":"Claude"}]},
+                {"id":"google","name":"Gemini","state":"learning","pill":"Still learning","sentence":"Replies take 0.9 s. No failures.","metrics":{"calls":4,"errorRate":"0%","median":"0.9 s","slow":"0.9 s","lastSeen":"just now"}},
+                {"id":"anthropic","name":"Claude","state":"normal","pill":"Normal","sentence":"Replies take 1.0 s, normally 1.0 s. No failures.","metrics":{"calls":10,"errorRate":"0%","median":"1.0 s","slow":"1.0 s","lastSeen":"just now"}}
+            ]
+        })");
+        QTRY_VERIFY(item(window->contentItem(), "preference")->isVisible());
+        QCOMPARE(item(window->contentItem(), "preference")->property("text").toString(),
+                 QString("Chief-of-staff prefers Claude"));
+        bool sawFailing = false, sawSlower = false, sawNormal = false, sawRate = false, sawMedian = false;
+        for (auto *pill : items(window->contentItem(), "providerPill")) {
+            const QString text = pill->property("text").toString();
+            const QColor color = pill->property("color").value<QColor>();
+            if (text == QLatin1String("Failing")) {
+                sawFailing = true;
+                QCOMPARE(color, theme.statusInk("failing"));
+            } else if (text == QLatin1String("Slower than usual")) {
+                sawSlower = true;
+                QCOMPARE(color, theme.statusInk("slower"));
+            } else if (text == QLatin1String("Normal")) {
+                sawNormal = true;
+                QCOMPARE(color, theme.statusInk("normal"));
+            }
+            QVERIFY(contrastRatio(color, theme.background()) >= 4.5);
+        }
+        for (auto *label : items(window->contentItem(), "providerErrorRate")) {
+            if (label->isVisible() && label->property("text").toString() == QLatin1String("100%"))
+                sawRate = true;
+        }
+        for (auto *label : items(window->contentItem(), "providerMedian")) {
+            if (label->isVisible() && label->property("text").toString() == QLatin1String("2.1 s"))
+                sawMedian = true;
+        }
+        QVERIFY(sawFailing);
+        QVERIFY(sawSlower);
+        QVERIFY(sawNormal);
+        QVERIFY(sawRate);
+        QVERIFY(sawMedian);
+        QCOMPARE(item(window->contentItem(), "providerStatus")->property("text").toString(),
+                 QString("OpenAI status: degraded since 8:05. It is them, not you."));
+        QCOMPARE(item(window->contentItem(), "providerHint")->property("color").value<QColor>(), theme.boardNote());
+
+        auto *switchButton = item(window->contentItem(), "switchProvider");
+        QVERIFY(switchButton && switchButton->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(switchButton, "clicked"));
+        QTRY_VERIFY(item(window->contentItem(), "cancelSwitch") && item(window->contentItem(), "cancelSwitch")->isVisible());
+        backend.applyStatus(R"({
+            "summary":"1 of 4 providers failing",
+            "providers":[{"id":"openai","name":"Codex","state":"failing","pill":"Failing","sentence":"All 3 calls failed."}]
+        })");
+        QTRY_VERIFY(item(window->contentItem(), "cancelSwitch") && item(window->contentItem(), "cancelSwitch")->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(item(window->contentItem(), "cancelSwitch"), "clicked"));
+        QTRY_VERIFY(!item(window->contentItem(), "cancelSwitch") || !item(window->contentItem(), "cancelSwitch")->isVisible());
+
+        backend.applyStatus(R"({
+            "summary":"1 of 4 providers failing",
+            "preference":{"version":1,"provider":"anthropic","setAt":"2026-12-17T20:10:00.000Z"},
+            "providers":[{"id":"openai","name":"Codex","state":"failing","pill":"Failing","sentence":"All 3 calls failed.","hint":"Claude is working normally.","switchTo":[{"id":"anthropic","name":"Claude"}]}]
+        })");
+        QTRY_VERIFY(item(window->contentItem(), "clearPreference")->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(item(window->contentItem(), "clearPreference"), "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(item(window->contentItem(), "window1h"), "clicked"));
+        QTRY_VERIFY([&]() {
+            QFile file(log);
+            if (!file.open(QIODevice::ReadOnly))
+                return false;
+            const QString text = QString::fromUtf8(file.readAll());
+            return text.contains("--clear") && text.contains("status --window 1h");
+        }());
+        QTRY_VERIFY(item(window->contentItem(), "window1h")->property("checked").toBool());
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+        QCoreApplication::removeTranslator(&translator);
+        qunsetenv("FLEET_HEALTH_BIN");
+    }
+
+    void boardBadgeFollowsMatteAndLightThemes() {
+        {
+            QTemporaryDir dir;
+            QVERIFY(QDir(dir.path()).mkpath("theme"));
+            QVERIFY(write(dir.path() + "/theme/colors.toml", "mode = \"dark\"\n"
+                                                             "background = \"#121212\"\n"
+                                                             "foreground = \"#bebebe\"\n"
+                                                             "yellow = \"#b91c1c\"\n"
+                                                             "accent = \"#e68e0d\"\n"));
+            Translator translator(dir.path() + "/language");
+            Theme theme(dir.path());
+            Backend backend;
+            QQmlApplicationEngine engine;
+            engine.rootContext()->setContextProperty("translator", &translator);
+            engine.rootContext()->setContextProperty("theme", &theme);
+            engine.rootContext()->setContextProperty("backend", &backend);
+            engine.load(QUrl("qrc:/Main.qml"));
+            QVERIFY(!engine.rootObjects().isEmpty());
+            auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+            QVERIFY(QTest::qWaitForWindowExposed(window));
+            backend.applyStatus(R"({"summary":"1 of 4 providers slower than usual","providers":[{"id":"xai","name":"Grok","state":"slower","pill":"Slower than usual","sentence":"Slow replies take 2.1 s, normally 1.0 s. No failures."}]})");
+            QTRY_VERIFY(item(window->contentItem(), "providerPill"));
+            const QColor pill = item(window->contentItem(), "providerPill")->property("color").value<QColor>();
+            const QColor sentence = item(window->contentItem(), "providerSentence")->property("color").value<QColor>();
+            QCOMPARE(pill, QColor("#e68e0d"));
+            QCOMPARE(sentence, QColor("#bebebe"));
+            QVERIFY(contrastRatio(pill, theme.background()) >= 4.5);
+            QVERIFY(contrastRatio(sentence, theme.background()) >= 4.5);
+        }
+        {
+            QTemporaryDir dir;
+            QVERIFY(QDir(dir.path()).mkpath("theme"));
+            QVERIFY(write(dir.path() + "/theme/colors.toml", "mode = \"light\"\n"
+                                                             "background = \"#fafafa\"\n"
+                                                             "foreground = \"#202020\"\n"
+                                                             "yellow = \"#e0af68\"\n"
+                                                             "accent = \"#f5d76e\"\n"));
+            Translator translator(dir.path() + "/language");
+            Theme theme(dir.path());
+            Backend backend;
+            QQmlApplicationEngine engine;
+            engine.rootContext()->setContextProperty("translator", &translator);
+            engine.rootContext()->setContextProperty("theme", &theme);
+            engine.rootContext()->setContextProperty("backend", &backend);
+            engine.load(QUrl("qrc:/Main.qml"));
+            QVERIFY(!engine.rootObjects().isEmpty());
+            auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+            QVERIFY(QTest::qWaitForWindowExposed(window));
+            backend.applyStatus(R"({"summary":"1 of 4 providers slower than usual","providers":[{"id":"xai","name":"Grok","state":"slower","pill":"Slower than usual","sentence":"Slow replies take 2.1 s, normally 1.0 s. No failures."}]})");
+            QTRY_VERIFY(item(window->contentItem(), "providerPill"));
+            const QColor pill = item(window->contentItem(), "providerPill")->property("color").value<QColor>();
+            const QColor sentence = item(window->contentItem(), "providerSentence")->property("color").value<QColor>();
+            QCOMPARE(pill, QColor("#202020"));
+            QCOMPARE(sentence, QColor("#202020"));
+            QVERIFY(contrastRatio(pill, theme.background()) >= 4.5);
+            QVERIFY(contrastRatio(sentence, theme.background()) >= 4.5);
+        }
+    }
+
     void windowLoadsAndAnswersTheKeyboard() {
         // A temp language and theme, so the test never depends on the desktop's.
         QTemporaryDir dir;
@@ -823,14 +1157,21 @@ private slots:
         auto *empty = item(window->contentItem(), "empty");
         QVERIFY(empty);
         QVERIFY(empty->isVisible());
+        QCOMPARE(empty->property("color").value<QColor>(), theme.foreground());
+        QVERIFY(item(window->contentItem(), "window15m")->property("checked").toBool());
 
         backend.applyStatus(R"({"summary":"1 of 4 providers failing","providers":[{"name":"Grok","pill":"Failing","sentence":"The only call failed."}]})");
         auto *summary = item(window->contentItem(), "summary");
         QVERIFY(summary);
         QCOMPARE(summary->property("text").toString(), QString("1 of 4 providers failing"));
         QTRY_VERIFY(item(window->contentItem(), "providerName"));
-        QCOMPARE(item(window->contentItem(), "providerName")->property("text").toString(),
-                 QString("Grok  ·  Failing"));
+        QCOMPARE(item(window->contentItem(), "providerName")->property("text").toString(), QString("Grok"));
+        QCOMPARE(item(window->contentItem(), "providerPill")->property("text").toString(), QString("Failing"));
+        QCOMPARE(item(window->contentItem(), "providerPill")->property("color").value<QColor>(), theme.statusInk("failing"));
+        auto *sentence = item(window->contentItem(), "providerSentence");
+        QVERIFY(sentence);
+        QCOMPARE(sentence->property("text").toString(), QString("The only call failed."));
+        QCOMPARE(sentence->property("color").value<QColor>(), theme.foreground());
 
         backend.applyStatus(R"({"summary":"1 of 4 providers failing","providers":[{"id":"openai","name":"Codex","pill":"Failing","sentence":"The only call failed.","hint":"Grok is working normally.","switchTo":[{"id":"xai","name":"Grok"}]}]})");
         QTRY_VERIFY(item(window->contentItem(), "switchProvider"));
