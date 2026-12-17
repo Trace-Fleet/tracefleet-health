@@ -70,19 +70,20 @@ export ANTIGRAVITY_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4320
 ```
 
-Claude Code calls are stored with provider `anthropic`, Grok calls with `xai` and Antigravity calls with `google`. Antigravity calls show on the Gemini card. Codex calls are stored from `run_sampling_request` spans with provider `openai`.
+Claude Code calls are stored with provider `anthropic`, Grok calls with `xai` and Antigravity calls with `google`. Antigravity calls show on the Gemini card. Codex calls are stored from `codex.sse_event` logs with provider `openai`, including token counts for the Usage view.
 
 Point Codex CLI at the relay in `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`):
 
 ```toml
 [otel]
 log_user_prompt = false
+exporter = { otlp-http = { endpoint = "http://127.0.0.1:4320/v1/logs", protocol = "binary" } }
 trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4320/v1/traces", protocol = "binary" } }
 ```
 
 `ops/install.sh` makes this permanent: it puts the Grok settings under `[telemetry]` in `~/.grok/config.toml` (or `$GROK_HOME/config.toml`), with every content gate off, and `--uninstall` removes only those keys. Environment variables still win over the file. Every agent endpoint comes from one `AGENT_INGEST` value (`http://127.0.0.1:4320`).
 
-It does the same for Codex: the two `[otel]` keys above go into `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`), unless that folder is missing. It does not add or change a logs `exporter`.
+It does the same for Codex: `log_user_prompt`, `trace_exporter`, and (when missing) the logs `exporter` go into `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`), unless that folder is missing. An existing logs `exporter` is left alone (inline or dotted). Uninstall removes the managed `exporter` only when it matches the fanout value this installer writes.
 
 Antigravity has no settings file for telemetry, so `ops/install.sh` puts its variables in `~/.config/uwsm/env.d/50-tracefleet-health`, which Omarchy reads at login. `--uninstall` removes that file.
 
