@@ -435,6 +435,20 @@ private slots:
         qunsetenv("FLEET_HEALTH_ICON_ASSETS");
     }
 
+    void queuedSwitchRunsAfterTheCurrentCommandFailsToStart() {
+        QTemporaryDir dir;
+        qputenv("FLEET_HEALTH_BIN", dir.filePath("missing-health").toUtf8());
+
+        Backend backend;
+        int changes = 0;
+        connect(&backend, &Backend::boardChanged, this, [&] { ++changes; });
+        backend.switchProvider("openai", "xai", "Grok is working normally.");
+        backend.clearPreference();
+        QTRY_VERIFY(changes >= 2);
+        QCOMPARE(backend.preferenceError(), QString("Could not switch provider."));
+        qunsetenv("FLEET_HEALTH_BIN");
+    }
+
     void laterSwitchActionsRunAfterTheInFlightSwitch() {
         QTemporaryDir dir;
         const QString script = dir.filePath("switch-queue");

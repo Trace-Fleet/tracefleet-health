@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -59,6 +60,7 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
         m_switchFailedToStart = true;
         m_preferenceError = tr("Could not switch provider.");
         emit boardChanged();
+        QTimer::singleShot(0, this, [this] { runQueuedSwitch(); });
     });
     connect(&m_switchProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         if (m_switchFailedToStart) {
