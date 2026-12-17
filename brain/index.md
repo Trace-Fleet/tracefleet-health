@@ -3,6 +3,7 @@
 ## Codebase
 - [[codebase/antigravity-otlp]]
 - [[codebase/api-call]]
+- [[codebase/ci]]
 - [[codebase/claude-code-otlp]]
 - [[codebase/codex-otlp]]
 - [[codebase/grok-otlp]]
