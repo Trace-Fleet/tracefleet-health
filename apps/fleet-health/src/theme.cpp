@@ -6,8 +6,10 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QList>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -194,6 +196,30 @@ QColor Theme::accentForeground() const {
     return luminance(accent()) > .179 ? QColor("black") : QColor("white");
 }
 
+double Theme::contrast(const QColor &a, const QColor &b) {
+    return contrastRatio(a, b);
+}
+
+double Theme::contrastOn(const QColor &color) const {
+    return contrast(color, background());
+}
+
+bool Theme::textReadsOn(const QColor &fill) const {
+    return fill.isValid() && fill.alpha() > 0 && contrast(foreground(), fill) >= 4.5 && contrast(secondary(), fill) >= 4.5;
+}
+
+// The first named palette color that clears `minimum` on the background.
+// Foreground is the last resort when every named color fails.
+QColor Theme::firstReadable(const QStringList &keys, double minimum) const {
+    const QColor ground = background();
+    for (const QString &key : keys) {
+        const QColor candidate = color(key);
+        if (contrast(candidate, ground) >= minimum)
+            return candidate;
+    }
+    return foreground();
+}
+
 // The slot when it reaches 4.5:1 on the background. On a dark theme the next
 // try is accent, then foreground. On a light theme the next try is foreground.
 QColor Theme::ink(const QString &slot) const {
@@ -207,6 +233,74 @@ QColor Theme::ink(const QString &slot) const {
             return brand;
     }
     return foreground();
+}
+
+// Quiet text. `muted` stays when it already clears WCAG AA (4.5:1), which is
+// the usual light-theme case. Otherwise yellow, then accent, then foreground.
+// Matte Black's yellow is color3 (`#b91c1c`, a dark red) and fails on `#121212`,
+// so it must not become the label color.
+QColor Theme::secondary() const {
+    return firstReadable({"muted", "yellow", "accent", "foreground"}, 4.5);
+}
+
+// Vendor bars and swatches. Roles follow the fallback palette (orange, blue,
+// green, red) and skip a theme color below the WCAG non-text 3:1 minimum, so
+// Matte Black's dark yellow is never a bar. Providers are claimed in a fixed
+// order and a later provider skips a hue an earlier one already took, so
+// Claude and Gemini do not both land on Matte Black's only readable red.
+QColor Theme::vendorMark(const QString &provider) const {
+    const QList<QPair<QString, QStringList>> order{
+        {QStringLiteral("anthropic"), {QStringLiteral("orange"), QStringLiteral("yellow"), QStringLiteral("red"),
+                                        QStringLiteral("accent"), QStringLiteral("foreground")}},
+        {QStringLiteral("xai"), {QStringLiteral("blue"), QStringLiteral("cyan"), QStringLiteral("magenta"),
+                                  QStringLiteral("accent"), QStringLiteral("foreground")}},
+        {QStringLiteral("openai"), {QStringLiteral("green"), QStringLiteral("cyan"), QStringLiteral("blue"),
+                                     QStringLiteral("accent"), QStringLiteral("foreground")}},
+        {QStringLiteral("google"), {QStringLiteral("red"), QStringLiteral("magenta"), QStringLiteral("orange"),
+                                     QStringLiteral("accent"), QStringLiteral("foreground")}},
+    };
+    QList<QColor> claimed;
+    QHash<QString, QColor> assigned;
+    for (const auto &entry : order) {
+        QColor mark;
+        bool found = false;
+        for (const QString &role : entry.second) {
+            const QColor candidate = color(role);
+            if (contrast(candidate, background()) < 3.0 || claimed.contains(candidate))
+                continue;
+            mark = candidate;
+            found = true;
+            break;
+        }
+        if (!found)
+            mark = firstReadable(entry.second, 3.0);
+        claimed.append(mark);
+        assigned.insert(entry.first, mark);
+    }
+    if (const auto it = assigned.constFind(provider); it != assigned.constEnd())
+        return *it;
+    return firstReadable({QStringLiteral("accent"), QStringLiteral("foreground")}, 3.0);
+}
+
+// Four distinct hues for input, cache read, cache write, and output, taken
+// from the same palette as the vendor chart.
+QColor Theme::typeMark(int index) const {
+    static const QStringList roles{"cyan", "magenta", "yellow", "orange", "blue", "green", "red", "accent", "foreground"};
+    QList<QColor> chosen;
+    const QColor ground = background();
+    for (const QString &role : roles) {
+        const QColor candidate = color(role);
+        if (contrast(candidate, ground) < 3.0 || chosen.contains(candidate))
+            continue;
+        chosen.append(candidate);
+        if (chosen.size() == 4)
+            break;
+    }
+    while (chosen.size() < 4)
+        chosen.append(foreground());
+    if (index < 0 || index >= chosen.size())
+        return foreground();
+    return chosen.at(index);
 }
 
 QColor Theme::boardNote() const {

@@ -7,6 +7,7 @@
 - [[codebase/claude-code-otlp]]
 - [[codebase/codex-otlp]]
 - [[codebase/fleet-health-board]]
+- [[codebase/fleet-health-window]]
 - [[codebase/grok-otlp]]
 - [[codebase/lgtm-tempo-live-store]]
 - [[codebase/omarchy-plugin]]

@@ -1307,8 +1307,17 @@ private slots:
         QTRY_VERIFY(item(window->contentItem(), "usagePage")->isVisible());
         auto *headline = item(window->contentItem(), "usageHeadline");
         QVERIFY(headline);
-        QVERIFY(headline->property("text").toString().contains("Usage"));
-        QVERIFY(headline->property("text").toString().contains("$0.10"));
+        QCOMPARE(headline->property("text").toString(), QString("$0.10"));
+        auto *caption = item(window->contentItem(), "usageCaption");
+        QVERIFY(caption);
+        QVERIFY(caption->property("text").toString().contains("Usage"));
+        QVERIFY(caption->property("text").toString().contains("session"));
+        QCOMPARE(caption->property("color").value<QColor>(), theme.secondary());
+        QVERIFY(Theme::contrast(theme.secondary(), theme.background()) >= 4.5);
+        auto *share = item(window->contentItem(), "usageVendorShare");
+        QVERIFY(share);
+        QCOMPARE(share->property("color").value<QColor>(), theme.secondary());
+        QVERIFY(theme.secondary() != theme.colors().value("muted").value<QColor>());
         backend.setUsageMetric("limits");
         QTRY_VERIFY(item(window->contentItem(), "limitsPanel")->isVisible());
         QTRY_VERIFY(item(window->contentItem(), "resetLine"));
@@ -1378,6 +1387,469 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
 
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+        QCoreApplication::removeTranslator(&translator);
+    }
+
+    void secondaryTextClearsContrast() {
+        QTemporaryDir dark;
+        Theme fallback(dark.path());
+        QCOMPARE(fallback.background(), QColor("#0e0e10"));
+        const QColor muted = fallback.colors().value("muted").value<QColor>();
+        QCOMPARE(muted, QColor("#5c5c66"));
+        QVERIFY(Theme::contrast(muted, fallback.background()) < 4.5);
+        QCOMPARE(fallback.secondary(), QColor("#e0af68"));
+        QVERIFY(Theme::contrast(fallback.secondary(), fallback.background()) >= 4.5);
+        QVERIFY(fallback.textReadsOn(QColor("#3a3a40")));
+
+        QTemporaryDir matte;
+        QVERIFY(QDir(matte.path()).mkpath("theme"));
+        QVERIFY(write(matte.path() + "/theme/colors.toml",
+                      "accent = \"#e68e0d\"\n"
+                      "foreground = \"#bebebe\"\n"
+                      "background = \"#121212\"\n"
+                      "selection_background = \"#515151\"\n"
+                      "color0 = \"#333333\"\n"
+                      "color1 = \"#D35F5F\"\n"
+                      "color2 = \"#FFC107\"\n"
+                      "color3 = \"#b91c1c\"\n"
+                      "color4 = \"#e68e0d\"\n"
+                      "color5 = \"#D35F5F\"\n"
+                      "color6 = \"#bebebe\"\n"
+                      "color7 = \"#bebebe\"\n"
+                      "color8 = \"#8a8a8d\"\n"));
+        Theme matteBlack(matte.path());
+        QVERIFY(!matteBlack.light());
+        QCOMPARE(matteBlack.colors().value("yellow").value<QColor>(), QColor("#b91c1c"));
+        QVERIFY(Theme::contrast(matteBlack.colors().value("yellow").value<QColor>(), matteBlack.background()) < 4.5);
+        QCOMPARE(matteBlack.secondary(), QColor("#8a8a8d"));
+        QVERIFY(Theme::contrast(matteBlack.secondary(), matteBlack.background()) >= 4.5);
+        QVERIFY(matteBlack.secondary() != matteBlack.colors().value("yellow").value<QColor>());
+        QVERIFY(!matteBlack.textReadsOn(QColor("#515151")));
+        QVERIFY(matteBlack.textReadsOn(matteBlack.background()));
+        QVERIFY(matteBlack.vendorMark("anthropic") != QColor("#b91c1c"));
+        QSet<QRgb> matteVendors;
+        for (const QString &provider : {QString("anthropic"), QString("xai"), QString("openai"), QString("google")}) {
+            const QColor mark = matteBlack.vendorMark(provider);
+            QVERIFY(Theme::contrast(mark, matteBlack.background()) >= 3.0);
+            matteVendors.insert(mark.rgb());
+        }
+        QCOMPARE(matteVendors.size(), 4);
+
+        // The gallery names Matte Black's muted role as color0. Yellow still fails,
+        // so the label falls through to the accent rather than that dark red.
+        QVERIFY(write(matte.path() + "/theme/colors.toml",
+                      "accent = \"#e68e0d\"\n"
+                      "foreground = \"#bebebe\"\n"
+                      "background = \"#121212\"\n"
+                      "muted = \"#333333\"\n"
+                      "color1 = \"#D35F5F\"\n"
+                      "color2 = \"#FFC107\"\n"
+                      "color3 = \"#b91c1c\"\n"
+                      "color4 = \"#e68e0d\"\n"
+                      "color5 = \"#D35F5F\"\n"
+                      "color6 = \"#bebebe\"\n"
+                      "color7 = \"#bebebe\"\n"));
+        Theme matteDim(matte.path());
+        QVERIFY(Theme::contrast(matteDim.colors().value("muted").value<QColor>(), matteDim.background()) < 4.5);
+        QVERIFY(Theme::contrast(matteDim.colors().value("yellow").value<QColor>(), matteDim.background()) < 4.5);
+        QCOMPARE(matteDim.secondary(), QColor("#e68e0d"));
+        QVERIFY(Theme::contrast(matteDim.secondary(), matteDim.background()) >= 4.5);
+
+        QTemporaryDir lightDir;
+        QVERIFY(QDir(lightDir.path()).mkpath("theme"));
+        QVERIFY(write(lightDir.path() + "/theme/colors.toml",
+                      "mode = \"light\"\n"
+                      "background = \"#f7f5f0\"\n"
+                      "foreground = \"#1c1c1c\"\n"
+                      "accent = \"#FFD60A\"\n"
+                      "yellow = \"#f6e05e\"\n"
+                      "muted = \"#d5d5dc\"\n"));
+        Theme light(lightDir.path());
+        QVERIFY(light.light());
+        QVERIFY(Theme::contrast(light.colors().value("accent").value<QColor>(), light.background()) < 4.5);
+        QVERIFY(Theme::contrast(light.colors().value("yellow").value<QColor>(), light.background()) < 4.5);
+        QVERIFY(Theme::contrast(light.colors().value("muted").value<QColor>(), light.background()) < 4.5);
+        QCOMPARE(light.secondary(), light.foreground());
+        QVERIFY(Theme::contrast(light.secondary(), light.background()) >= 4.5);
+
+        QVERIFY(write(lightDir.path() + "/theme/colors.toml",
+                      "mode = \"light\"\n"
+                      "background = \"#f7f5f0\"\n"
+                      "foreground = \"#1c1c1c\"\n"
+                      "accent = \"#FFD60A\"\n"
+                      "yellow = \"#f6e05e\"\n"
+                      "muted = \"#3f3f46\"\n"));
+        Theme lightMuted(lightDir.path());
+        QVERIFY(lightMuted.light());
+        QCOMPARE(lightMuted.secondary(), QColor("#3f3f46"));
+        QVERIFY(lightMuted.secondary() != lightMuted.accent());
+        QVERIFY(Theme::contrast(lightMuted.secondary(), lightMuted.background()) >= 4.5);
+
+        QSet<QRgb> vendors;
+        for (const QString &provider : {QString("anthropic"), QString("xai"), QString("openai"), QString("google")}) {
+            const QColor mark = fallback.vendorMark(provider);
+            QVERIFY(Theme::contrast(mark, fallback.background()) >= 3.0);
+            vendors.insert(mark.rgb());
+        }
+        QCOMPARE(vendors.size(), 4);
+        QCOMPARE(fallback.vendorMark("anthropic"), QColor("#ff9e64"));
+        QCOMPARE(fallback.vendorMark("xai"), QColor("#7aa2f7"));
+        QCOMPARE(fallback.vendorMark("openai"), QColor("#9ece6a"));
+        QCOMPARE(fallback.vendorMark("google"), QColor("#f7768e"));
+
+        QSet<QRgb> types;
+        for (int i = 0; i < 4; ++i) {
+            const QColor mark = fallback.typeMark(i);
+            QVERIFY(Theme::contrast(mark, fallback.background()) >= 3.0);
+            types.insert(mark.rgb());
+        }
+        QCOMPARE(types.size(), 4);
+        QCOMPARE(fallback.typeMark(0), QColor("#7dcfff"));
+        QCOMPARE(fallback.typeMark(1), QColor("#bb9af7"));
+        QCOMPARE(fallback.typeMark(2), QColor("#e0af68"));
+        QCOMPARE(fallback.typeMark(3), QColor("#ff9e64"));
+    }
+
+    void usageBreakdownMatchesVendorColors() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", nullptr);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        backend.setPage("usage");
+        backend.setUsageMetric("cost");
+        backend.applyUsage(R"({
+            "range":"24h","providerFilter":"all","sessionCount":42,
+            "totals":{"uncachedInput":2100000,"cachedInput":2800000,"cacheCreation":900000,"output":1424868,"processed":7224868},
+            "totalCost":{"kind":"priced","usd":7.68},
+            "costPresentation":{"headlineKind":"api","primaryLabel":"API spend","usd":7.68,"costKind":"priced","partial":true,"unpricedTokens":84000},
+            "unpricedTokens":84000,"cacheSavingsUsd":1.12,
+            "vendors":[
+                {"provider":"anthropic","iconId":"claude","sessions":18,"tokens":{"processed":4623916},"cost":{"kind":"priced","usd":4.92},"costPresentation":{"primaryKind":"api","usd":4.92},"share":0.64,"costShare":0.64},
+                {"provider":"google","iconId":"gemini","sessions":9,"tokens":{"processed":1300476},"cost":{"kind":"priced","usd":1.38},"costPresentation":{"primaryKind":"api","usd":1.38},"share":0.18,"costShare":0.18},
+                {"provider":"openai","iconId":"codex","sessions":11,"tokens":{"processed":867000},"cost":{"kind":"priced","usd":0.92},"costPresentation":{"primaryKind":"api","usd":0.92},"share":0.12,"costShare":0.12},
+                {"provider":"xai","iconId":"grok","sessions":4,"tokens":{"processed":433476},"cost":{"kind":"priced","usd":0.46},"costPresentation":{"primaryKind":"api","usd":0.46},"share":0.06,"costShare":0.06}
+            ],
+            "series":[
+                {"startMs":1765992000000,"byProvider":{"anthropic":{"tokens":400000,"costUsd":0.40},"google":{"tokens":100000,"costUsd":0.10},"openai":{"tokens":80000,"costUsd":0.08},"xai":{"tokens":40000,"costUsd":0.04}}},
+                {"startMs":1765995600000,"byProvider":{"anthropic":{"tokens":380000,"costUsd":0.38},"xai":{"tokens":20000,"costUsd":null}}}
+            ],
+            "byType":{"input":{"tokens":2100000,"costUsd":1.31},"cacheRead":{"tokens":2800000,"costUsd":1.93},"cacheWrite":{"tokens":900000,"costUsd":2.49},"output":{"tokens":1424868,"costUsd":1.95}},
+            "breakdown":[
+                {"mode":"model","model":"claude-opus-5-5","provider":"anthropic","tokens":{"processed":3200000},"cost":{"kind":"priced","usd":3.40},"sessions":3},
+                {"mode":"model","model":"experimental-next","provider":"google","tokens":{"processed":84000},"cost":{"kind":"unpriced"},"unpricedTokens":84000,"sessions":1},
+                {"mode":"model","model":"grok-4.7","provider":"xai","tokens":{"processed":433476},"cost":{"kind":"priced","usd":0.46},"sessions":2}
+            ],
+            "limits":[]
+        })");
+
+        QTRY_VERIFY(item(window->contentItem(), "usageHero")->isVisible());
+        QCOMPARE(item(window->contentItem(), "usageHeadline")->property("text").toString(), QString("$7.68"));
+        const QString caption = item(window->contentItem(), "usageCaption")->property("text").toString();
+        QVERIFY(caption.contains("API estimate"));
+        QVERIFY(caption.contains("84,000") || caption.contains("84000"));
+        QVERIFY(caption.contains("unpriced"));
+        QCOMPARE(item(window->contentItem(), "usageCaption")->property("color").value<QColor>(), theme.secondary());
+        QCOMPARE(item(window->contentItem(), "usageChartTitle")->property("color").value<QColor>(), theme.secondary());
+        QCOMPARE(item(window->contentItem(), "usageChartTitle")->property("text").toString(), QString("Hourly cost"));
+
+        const auto ticks = items(window->contentItem(), "usageAxisTick");
+        QCOMPARE(ticks.size(), 3);
+        for (auto *tick : ticks) {
+            QVERIFY(!tick->property("text").toString().isEmpty());
+            QCOMPARE(tick->property("color").value<QColor>(), theme.secondary());
+        }
+        QVERIFY(!items(window->contentItem(), "usageAxisLabel").isEmpty());
+
+        const auto swatches = items(window->contentItem(), "usageVendorSwatch");
+        QCOMPARE(swatches.size(), 4);
+        QSet<QRgb> swatchHues;
+        for (auto *swatch : swatches) {
+            const QString provider = swatch->property("providerId").toString();
+            const QColor color = swatch->property("color").value<QColor>();
+            QCOMPARE(color, theme.vendorMark(provider));
+            QVERIFY(Theme::contrast(color, theme.background()) >= 3.0);
+            swatchHues.insert(color.rgb());
+        }
+        QCOMPARE(swatchHues.size(), 4);
+        QCOMPARE(items(window->contentItem(), "usageVendorShare").first()->property("color").value<QColor>(), theme.secondary());
+        QCOMPARE(items(window->contentItem(), "usageTotalLabel").size(), 5);
+        QCOMPARE(items(window->contentItem(), "usageTotalLabel").first()->property("color").value<QColor>(), theme.secondary());
+
+        const auto segments = items(window->contentItem(), "usageTypeSegment");
+        QCOMPARE(segments.size(), 4);
+        QSet<QRgb> typeHues;
+        for (int i = 0; i < segments.size(); ++i) {
+            const QColor color = segments.at(i)->property("color").value<QColor>();
+            QCOMPARE(color, theme.typeMark(i));
+            typeHues.insert(color.rgb());
+        }
+        QCOMPARE(typeHues.size(), 4);
+        QCOMPARE(item(window->contentItem(), "usageTypeTitle")->property("text").toString(), QString("Cost by type"));
+
+        const auto bars = items(window->contentItem(), "usageModelBar");
+        QCOMPARE(bars.size(), 3);
+        QTRY_VERIFY(bars.at(0)->width() > 1.0);
+        for (auto *bar : bars) {
+            QCOMPARE(bar->property("color").value<QColor>(), theme.vendorMark(bar->property("providerId").toString()));
+            if (bar->property("providerId").toString() == QString("google"))
+                QVERIFY(bar->width() < 1.0);
+        }
+        bool sawUnpriced = false;
+        for (auto *cost : items(window->contentItem(), "usageModelCost"))
+            if (cost->property("text").toString().contains("unpriced"))
+                sawUnpriced = true;
+        QVERIFY(sawUnpriced);
+
+        auto *chart = item(window->contentItem(), "usageChart");
+        QVERIFY(chart->setProperty("focusedBucket", 0));
+        QTRY_VERIFY(item(window->contentItem(), "usageChartTip")->isVisible());
+        const QString tip = item(window->contentItem(), "usageChartTip")->property("text").toString();
+        QVERIFY(tip.contains("Claude"));
+        QVERIFY(tip.contains("Total"));
+        QCOMPARE(item(window->contentItem(), "usageView")->property("chartTipFill").value<QColor>(),
+                 theme.colors().value("selection").value<QColor>());
+        QVERIFY(chart->setProperty("focusedBucket", 1));
+        const QString partialTip = item(window->contentItem(), "usageChartTip")->property("text").toString();
+        QVERIFY(partialTip.contains("unpriced"));
+        QVERIFY(partialTip.contains("Total"));
+        QVERIFY(partialTip.contains("$"));
+
+        auto *byHour = item(window->contentItem(), "breakdownBuckets");
+        QVERIFY(byHour);
+        QVERIFY(QMetaObject::invokeMethod(byHour, "clicked"));
+        QTRY_COMPARE(items(window->contentItem(), "usageBucketRow").size(), 2);
+        const auto bucketSegments = items(window->contentItem(), "usageBucketSegment");
+        QVERIFY(bucketSegments.size() >= 2);
+        for (auto *segment : bucketSegments)
+            QCOMPARE(segment->property("color").value<QColor>(), theme.vendorMark(segment->property("providerId").toString()));
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void usageLabelsFollowALightTheme() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QVERIFY(write(dir.path() + "/theme/colors.toml",
+                      "mode = \"light\"\n"
+                      "background = \"#f7f5f0\"\n"
+                      "foreground = \"#1c1c1c\"\n"
+                      "accent = \"#FFD60A\"\n"
+                      "yellow = \"#f6e05e\"\n"
+                      "muted = \"#3f3f46\"\n"
+                      "orange = \"#c2410c\"\n"
+                      "blue = \"#1d4ed8\"\n"
+                      "green = \"#15803d\"\n"
+                      "red = \"#b91c1c\"\n"
+                      "cyan = \"#0e7490\"\n"
+                      "magenta = \"#7e22ce\"\n"));
+        Theme theme(dir.path());
+        QVERIFY(theme.light());
+        QCOMPARE(theme.secondary(), QColor("#3f3f46"));
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", nullptr);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        backend.setPage("usage");
+        backend.applyUsage(R"({
+            "range":"7d","sessionCount":2,
+            "totals":{"uncachedInput":1,"cachedInput":1,"cacheCreation":1,"output":1,"processed":4},
+            "totalCost":{"kind":"priced","usd":1.5},
+            "costPresentation":{"headlineKind":"api","usd":1.5,"partial":false,"unpricedTokens":0},
+            "cacheSavingsUsd":0,
+            "vendors":[{"provider":"anthropic","sessions":2,"tokens":{"processed":4},"cost":{"kind":"priced","usd":1.5},"costPresentation":{"primaryKind":"api","usd":1.5},"share":1,"costShare":1}],
+            "series":[{"startMs":1765900000000,"byProvider":{"anthropic":{"tokens":4,"costUsd":1.5}}}],
+            "byType":{"input":{"tokens":1,"costUsd":0.4},"cacheRead":{"tokens":1,"costUsd":0.3},"cacheWrite":{"tokens":1,"costUsd":0.5},"output":{"tokens":1,"costUsd":0.3}},
+            "breakdown":[{"model":"claude-haiku-5-5","provider":"anthropic","tokens":{"processed":4},"cost":{"kind":"priced","usd":1.5}}],
+            "limits":[]
+        })");
+        QTRY_VERIFY(item(window->contentItem(), "usageCaption"));
+        const QColor caption = item(window->contentItem(), "usageCaption")->property("color").value<QColor>();
+        QCOMPARE(caption, theme.secondary());
+        QCOMPARE(caption, QColor("#3f3f46"));
+        QVERIFY(caption != theme.accent());
+        QVERIFY(caption != QColor("#f6e05e"));
+        QVERIFY(Theme::contrast(caption, theme.background()) >= 4.5);
+        QCOMPARE(item(window->contentItem(), "usageChartTitle")->property("text").toString(), QString("Daily cost"));
+        QCOMPARE(item(window->contentItem(), "usageVendorSwatch")->property("color").value<QColor>(), theme.vendorMark("anthropic"));
+        QVERIFY(Theme::contrast(theme.vendorMark("anthropic"), theme.background()) >= 3.0);
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void sessionsTableKeepsColumnsAndContrast() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", nullptr);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        backend.setPage("sessions");
+        backend.applySessions(R"({
+            "range":"24h","sessionCount":3,"nowMs":1765976400000,
+            "sessions":[
+                {"id":"xai:s1","provider":"xai","iconId":"grok","model":"grok-4.7","status":"finished","startMs":1765976340000,"durationMs":1000,"errorCount":0,"tokens":{"processed":14362},"cost":{"kind":"priced","usd":0.04}},
+                {"id":"anthropic:s2","provider":"anthropic","iconId":"claude","model":"claude-sonnet-5-5","status":"finished","startMs":1765975000000,"durationMs":165000,"errorCount":0,"tokens":{"processed":944651},"cost":{"kind":"priced","usd":1.84}},
+                {"id":"openai:s3","provider":"openai","iconId":"codex","model":"gpt-6.3-astra","status":"failed","startMs":1765972000000,"durationMs":2000,"errorCount":2,"tokens":{"processed":8804},"cost":{"kind":"priced","usd":0.02}}
+            ]
+        })");
+        QTRY_VERIFY(item(window->contentItem(), "sessionTable"));
+        const auto headers = items(window->contentItem(), "sessionColumnHeader");
+        QCOMPARE(headers.size(), 8);
+        const QStringList headerText{QString("Provider"), QString("Model"), QString("Status"), QString("Started"),
+                                      QString("Duration"), QString("Tokens"), QString("Cost"), QString("Errors")};
+        for (int i = 0; i < headers.size(); ++i) {
+            QCOMPARE(headers.at(i)->property("text").toString(), headerText.at(i));
+            QCOMPARE(headers.at(i)->property("color").value<QColor>(), theme.secondary());
+            QVERIFY(Theme::contrast(theme.secondary(), theme.background()) >= 4.5);
+        }
+        const QColor muted = theme.colors().value("muted").value<QColor>();
+        QVERIFY(Theme::contrast(muted, theme.background()) < 4.5);
+
+        const auto models = items(window->contentItem(), "sessionModel");
+        const auto started = items(window->contentItem(), "sessionStarted");
+        const auto statuses = items(window->contentItem(), "sessionStatus");
+        const auto errors = items(window->contentItem(), "sessionErrors");
+        QCOMPARE(models.size(), 3);
+        QCOMPARE(started.size(), 3);
+        QCOMPARE(models.at(0)->x(), models.at(1)->x());
+        QCOMPARE(models.at(0)->width(), models.at(1)->width());
+        QCOMPARE(started.at(0)->x(), started.at(2)->x());
+        QCOMPARE(started.at(0)->width(), started.at(2)->width());
+        for (auto *cell : started) {
+            QVERIFY(cell->property("text").toString() != QString("unknown"));
+            QVERIFY(!cell->property("truncated").toBool());
+            QVERIFY(cell->implicitWidth() <= cell->width() + 1.0);
+            QCOMPARE(cell->property("color").value<QColor>(), theme.foreground());
+            QVERIFY(Theme::contrast(theme.foreground(), theme.background()) >= 4.5);
+        }
+        QCOMPARE(statuses.at(0)->property("text").toString(), QString("Finished"));
+        QCOMPARE(statuses.at(0)->property("color").value<QColor>(), theme.secondary());
+        QVERIFY(statuses.at(0)->property("color").value<QColor>() != muted);
+        QCOMPARE(errors.at(0)->property("text").toString(), QString("0"));
+        QCOMPARE(errors.at(0)->property("color").value<QColor>(), theme.foreground());
+        QCOMPARE(items(window->contentItem(), "sessionDuration").first()->property("horizontalAlignment").toInt(),
+                 int(Qt::AlignRight));
+        QCOMPARE(item(window->contentItem(), "sessionsView")->property("sessionHoverFill").value<QColor>(),
+                 theme.colors().value("selection").value<QColor>());
+        auto *sessionItem = items(window->contentItem(), "sessionItem").first();
+        QVERIFY(QMetaObject::invokeMethod(sessionItem, "forceActiveFocus"));
+        auto *focusMark = items(window->contentItem(), "sessionFocusMark").first();
+        QTRY_VERIFY(focusMark->isVisible());
+        QCOMPARE(focusMark->property("color").value<QColor>(), theme.foreground());
+        QVERIFY(Theme::contrast(theme.foreground(), theme.background()) >= 4.5);
+        window->resize(1400, 720);
+        auto *scroll = item(window->contentItem(), "sessionScroll");
+        QVERIFY(scroll);
+        QTRY_VERIFY(scroll->property("availableWidth").toDouble() >= item(window->contentItem(), "sessionsView")->property("columnFloor").toInt());
+        QVERIFY(scroll->property("contentWidth").toDouble() <= scroll->property("availableWidth").toDouble() + 1.0);
+
+        QTemporaryDir lightDir;
+        QVERIFY(QDir(lightDir.path()).mkpath("theme"));
+        QVERIFY(write(lightDir.path() + "/theme/colors.toml",
+                      "mode = \"light\"\n"
+                      "background = \"#f7f5f0\"\n"
+                      "foreground = \"#1c1c1c\"\n"
+                      "accent = \"#FFD60A\"\n"
+                      "yellow = \"#f6e05e\"\n"
+                      "muted = \"#3f3f46\"\n"
+                      "red = \"#b91c1c\"\n"
+                      "green = \"#15803d\"\n"));
+        Theme light(lightDir.path());
+        Backend lightBackend;
+        QQmlApplicationEngine lightEngine;
+        connect(&lightEngine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        lightEngine.rootContext()->setContextProperty("translator", nullptr);
+        lightEngine.rootContext()->setContextProperty("theme", &light);
+        lightEngine.rootContext()->setContextProperty("backend", &lightBackend);
+        lightEngine.load(QUrl("qrc:/Main.qml"));
+        auto *lightWindow = qobject_cast<QQuickWindow *>(lightEngine.rootObjects().first());
+        QVERIFY(lightWindow);
+        QVERIFY(QTest::qWaitForWindowExposed(lightWindow));
+        lightBackend.setPage("sessions");
+        lightBackend.applySessions(R"({
+            "range":"24h","sessionCount":1,
+            "sessions":[{"id":"xai:s1","provider":"xai","model":"grok-4.7","status":"finished","startMs":1765976340000,"durationMs":1000,"errorCount":0,"tokens":{"processed":10},"cost":{"kind":"priced","usd":0.01}}]
+        })");
+        QTRY_VERIFY(item(lightWindow->contentItem(), "sessionStatus"));
+        const QColor finished = item(lightWindow->contentItem(), "sessionStatus")->property("color").value<QColor>();
+        QCOMPARE(finished, light.secondary());
+        QCOMPARE(finished, QColor("#3f3f46"));
+        QVERIFY(finished != light.accent());
+        QVERIFY(Theme::contrast(finished, light.background()) >= 4.5);
+        const QColor stamp = item(lightWindow->contentItem(), "sessionStarted")->property("color").value<QColor>();
+        QCOMPARE(stamp, light.foreground());
+        QVERIFY(Theme::contrast(stamp, light.background()) >= 4.5);
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void planHeroFollowsTheCatalog() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/language", "da\n"));
+        QVERIFY(write(dir.path() + "/da.json", R"({"Plan usage": "Abonnementsforbrug"})"));
+        Translator translator(dir.path() + "/language", dir.path());
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        backend.setPage("usage");
+        backend.applyUsage(R"({
+            "range":"24h","sessionCount":2,
+            "totals":{"processed":10,"uncachedInput":10,"cachedInput":0,"cacheCreation":0,"output":0},
+            "totalCost":{"kind":"priced","usd":1.25},
+            "costPresentation":{"headlineKind":"plan","primaryLabel":"Plan usage","usd":null,"apiEquivalentUsd":1.25,"partial":false,"unpricedTokens":0},
+            "vendors":[],"series":[],"byType":{},"breakdown":[],"limits":[]
+        })");
+        QTRY_COMPARE(item(window->contentItem(), "usageHeadline")->property("text").toString(),
+                     QString("Abonnementsforbrug"));
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
     }

@@ -6,6 +6,7 @@
 #include <QLocalSocket>
 #include <QObject>
 #include <QProcess>
+#include <QStringList>
 #include <QTimer>
 #include <QVariantMap>
 
@@ -18,6 +19,7 @@ class Theme : public QObject {
     Q_PROPERTY(QColor boardNote READ boardNote NOTIFY changed)
     Q_PROPERTY(QColor background READ background NOTIFY changed)
     Q_PROPERTY(QColor foreground READ foreground NOTIFY changed)
+    Q_PROPERTY(QColor secondary READ secondary NOTIFY changed)
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY changed)
     Q_PROPERTY(bool light READ light NOTIFY changed)
     Q_PROPERTY(int radius READ radius NOTIFY changed)
@@ -33,11 +35,22 @@ public:
     QColor boardNote() const;
     QColor background() const { return color("background"); }
     QColor foreground() const { return color("foreground"); }
+    QColor secondary() const;
     Q_INVOKABLE QColor ink(const QString &slot) const;
     Q_INVOKABLE QColor statusInk(const QString &state) const;
     QVariantMap colors() const;
     bool light() const { return m_light; }
     int radius() const { return m_radius; }
+
+    // WCAG relative-luminance contrast. `secondary` and the marks below only
+    // accept a palette color that clears its minimum on the background.
+    static double contrast(const QColor &a, const QColor &b);
+    Q_INVOKABLE double contrastOn(const QColor &color) const;
+    // True when both foreground and secondary clear 4.5:1 on `fill`. Hover and
+    // tooltip fills use this so a selection chip cannot bury the text on it.
+    Q_INVOKABLE bool textReadsOn(const QColor &fill) const;
+    Q_INVOKABLE QColor vendorMark(const QString &provider) const;
+    Q_INVOKABLE QColor typeMark(int index) const;
 
     struct Palette {
         QHash<QString, QColor> colors;
@@ -50,6 +63,7 @@ signals:
 
 private:
     QColor color(const QString &key) const;
+    QColor firstReadable(const QStringList &keys, double minimum) const;
     void reload();
     void refreshRounding();
 
