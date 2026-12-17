@@ -22,5 +22,6 @@ There are no release tags. Everything below is unreleased.
 
 ### Changed
 
+- Usage shows a hero total, an hourly vendor chart, a totals strip, a stacked cost-by-type bar, and a model or hour table. Sessions is a fixed column table (provider, model, status, started, duration, tokens, cost, errors) so rows line up and timestamps stay whole. Secondary text uses a theme color that clears 4.5:1 on the background. Matte Black's dark yellow is not used for labels or bars.
 - Workflow lint (`actionlint` and offline `zizmor`) runs on every pull request and push to `main`, not only when `.github/**` changes, so both check names can be required without leaving unrelated PRs waiting.
 - Pin GitHub Actions to full commit SHAs, set `persist-credentials: false` on checkouts, install pnpm via `pnpm/action-setup`, pin the Semgrep container image by digest, set a 7-day Dependabot cooldown, watch `github-actions` in Dependabot, and move CodeQL to action v4.39.7.

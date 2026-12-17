@@ -10,6 +10,7 @@ Item {
     property string usageError: ""
     property string usageDetail: ""
     property bool lightSurface: false
+    property string tableMode: "model"
 
     readonly property var totals: usage.totals || {}
     readonly property var totalCost: usage.totalCost || {}
@@ -19,12 +20,13 @@ Item {
     readonly property var breakdown: usage.breakdown || []
     readonly property var limits: usage.limits || []
     readonly property int sessionCount: Number(usage.sessionCount || 0)
-    readonly property var vendorColors: ({
-        anthropic: "#D97706",
-        xai: "#2563EB",
-        openai: "#16A34A",
-        google: "#DC2626"
-    })
+    readonly property bool wide: width >= 780
+    readonly property var typeKeys: [
+        { key: "input", label: qsTr("Input") },
+        { key: "cacheRead", label: qsTr("Cache read") },
+        { key: "cacheWrite", label: qsTr("Cache write") },
+        { key: "output", label: qsTr("Output") }
+    ]
 
     function formatTokens(n) {
         return Number(n || 0).toLocaleString(Qt.locale(), "f", 0)
@@ -32,6 +34,18 @@ Item {
 
     function formatUsd(n) {
         return "$" + Number(n || 0).toLocaleString(Qt.locale(), "f", 2)
+    }
+
+    function formatAxis(n) {
+        if (metric === "tokens") {
+            var value = Number(n || 0)
+            if (value >= 1000000)
+                return (value / 1000000).toLocaleString(Qt.locale(), "f", 1) + "M"
+            if (value >= 1000)
+                return (value / 1000).toLocaleString(Qt.locale(), "f", 0) + "k"
+            return formatTokens(value)
+        }
+        return formatUsd(n)
     }
 
     function costPresentation() {
@@ -56,46 +70,57 @@ Item {
         return label
     }
 
-    function costLabel() {
+    function heroAmount() {
+        if (metric === "tokens")
+            return formatTokens(totals.processed)
         var presentation = costPresentation()
         var kind = presentation.headlineKind || ""
         if (kind === "local")
             return qsTr("no cost")
         if (kind === "unpriced")
             return qsTr("unpriced")
-        if (kind === "plan") {
-            var planLabel = qsTr("Plan usage")
-            if (presentation.apiEquivalentUsd != null)
-                planLabel += "  ·  " + qsTr("API-equivalent") + "  " + formatUsd(presentation.apiEquivalentUsd)
-            return withUnpricedNote(planLabel, presentation)
-        }
-        if (kind === "prepaid") {
-            var prepaidLabel = qsTr("Prepaid")
-            if (presentation.usd != null)
-                prepaidLabel += "  ·  " + formatUsd(presentation.usd)
-            return withUnpricedNote(prepaidLabel, presentation)
-        }
-        if (kind === "api") {
-            var apiLabel = qsTr("API spend")
-            if (presentation.usd != null)
-                apiLabel += "  ·  " + formatUsd(presentation.usd)
-            return withUnpricedNote(apiLabel, presentation)
-        }
-        if (kind === "mixed") {
-            var mixedLabel = qsTr("Usage")
-            if (presentation.usd != null)
-                mixedLabel += "  ·  " + formatUsd(presentation.usd)
-            return withUnpricedNote(mixedLabel, presentation)
-        }
+        if (kind === "plan")
+            return presentation.primaryLabel || qsTr("Plan usage")
+        if (kind === "prepaid")
+            return presentation.usd != null ? formatUsd(presentation.usd) : qsTr("Prepaid")
+        if (kind === "api")
+            return presentation.usd != null ? formatUsd(presentation.usd) : qsTr("API spend")
+        if (kind === "mixed")
+            return presentation.usd != null ? formatUsd(presentation.usd) : qsTr("Usage")
         if (totalCost.kind === "unpriced" || totalCost.usd == null)
             return qsTr("unpriced")
-        return withUnpricedNote(qsTr("Usage") + "  ·  " + formatUsd(totalCost.usd), presentation)
+        return formatUsd(totalCost.usd)
     }
 
-    function headline() {
-        if (metric === "tokens")
-            return formatTokens(totals.processed) + "  ·  " + qsTr("%n sessions", "", sessionCount)
-        return costLabel() + "  ·  " + qsTr("%n sessions", "", sessionCount)
+    function heroCaption() {
+        var presentation = costPresentation()
+        var kind = presentation.headlineKind || ""
+        var parts = []
+        if (metric !== "tokens") {
+            if (kind === "local")
+                parts.push(qsTr("no cost"))
+            else if (kind === "unpriced")
+                parts.push(qsTr("unpriced"))
+            else if (kind === "plan") {
+                if (presentation.apiEquivalentUsd != null)
+                    parts.push(qsTr("API-equivalent") + "  " + formatUsd(presentation.apiEquivalentUsd))
+                else
+                    parts.push(qsTr("Plan usage"))
+            } else if (kind === "prepaid")
+                parts.push(qsTr("Prepaid"))
+            else if (kind === "api")
+                parts.push(presentation.usd != null ? qsTr("API estimate") : qsTr("API spend"))
+            else if (kind === "mixed" || (totalCost.kind !== "unpriced" && totalCost.usd != null))
+                parts.push(qsTr("Usage"))
+        }
+        parts.push(qsTr("%n sessions", "", sessionCount))
+        var unpriced = presentation.unpricedTokens != null
+                ? Number(presentation.unpricedTokens)
+                : Number(usage.unpricedTokens || 0)
+        var partial = presentation.partial === true || totalCost.kind === "partial"
+        if (metric !== "tokens" && partial && unpriced > 0)
+            parts.push(formatTokens(unpriced) + "  " + qsTr("unpriced"))
+        return parts.join("  ·  ")
     }
 
     function vendorAmount(row) {
@@ -140,32 +165,226 @@ Item {
         return Math.round(Number(share || 0) * 100) + "%"
     }
 
+    function vendorColor(provider) {
+        return theme.colors ? theme.vendorMark(provider || "") : theme.foreground
+    }
+
+    function typeColor(index) {
+        return theme.colors ? theme.typeMark(index) : theme.foreground
+    }
+
+    function ink(color) {
+        return theme.contrastOn(color) >= 4.5 ? color : theme.foreground
+    }
+
+    function providerOrder() {
+        var order = []
+        for (var i = 0; i < vendors.length; i++)
+            order.push(vendors[i].provider)
+        return order
+    }
+
+    function orderedProviders(by) {
+        var order = providerOrder()
+        var seen = {}
+        for (var i = 0; i < order.length; i++)
+            seen[order[i]] = true
+        for (var id in by)
+            if (!seen[id])
+                order.push(id)
+        return order
+    }
+
+    function bucketParts(point) {
+        var by = (point && point.byProvider) || {}
+        var order = orderedProviders(by)
+        var out = []
+        for (var i = 0; i < order.length; i++) {
+            var id = order[i]
+            if (!by[id])
+                continue
+            var slot = by[id]
+            var tokens = Number(slot.tokens || 0)
+            var cost = slot.costUsd == null ? null : Number(slot.costUsd)
+            var value = metric === "tokens" ? tokens : (cost == null ? 0 : cost)
+            if (value > 0)
+                out.push({ provider: id, value: value, tokens: tokens, cost: cost })
+        }
+        return out
+    }
+
+    function pointValue(point) {
+        var parts = bucketParts(point)
+        var sum = 0
+        for (var i = 0; i < parts.length; i++)
+            sum += parts[i].value
+        return sum
+    }
+
     function seriesMax() {
         var max = 0
         for (var i = 0; i < series.length; i++) {
-            var point = series[i]
-            var sum = 0
-            var by = point.byProvider || {}
-            for (var id in by) {
-                var slot = by[id]
-                sum += metric === "tokens" ? Number(slot.tokens || 0) : Number(slot.costUsd || 0)
-            }
+            var sum = pointValue(series[i])
             if (sum > max)
                 max = sum
         }
         return max || 1
     }
 
-    function typeMax() {
-        var keys = ["input", "cacheRead", "cacheWrite", "output"]
-        var max = 0
-        for (var i = 0; i < keys.length; i++) {
-            var row = byType[keys[i]] || {}
-            var value = metric === "tokens" ? Number(row.tokens || 0) : Number(row.costUsd || 0)
-            if (value > max)
-                max = value
+    function bucketLabel(startMs) {
+        var date = new Date(Number(startMs || 0))
+        if (usage.range === "24h")
+            return date.toLocaleTimeString(Qt.locale(), "hh:mm")
+        return date.toLocaleDateString(Qt.locale(), "MMM d")
+    }
+
+    function chartTitle() {
+        var hourly = usage.range === "24h"
+        if (metric === "tokens")
+            return hourly ? qsTr("Hourly tokens") : qsTr("Daily tokens")
+        return hourly ? qsTr("Hourly cost") : qsTr("Daily cost")
+    }
+
+    function bucketTip(point) {
+        if (!point)
+            return ""
+        var by = point.byProvider || {}
+        var order = orderedProviders(by)
+        var lines = [bucketLabel(point.startMs)]
+        var total = 0
+        var tokenSum = 0
+        var unpriced = false
+        for (var i = 0; i < order.length; i++) {
+            var id = order[i]
+            if (!by[id])
+                continue
+            var slot = by[id]
+            var tokens = Number(slot.tokens || 0)
+            var cost = slot.costUsd == null ? null : Number(slot.costUsd)
+            if (tokens <= 0 && !(cost > 0))
+                continue
+            tokenSum += tokens
+            var amount
+            if (metric === "tokens")
+                amount = formatTokens(tokens)
+            else if (cost == null) {
+                amount = qsTr("unpriced")
+                unpriced = true
+            } else {
+                amount = formatUsd(cost)
+                total += cost
+            }
+            lines.push(backend.providerLabel(id) + "  " + amount)
         }
-        return max || 1
+        if (metric === "tokens")
+            lines.push(qsTr("Total") + "  " + formatTokens(tokenSum))
+        else if (unpriced && total === 0)
+            lines.push(qsTr("Total") + "  " + qsTr("unpriced"))
+        else
+            lines.push(qsTr("Total") + "  " + formatUsd(total))
+        return lines.join("\n")
+    }
+
+    function typeValue(key) {
+        var row = byType[key] || {}
+        return metric === "tokens" ? Number(row.tokens || 0) : Number(row.costUsd || 0)
+    }
+
+    function typeTotal() {
+        var sum = 0
+        for (var i = 0; i < typeKeys.length; i++)
+            sum += typeValue(typeKeys[i].key)
+        return sum
+    }
+
+    function typeAmount(key) {
+        var row = byType[key] || {}
+        if (metric === "tokens")
+            return formatTokens(row.tokens)
+        if (row.costUsd == null)
+            return qsTr("unpriced")
+        return formatUsd(row.costUsd)
+    }
+
+    function modelUsd(row) {
+        if (!row.cost || row.cost.kind === "unpriced" || row.cost.usd == null)
+            return -1
+        return Number(row.cost.usd)
+    }
+
+    function modelRows() {
+        var rows = []
+        for (var i = 0; i < breakdown.length; i++)
+            rows.push(breakdown[i])
+        rows.sort(function(a, b) {
+            var av = metric === "tokens" ? Number(a.tokens && a.tokens.processed || 0) : modelUsd(a)
+            var bv = metric === "tokens" ? Number(b.tokens && b.tokens.processed || 0) : modelUsd(b)
+            return bv - av
+        })
+        return rows
+    }
+
+    function modelFraction(row) {
+        if (metric === "tokens" || !row.cost || row.cost.usd == null) {
+            var processed = Number(totals.processed || 0)
+            return processed > 0 ? Number(row.tokens && row.tokens.processed || 0) / processed : 0
+        }
+        var total = Number(totalCost.usd || 0)
+        return total > 0 ? Number(row.cost.usd) / total : 0
+    }
+
+    function modelShare(row) {
+        if (metric === "tokens") {
+            var processed = Number(totals.processed || 0)
+            return processed > 0 ? Number(row.tokens && row.tokens.processed || 0) / processed : 0
+        }
+        if (!row.cost || row.cost.usd == null)
+            return 0
+        var total = Number(totalCost.usd || 0)
+        return total > 0 ? Number(row.cost.usd) / total : 0
+    }
+
+    function modelCostText(row) {
+        if (!row.cost || row.cost.kind === "unpriced" || row.cost.usd == null)
+            return qsTr("unpriced")
+        var text = formatUsd(row.cost.usd)
+        if (row.cost.kind === "partial" && Number(row.cost.unpricedTokens || row.unpricedTokens || 0) > 0)
+            text += "  ·  " + formatTokens(row.cost.unpricedTokens || row.unpricedTokens) + "  " + qsTr("unpriced")
+        return text
+    }
+
+    function bucketRows() {
+        var rows = []
+        for (var i = 0; i < series.length; i++) {
+            var point = series[i]
+            var by = point.byProvider || {}
+            var tokens = 0
+            var cost = 0
+            var unpriced = false
+            var parts = bucketParts(point)
+            for (var id in by) {
+                tokens += Number(by[id].tokens || 0)
+                if (by[id].costUsd == null)
+                    unpriced = unpriced || Number(by[id].tokens || 0) > 0
+                else
+                    cost += Number(by[id].costUsd)
+            }
+            rows.push({
+                startMs: point.startMs,
+                label: bucketLabel(point.startMs),
+                tokens: tokens,
+                cost: cost,
+                unpriced: unpriced && cost === 0,
+                partial: unpriced && cost > 0,
+                parts: parts,
+                value: pointValue(point)
+            })
+        }
+        return rows
+    }
+
+    function bucketFraction(row) {
+        return Number(row.value || 0) / seriesMax()
     }
 
     function resetLine(window) {
@@ -247,7 +466,7 @@ Item {
 
         ColumnLayout {
             width: scroll.availableWidth
-            spacing: 16
+            spacing: 20
 
             Label {
                 objectName: "usageError"
@@ -263,113 +482,295 @@ Item {
                 Layout.fillWidth: true
                 visible: root.usageDetail !== ""
                 text: root.usageDetail
-                color: theme.colors.muted || theme.foreground
+                color: theme.secondary
                 wrapMode: Text.Wrap
             }
 
-            Label {
-                objectName: "usageHeadline"
+            GridLayout {
+                objectName: "usageHero"
                 Layout.fillWidth: true
+                columns: root.wide ? 2 : 1
+                columnSpacing: 28
+                rowSpacing: 16
                 visible: root.usageError === "" && root.metric !== "limits"
-                text: root.headline()
-                font.pixelSize: 26
-                wrapMode: Text.Wrap
-            }
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                visible: root.metric !== "limits" && root.vendors.length > 0
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: root.wide ? Math.round(root.width * 0.5) : root.width
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 10
 
-                Repeater {
-                    model: root.vendors
-                    delegate: RowLayout {
-                        required property var modelData
+                    Label {
+                        objectName: "usageHeadline"
                         Layout.fillWidth: true
-                        spacing: 12
+                        text: root.heroAmount()
+                        font.pixelSize: 40
+                        font.weight: Font.DemiBold
+                        color: theme.foreground
+                        wrapMode: Text.Wrap
+                    }
 
-                        ProviderMark {
-                            iconId: modelData.iconId || ""
-                            fallback: (backend.providerLabel(modelData.provider || "") || "?").charAt(0)
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            text: backend.providerLabel(modelData.provider || "")
-                                  + "  ·  " + qsTr("%n sessions", "", Number(modelData.sessions || 0))
-                            elide: Text.ElideRight
-                        }
-                        Label {
-                            text: root.vendorAmount(modelData)
-                            Layout.preferredWidth: 220
-                            Layout.maximumWidth: 280
-                            horizontalAlignment: Text.AlignRight
-                            elide: Text.ElideRight
-                            wrapMode: Text.NoWrap
-                        }
-                        Label {
-                            text: root.shareText(root.vendorShare(modelData))
-                            color: theme.colors.muted || theme.foreground
-                            Layout.preferredWidth: 40
-                            horizontalAlignment: Text.AlignRight
-                        }
-                        Label {
-                            visible: root.metric === "cost"
-                            text: root.formatTokens(modelData.tokens ? modelData.tokens.processed : 0)
-                            color: theme.colors.muted || theme.foreground
-                            Layout.preferredWidth: 100
-                            horizontalAlignment: Text.AlignRight
+                    Label {
+                        objectName: "usageCaption"
+                        Layout.fillWidth: true
+                        text: root.heroCaption()
+                        font.pixelSize: 14
+                        color: theme.secondary
+                        wrapMode: Text.Wrap
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 8
+                        spacing: 8
+                        visible: root.vendors.length > 0
+
+                        Repeater {
+                            model: root.vendors
+                            delegate: RowLayout {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Rectangle {
+                                    objectName: "usageVendorSwatch"
+                                    property string providerId: modelData.provider || ""
+                                    Layout.preferredWidth: 4
+                                    Layout.preferredHeight: 18
+                                    color: root.vendorColor(modelData.provider || "")
+                                }
+                                ProviderMark {
+                                    iconId: modelData.iconId || ""
+                                    fallback: (backend.providerLabel(modelData.provider || "") || "?").charAt(0)
+                                }
+                                Label {
+                                    text: backend.providerLabel(modelData.provider || "")
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                                Label {
+                                    text: qsTr("%n sessions", "", Number(modelData.sessions || 0))
+                                    color: theme.secondary
+                                    elide: Text.ElideRight
+                                }
+                                Label {
+                                    objectName: "usageVendorShare"
+                                    text: root.shareText(root.vendorShare(modelData))
+                                    color: theme.secondary
+                                    Layout.preferredWidth: 40
+                                    horizontalAlignment: Text.AlignRight
+                                }
+                                Label {
+                                    objectName: "usageVendorTokens"
+                                    visible: root.metric === "cost"
+                                    text: root.formatTokens(modelData.tokens ? modelData.tokens.processed : 0)
+                                    color: theme.secondary
+                                    Layout.preferredWidth: 88
+                                    horizontalAlignment: Text.AlignRight
+                                }
+                                Label {
+                                    objectName: "usageVendorCost"
+                                    text: root.vendorAmount(modelData)
+                                    Layout.preferredWidth: root.metric === "cost" ? 88 : 120
+                                    horizontalAlignment: Text.AlignRight
+                                    elide: Text.ElideRight
+                                    color: theme.foreground
+                                }
+                            }
                         }
                     }
                 }
-            }
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                visible: root.metric !== "limits" && root.series.length > 0
-
-                Label {
-                    text: root.usage.range === "24h" ? qsTr("Hourly by vendor") : qsTr("Daily by vendor")
-                    color: theme.colors.muted || theme.foreground
-                }
-
-                Row {
-                    id: chartRow
+                ColumnLayout {
                     Layout.fillWidth: true
-                    height: 120
-                    spacing: 2
+                    Layout.preferredWidth: root.wide ? Math.round(root.width * 0.5) : root.width
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 8
+                    visible: root.series.length > 0
 
-                    Repeater {
-                        model: root.series
-                        delegate: Item {
-                            required property var modelData
-                            width: Math.max(4, (chartRow.width - Math.max(0, root.series.length - 1) * 2) / Math.max(1, root.series.length))
-                            height: chartRow.height
+                    Label {
+                        objectName: "usageChartTitle"
+                        text: root.chartTitle()
+                        color: theme.secondary
+                        font.pixelSize: 13
+                    }
 
-                            Column {
+                    Item {
+                        id: chart
+                        objectName: "usageChart"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 176
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.Graphic
+                        Accessible.name: root.chartTitle()
+                        Accessible.description: root.bucketTip(root.series[focusedBucket])
+
+                        property int focusedBucket: -1
+
+                        Keys.onLeftPressed: focusedBucket = Math.max(0, focusedBucket - 1)
+                        Keys.onRightPressed: focusedBucket = Math.min(root.series.length - 1, Math.max(0, focusedBucket) + 1)
+                        onActiveFocusChanged: {
+                            if (activeFocus && focusedBucket < 0 && root.series.length > 0)
+                                focusedBucket = 0
+                        }
+
+                        Item {
+                            id: yAxis
+                            width: 56
+                            anchors.top: parent.top
+                            anchors.bottom: xAxis.top
+                            anchors.left: parent.left
+
+                            Label {
+                                objectName: "usageAxisTick"
+                                anchors.top: parent.top
+                                anchors.left: parent.left
+                                text: root.formatAxis(root.seriesMax())
+                                color: theme.secondary
+                                font.pixelSize: 11
+                            }
+                            Label {
+                                objectName: "usageAxisTick"
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.left: parent.left
+                                text: root.formatAxis(root.seriesMax() / 2)
+                                color: theme.secondary
+                                font.pixelSize: 11
+                            }
+                            Label {
+                                objectName: "usageAxisTick"
                                 anchors.bottom: parent.bottom
-                                width: parent.width
-                                spacing: 0
+                                anchors.left: parent.left
+                                text: root.formatAxis(0)
+                                color: theme.secondary
+                                font.pixelSize: 11
+                            }
+                        }
+
+                        Item {
+                            id: plotArea
+                            anchors.left: yAxis.right
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.bottom: xAxis.top
+
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onPositionChanged: {
+                                    var count = root.series.length
+                                    if (count < 1)
+                                        return
+                                    var slot = width / count
+                                    var i = Math.floor(mouseX / Math.max(1, slot))
+                                    chart.focusedBucket = Math.max(0, Math.min(count - 1, i))
+                                }
+                                onExited: if (!chart.activeFocus) chart.focusedBucket = -1
+                                onClicked: chart.forceActiveFocus()
+                            }
+
+                            Row {
+                                anchors.fill: parent
+                                spacing: 2
 
                                 Repeater {
-                                    model: {
-                                        var out = []
-                                        var by = modelData.byProvider || {}
-                                        for (var id in by) {
-                                            var slot = by[id]
-                                            var value = root.metric === "tokens" ? Number(slot.tokens || 0) : Number(slot.costUsd || 0)
-                                            if (value > 0)
-                                                out.push({ provider: id, value: value })
-                                        }
-                                        return out
-                                    }
-                                    delegate: Rectangle {
+                                    model: root.series
+                                    delegate: Item {
                                         required property var modelData
-                                        width: parent.width
-                                        height: Math.max(1, (modelData.value / root.seriesMax()) * chartRow.height)
-                                        color: root.vendorColors[modelData.provider] || theme.accent
+                                        required property int index
+                                        width: Math.max(3, (plotArea.width - Math.max(0, root.series.length - 1) * 2) / Math.max(1, root.series.length))
+                                        height: plotArea.height
+
+                                        Column {
+                                            anchors.bottom: parent.bottom
+                                            width: parent.width
+                                            spacing: 0
+
+                                            Repeater {
+                                                model: root.bucketParts(modelData)
+                                                delegate: Rectangle {
+                                                    required property var modelData
+                                                    width: parent.width
+                                                    height: Math.max(0, plotArea.height * (modelData.value / root.seriesMax()))
+                                                    color: root.vendorColor(modelData.provider)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
+                            }
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 1
+                                color: theme.colors.selection || theme.foreground
+                            }
+
+                            Rectangle {
+                                visible: chart.focusedBucket >= 0 && tipLabel.text !== ""
+                                z: 2
+                                width: tipLabel.implicitWidth + 16
+                                height: tipLabel.implicitHeight + 12
+                                radius: Math.min(theme.radius, 2)
+                                color: theme.colors.selection || theme.background
+                                border.width: 1
+                                border.color: theme.secondary
+                                x: {
+                                    var count = Math.max(1, root.series.length)
+                                    var slot = plotArea.width / count
+                                    var left = slot * chart.focusedBucket + slot / 2 - width / 2
+                                    return Math.max(0, Math.min(left, Math.max(0, plotArea.width - width)))
+                                }
+                                y: 0
+
+                                Label {
+                                    id: tipLabel
+                                    objectName: "usageChartTip"
+                                    anchors.fill: parent
+                                    anchors.margins: 6
+                                    text: root.bucketTip(root.series[chart.focusedBucket])
+                                    color: theme.foreground
+                                    font.pixelSize: 12
+                                    wrapMode: Text.NoWrap
+                                }
+                            }
+                        }
+
+                        Item {
+                            id: xAxis
+                            height: 18
+                            anchors.left: plotArea.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+
+                            Label {
+                                objectName: "usageAxisLabel"
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: root.series.length > 0
+                                text: root.series.length > 0 ? root.bucketLabel(root.series[0].startMs) : ""
+                                color: theme.secondary
+                                font.pixelSize: 11
+                            }
+                            Label {
+                                objectName: "usageAxisLabel"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: root.series.length > 2
+                                text: root.series.length > 2 ? root.bucketLabel(root.series[Math.floor(root.series.length / 2)].startMs) : ""
+                                color: theme.secondary
+                                font.pixelSize: 11
+                            }
+                            Label {
+                                objectName: "usageAxisLabel"
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: root.series.length > 1
+                                text: root.series.length > 1 ? root.bucketLabel(root.series[root.series.length - 1].startMs) : ""
+                                color: theme.secondary
+                                font.pixelSize: 11
                             }
                         }
                     }
@@ -377,82 +778,44 @@ Item {
             }
 
             GridLayout {
+                objectName: "usageTotals"
                 Layout.fillWidth: true
-                columns: 2
-                columnSpacing: 24
-                rowSpacing: 6
+                columns: root.width >= 760 ? 5 : 2
+                columnSpacing: 18
+                rowSpacing: 14
                 visible: root.metric !== "limits" && root.usageError === ""
-
-                Label { text: qsTr("Processed tokens"); color: theme.colors.muted || theme.foreground }
-                Label { text: root.formatTokens(root.totals.processed); horizontalAlignment: Text.AlignRight; Layout.fillWidth: true }
-                Label { text: qsTr("Cached input"); color: theme.colors.muted || theme.foreground }
-                Label { text: root.formatTokens(root.totals.cachedInput); horizontalAlignment: Text.AlignRight; Layout.fillWidth: true }
-                Label { text: qsTr("Uncached input"); color: theme.colors.muted || theme.foreground }
-                Label { text: root.formatTokens(root.totals.uncachedInput); horizontalAlignment: Text.AlignRight; Layout.fillWidth: true }
-                Label { text: qsTr("Output"); color: theme.colors.muted || theme.foreground }
-                Label { text: root.formatTokens(root.totals.output); horizontalAlignment: Text.AlignRight; Layout.fillWidth: true }
-                Label { text: qsTr("Cache savings"); color: theme.colors.muted || theme.foreground }
-                Label {
-                    text: root.usage.cacheSavingsUsd == null ? qsTr("unpriced") : root.formatUsd(root.usage.cacheSavingsUsd)
-                    horizontalAlignment: Text.AlignRight
-                    Layout.fillWidth: true
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                visible: root.metric !== "limits" && root.usageError === ""
-
-                Label {
-                    text: qsTr("By type")
-                    color: theme.colors.muted || theme.foreground
-                }
 
                 Repeater {
                     model: [
-                        { key: "input", label: qsTr("Input") },
-                        { key: "cacheRead", label: qsTr("Cache read") },
-                        { key: "cacheWrite", label: qsTr("Cache write") },
-                        { key: "output", label: qsTr("Output") }
+                        { label: qsTr("Processed tokens"), value: root.formatTokens(root.totals.processed) },
+                        { label: qsTr("Cached input"), value: root.formatTokens(root.totals.cachedInput) },
+                        { label: qsTr("Uncached input"), value: root.formatTokens(root.totals.uncachedInput) },
+                        { label: qsTr("Output"), value: root.formatTokens(root.totals.output) },
+                        {
+                            label: qsTr("Cache savings"),
+                            value: root.usage.cacheSavingsUsd == null ? qsTr("unpriced") : root.formatUsd(root.usage.cacheSavingsUsd)
+                        }
                     ]
-                    delegate: RowLayout {
+                    delegate: ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true
-                        spacing: 12
+                        spacing: 2
 
                         Label {
+                            objectName: "usageTotalLabel"
                             text: modelData.label
-                            Layout.preferredWidth: 110
-                        }
-                        Rectangle {
+                            color: theme.secondary
+                            font.pixelSize: 12
+                            wrapMode: Text.Wrap
                             Layout.fillWidth: true
-                            height: 10
-                            radius: 2
-                            color: theme.colors.selection || Qt.rgba(0, 0, 0, 0.12)
-
-                            Rectangle {
-                                width: {
-                                    var row = root.byType[modelData.key] || {}
-                                    var value = root.metric === "tokens" ? Number(row.tokens || 0) : Number(row.costUsd || 0)
-                                    return parent.width * (value / root.typeMax())
-                                }
-                                height: parent.height
-                                radius: 2
-                                color: theme.accent
-                            }
                         }
                         Label {
-                            Layout.preferredWidth: 96
-                            horizontalAlignment: Text.AlignRight
-                            text: {
-                                var row = root.byType[modelData.key] || {}
-                                if (root.metric === "tokens")
-                                    return root.formatTokens(row.tokens)
-                                if (row.costUsd == null)
-                                    return qsTr("unpriced")
-                                return root.formatUsd(row.costUsd)
-                            }
+                            objectName: "usageTotalValue"
+                            text: modelData.value
+                            color: theme.foreground
+                            font.pixelSize: 20
+                            font.weight: Font.Medium
+                            Layout.fillWidth: true
                         }
                     }
                 }
@@ -460,32 +823,319 @@ Item {
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 6
-                visible: root.metric !== "limits" && root.breakdown.length > 0
+                spacing: 10
+                visible: root.metric !== "limits" && root.usageError === ""
 
                 Label {
-                    text: qsTr("By model")
-                    color: theme.colors.muted || theme.foreground
+                    objectName: "usageTypeTitle"
+                    text: root.metric === "tokens" ? qsTr("By type") : qsTr("Cost by type")
+                    color: theme.secondary
+                    font.pixelSize: 13
                 }
 
-                Repeater {
-                    model: root.breakdown
-                    delegate: RowLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        spacing: 12
+                Rectangle {
+                    objectName: "usageTypeBar"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 12
+                    color: theme.colors.selection || theme.background
 
-                        Label {
-                            Layout.fillWidth: true
-                            text: (modelData.model || "") + "  ·  " + backend.providerLabel(modelData.provider || "")
-                            elide: Text.ElideRight
+                    Row {
+                        anchors.fill: parent
+
+                        Repeater {
+                            model: root.typeKeys
+                            delegate: Rectangle {
+                                required property var modelData
+                                required property int index
+                                objectName: "usageTypeSegment"
+                                property string typeKey: modelData.key
+                                height: parent.height
+                                width: {
+                                    var total = root.typeTotal()
+                                    return total > 0 ? parent.width * (root.typeValue(modelData.key) / total) : 0
+                                }
+                                color: root.typeColor(index)
+                            }
                         }
-                        Label {
-                            text: root.metric === "tokens"
-                                  ? root.formatTokens(modelData.tokens ? modelData.tokens.processed : 0)
-                                  : (modelData.cost && modelData.cost.kind === "unpriced"
-                                     ? qsTr("unpriced")
-                                     : root.formatUsd(modelData.cost ? modelData.cost.usd : 0))
+                    }
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 16
+
+                    Repeater {
+                        model: root.typeKeys
+                        delegate: Row {
+                            required property var modelData
+                            required property int index
+                            spacing: 6
+
+                            Rectangle {
+                                width: 8
+                                height: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: root.typeColor(index)
+                            }
+                            Label {
+                                objectName: "usageTypeLabel"
+                                text: modelData.label + "  " + root.typeAmount(modelData.key)
+                                color: root.ink(root.typeColor(index))
+                                font.pixelSize: 13
+                            }
+                        }
+                    }
+                }
+            }
+
+            ColumnLayout {
+                objectName: "usageBreakdown"
+                Layout.fillWidth: true
+                spacing: 8
+                visible: root.metric !== "limits" && (root.breakdown.length > 0 || root.series.length > 0)
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    ButtonGroup { id: tableGroup; exclusive: true }
+
+                    Button {
+                        id: modelTable
+                        objectName: "breakdownModels"
+                        text: qsTr("By model")
+                        checkable: true
+                        ButtonGroup.group: tableGroup
+                        Material.roundedScale: theme.radius
+                        onClicked: root.tableMode = "model"
+                        Binding {
+                            target: modelTable
+                            property: "checked"
+                            value: root.tableMode === "model"
+                        }
+                    }
+                    Button {
+                        id: bucketTable
+                        objectName: "breakdownBuckets"
+                        visible: root.series.length > 0
+                        text: root.usage.range === "24h" ? qsTr("By hour") : qsTr("By day")
+                        checkable: true
+                        ButtonGroup.group: tableGroup
+                        Material.roundedScale: theme.radius
+                        onClicked: root.tableMode = "bucket"
+                        Binding {
+                            target: bucketTable
+                            property: "checked"
+                            value: root.tableMode === "bucket"
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: root.tableMode === "model" ? root.breakdown.length > 0 : root.series.length > 0
+
+                    Label {
+                        Layout.preferredWidth: 28
+                        text: "#"
+                        color: theme.secondary
+                        font.pixelSize: 12
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: root.tableMode === "model"
+                              ? qsTr("Model")
+                              : (root.usage.range === "24h" ? qsTr("Hour") : qsTr("Day"))
+                        color: theme.secondary
+                        font.pixelSize: 12
+                    }
+                    Label {
+                        Layout.preferredWidth: 140
+                        horizontalAlignment: Text.AlignRight
+                        text: qsTr("Cost")
+                        color: theme.secondary
+                        font.pixelSize: 12
+                    }
+                    Label {
+                        Layout.preferredWidth: 52
+                        horizontalAlignment: Text.AlignRight
+                        text: qsTr("Share")
+                        color: theme.secondary
+                        font.pixelSize: 12
+                    }
+                    Label {
+                        Layout.preferredWidth: 96
+                        horizontalAlignment: Text.AlignRight
+                        text: qsTr("Tokens")
+                        color: theme.secondary
+                        font.pixelSize: 12
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    visible: root.tableMode === "model"
+
+                    Repeater {
+                        model: root.modelRows()
+                        delegate: RowLayout {
+                            required property var modelData
+                            required property int index
+                            objectName: "usageModelRow"
+                            Layout.fillWidth: true
+                            spacing: 12
+
+                            Label {
+                                Layout.preferredWidth: 28
+                                Layout.alignment: Qt.AlignTop
+                                text: index + 1
+                                color: theme.secondary
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 3
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: modelData.model || ""
+                                    elide: Text.ElideRight
+                                    color: theme.foreground
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: backend.providerLabel(modelData.provider || "")
+                                    color: theme.secondary
+                                    font.pixelSize: 12
+                                    elide: Text.ElideRight
+                                }
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 3
+                                    color: theme.colors.selection || theme.background
+                                    Rectangle {
+                                        objectName: "usageModelBar"
+                                        property string providerId: modelData.provider || ""
+                                        width: parent.width * root.modelFraction(modelData)
+                                        height: parent.height
+                                        color: root.vendorColor(modelData.provider || "")
+                                    }
+                                }
+                            }
+                            Label {
+                                objectName: "usageModelCost"
+                                Layout.preferredWidth: 140
+                                Layout.alignment: Qt.AlignTop
+                                horizontalAlignment: Text.AlignRight
+                                text: root.modelCostText(modelData)
+                                color: theme.foreground
+                                elide: Text.ElideRight
+                            }
+                            Label {
+                                Layout.preferredWidth: 52
+                                Layout.alignment: Qt.AlignTop
+                                horizontalAlignment: Text.AlignRight
+                                text: root.shareText(root.modelShare(modelData))
+                                color: theme.secondary
+                            }
+                            Label {
+                                Layout.preferredWidth: 96
+                                Layout.alignment: Qt.AlignTop
+                                horizontalAlignment: Text.AlignRight
+                                text: root.formatTokens(modelData.tokens ? modelData.tokens.processed : 0)
+                                color: theme.secondary
+                            }
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    visible: root.tableMode === "bucket"
+
+                    Repeater {
+                        model: root.bucketRows()
+                        delegate: RowLayout {
+                            id: bucketRow
+                            required property var modelData
+                            required property int index
+                            property real rowValue: Number(modelData.value || 0)
+                            objectName: "usageBucketRow"
+                            Layout.fillWidth: true
+                            spacing: 12
+
+                            Label {
+                                Layout.preferredWidth: 28
+                                Layout.alignment: Qt.AlignTop
+                                text: index + 1
+                                color: theme.secondary
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 3
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: modelData.label
+                                    color: theme.foreground
+                                }
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 3
+                                    color: theme.colors.selection || theme.background
+                                    Row {
+                                        width: parent.width * root.bucketFraction(modelData)
+                                        height: parent.height
+                                        Repeater {
+                                            model: modelData.parts
+                                            delegate: Rectangle {
+                                                required property var modelData
+                                                objectName: "usageBucketSegment"
+                                                property string providerId: modelData.provider || ""
+                                                height: parent.height
+                                                width: parent.width * (modelData.value / Math.max(0.000001, bucketRow.rowValue))
+                                                color: root.vendorColor(modelData.provider || "")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Label {
+                                Layout.preferredWidth: 140
+                                Layout.alignment: Qt.AlignTop
+                                horizontalAlignment: Text.AlignRight
+                                color: theme.foreground
+                                text: {
+                                    if (modelData.unpriced)
+                                        return qsTr("unpriced")
+                                    var text = root.formatUsd(modelData.cost)
+                                    if (modelData.partial)
+                                        text += "  ·  " + qsTr("unpriced")
+                                    return text
+                                }
+                            }
+                            Label {
+                                Layout.preferredWidth: 52
+                                Layout.alignment: Qt.AlignTop
+                                horizontalAlignment: Text.AlignRight
+                                color: theme.secondary
+                                text: {
+                                    if (root.metric === "tokens") {
+                                        var processed = Number(root.totals.processed || 0)
+                                        return root.shareText(processed > 0 ? modelData.tokens / processed : 0)
+                                    }
+                                    var total = Number(root.totalCost.usd || 0)
+                                    return root.shareText(total > 0 && !modelData.unpriced ? modelData.cost / total : 0)
+                                }
+                            }
+                            Label {
+                                Layout.preferredWidth: 96
+                                Layout.alignment: Qt.AlignTop
+                                horizontalAlignment: Text.AlignRight
+                                color: theme.secondary
+                                text: root.formatTokens(modelData.tokens)
+                            }
                         }
                     }
                 }
@@ -500,7 +1150,7 @@ Item {
                 Label {
                     visible: root.limits.length === 0 && root.usageError === ""
                     text: qsTr("limits unavailable")
-                    color: theme.colors.muted || theme.foreground
+                    color: theme.secondary
                 }
 
                 Repeater {
@@ -528,18 +1178,18 @@ Item {
                                 Label {
                                     visible: root.limitTierText(modelData) !== ""
                                     text: root.limitTierText(modelData)
-                                    color: theme.colors.muted || theme.foreground
+                                    color: theme.secondary
                                 }
                             }
                             Label {
                                 visible: root.limitSourceText(modelData) !== ""
                                 text: root.limitSourceText(modelData)
-                                color: theme.colors.muted || theme.foreground
+                                color: theme.secondary
                             }
                             Label {
                                 visible: root.limitStatusText(modelData) !== ""
                                 text: root.limitStatusText(modelData)
-                                color: theme.colors.muted || theme.foreground
+                                color: theme.secondary
                             }
                         }
 
@@ -568,19 +1218,17 @@ Item {
                                         }
                                         Label {
                                             text: modelData.window.pace || ""
-                                            color: theme.colors.muted || theme.foreground
+                                            color: theme.secondary
                                             visible: (modelData.window.pace || "") !== ""
                                         }
                                     }
                                     Rectangle {
                                         Layout.fillWidth: true
                                         height: 8
-                                        radius: 2
-                                        color: theme.colors.selection || Qt.rgba(0, 0, 0, 0.12)
+                                        color: theme.colors.selection || theme.background
                                         Rectangle {
                                             width: parent.width * Math.min(1, Number(modelData.window.percent || 0))
                                             height: parent.height
-                                            radius: 2
                                             color: Number(modelData.window.percent || 0) >= 0.9
                                                    ? (theme.colors.red || theme.accent)
                                                    : theme.accent
@@ -589,7 +1237,7 @@ Item {
                                     Label {
                                         objectName: "resetLine"
                                         text: root.resetLine(modelData.window)
-                                        color: theme.colors.muted || theme.foreground
+                                        color: theme.secondary
                                     }
                                 }
                             }

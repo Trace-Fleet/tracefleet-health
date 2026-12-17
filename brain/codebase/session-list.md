@@ -16,4 +16,4 @@
 - Timeline lookup uses the same session `id` (including `anon:…`) with the same range/provider window so clustering stays consistent. Do not re-join from `requestId`.
 - Snapshot JSON includes `nowMs`. Detail lookup should pass the same value via `--now-ms` so window-edge `anon:` clusters stay openable.
 - CLI: `tracefleet-health sessions [--idle-seconds N] [--finish-after-seconds N] [--provider id] [--status s] [--range 24h|7d|30d|90d] [--id sessionId] [--include-calls] [--now-ms MS]`
-- Related: [[codebase/session-timeline]], [[codebase/usage-aggregation]], [[codebase/api-call]]
+- Related: [[codebase/session-timeline]], [[codebase/fleet-health-window]], [[codebase/usage-aggregation]], [[codebase/api-call]]

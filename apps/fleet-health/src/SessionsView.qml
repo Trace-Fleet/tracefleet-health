@@ -19,6 +19,17 @@ Item {
     readonly property bool showingTimeline: selectedSessionId !== ""
     readonly property var timelineCalls: sessionDetail.calls || []
     readonly property real timelineSpanMs: Math.max(1, Number(sessionDetail.durationMs || 0))
+    readonly property int colGap: 16
+    readonly property int providerW: 136
+    readonly property int statusW: 96
+    readonly property int durationW: 88
+    readonly property int tokensW: 104
+    readonly property int costW: 96
+    readonly property int errorsW: 72
+    readonly property int startedW: Math.max(210, Math.ceil(startedMetrics.width) + 16)
+    readonly property int fixedWidth: providerW + statusW + startedW + durationW + tokensW + costW + errorsW + colGap * 7
+    readonly property int tableWidth: Math.max(width, fixedWidth + 160)
+    readonly property int modelColumn: tableWidth - fixedWidth
 
     function formatTokens(n) {
         return Number(n || 0).toLocaleString(Qt.locale(), "f", 0)
@@ -80,14 +91,23 @@ Item {
         return formatTokens(unpriced) + " " + qsTr("unpriced")
     }
 
+    function readable(color) {
+        var palette = theme.colors
+        var secondary = theme.secondary
+        if (theme.contrastOn(color) >= 4.5)
+            return color
+        return secondary && theme.contrastOn(secondary) >= 4.5 ? secondary : theme.foreground
+    }
+
     function statusColor(status) {
+        var palette = theme.colors
         if (status === "failed")
-            return theme.colors.red || theme.accent
+            return readable(palette.red || theme.accent)
         if (status === "stuck")
-            return theme.colors.yellow || theme.accent
+            return readable(palette.yellow || theme.accent)
         if (status === "running")
-            return theme.colors.green || theme.accent
-        return theme.colors.muted || theme.foreground
+            return readable(palette.green || theme.accent)
+        return theme.secondary
     }
 
     function barWidth(call, trackWidth) {
@@ -140,14 +160,20 @@ Item {
         }
     }
 
+    TextMetrics {
+        id: startedMetrics
+        font.pixelSize: 14
+        text: "12/17/2099, 12:59:59 PM"
+    }
+
     ScrollView {
         id: scroll
         anchors.fill: parent
         clip: true
-        contentWidth: availableWidth
+        contentWidth: Math.max(availableWidth, root.tableWidth)
 
         ColumnLayout {
-            width: scroll.availableWidth
+            width: Math.max(scroll.availableWidth, root.tableWidth)
             spacing: 16
 
             // --- Session list ---
@@ -170,7 +196,7 @@ Item {
                     Layout.fillWidth: true
                     visible: root.sessionsDetail !== ""
                     text: root.sessionsDetail
-                    color: theme.colors.muted || theme.foreground
+                    color: theme.secondary
                     wrapMode: Text.Wrap
                 }
 
@@ -188,78 +214,222 @@ Item {
                     Layout.fillWidth: true
                     visible: root.sessionsError === "" && root.rows.length === 0
                     text: qsTr("No sessions in this range.")
-                    color: theme.colors.muted || theme.foreground
+                    color: theme.secondary
                     wrapMode: Text.Wrap
                 }
 
                 ColumnLayout {
+                    objectName: "sessionTable"
                     Layout.fillWidth: true
-                    spacing: 8
+                    Layout.preferredWidth: root.tableWidth
+                    spacing: 0
                     visible: root.rows.length > 0
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: root.tableWidth
+                        spacing: root.colGap
+                        Label {
+                            objectName: "sessionColumnHeader"
+                            Layout.preferredWidth: root.providerW
+                            Layout.minimumWidth: root.providerW
+                            Layout.maximumWidth: root.providerW
+                            text: qsTr("Provider")
+                            color: theme.secondary
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            objectName: "sessionColumnHeader"
+                            Layout.preferredWidth: root.modelColumn
+                            Layout.minimumWidth: root.modelColumn
+                            Layout.maximumWidth: root.modelColumn
+                            text: qsTr("Model")
+                            color: theme.secondary
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            objectName: "sessionColumnHeader"
+                            Layout.preferredWidth: root.statusW
+                            Layout.minimumWidth: root.statusW
+                            Layout.maximumWidth: root.statusW
+                            text: qsTr("Status")
+                            color: theme.secondary
+                            font.pixelSize: 12
+                        }
+                        Label {
+                            objectName: "sessionColumnHeader"
+                            Layout.preferredWidth: root.startedW
+                            Layout.minimumWidth: root.startedW
+                            Layout.maximumWidth: root.startedW
+                            text: qsTr("Started")
+                            color: theme.secondary
+                            font.pixelSize: 12
+                        }
+                        Label {
+                            objectName: "sessionColumnHeader"
+                            Layout.preferredWidth: root.durationW
+                            Layout.minimumWidth: root.durationW
+                            Layout.maximumWidth: root.durationW
+                            text: qsTr("Duration")
+                            color: theme.secondary
+                            font.pixelSize: 12
+                            horizontalAlignment: Text.AlignRight
+                        }
+                        Label {
+                            objectName: "sessionColumnHeader"
+                            Layout.preferredWidth: root.tokensW
+                            Layout.minimumWidth: root.tokensW
+                            Layout.maximumWidth: root.tokensW
+                            text: qsTr("Tokens")
+                            color: theme.secondary
+                            font.pixelSize: 12
+                            horizontalAlignment: Text.AlignRight
+                        }
+                        Label {
+                            objectName: "sessionColumnHeader"
+                            Layout.preferredWidth: root.costW
+                            Layout.minimumWidth: root.costW
+                            Layout.maximumWidth: root.costW
+                            text: qsTr("Cost")
+                            color: theme.secondary
+                            font.pixelSize: 12
+                            horizontalAlignment: Text.AlignRight
+                        }
+                        Label {
+                            objectName: "sessionColumnHeader"
+                            Layout.preferredWidth: root.errorsW
+                            Layout.minimumWidth: root.errorsW
+                            Layout.maximumWidth: root.errorsW
+                            text: qsTr("Errors")
+                            color: theme.secondary
+                            font.pixelSize: 12
+                            horizontalAlignment: Text.AlignRight
+                        }
+                    }
 
                     Repeater {
                         model: root.rows
                         delegate: Item {
+                            id: sessionItem
                             required property var modelData
                             Layout.fillWidth: true
-                            height: row.implicitHeight
+                            Layout.preferredWidth: root.tableWidth
+                            implicitHeight: sessionCells.implicitHeight + 14
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: (modelData.model || "") + " " + backend.sessionStatusLabel(modelData.status || "")
+                            Keys.onReturnPressed: backend.openSession(modelData.id || "")
+                            Keys.onEnterPressed: backend.openSession(modelData.id || "")
 
-                            RowLayout {
-                                id: row
+                            Rectangle {
+                                anchors.fill: parent
+                                color: sessionHover.containsMouse || sessionItem.activeFocus
+                                       ? (theme.colors.selection || theme.background)
+                                       : "transparent"
+                            }
+                            Rectangle {
                                 anchors.left: parent.left
                                 anchors.right: parent.right
-                                spacing: 12
+                                anchors.bottom: parent.bottom
+                                height: 1
+                                color: theme.colors.selection || theme.foreground
+                            }
 
-                                ProviderMark {
-                                    iconId: modelData.iconId || ""
-                                    fallback: (backend.providerLabel(modelData.provider || "") || "?").charAt(0)
+                            RowLayout {
+                                id: sessionCells
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: root.colGap
+
+                                RowLayout {
+                                    Layout.preferredWidth: root.providerW
+                                    Layout.minimumWidth: root.providerW
+                                    Layout.maximumWidth: root.providerW
+                                    spacing: 8
+                                    ProviderMark {
+                                        iconId: modelData.iconId || ""
+                                        fallback: (backend.providerLabel(modelData.provider || "") || "?").charAt(0)
+                                    }
+                                    Label {
+                                        objectName: "sessionProvider"
+                                        Layout.fillWidth: true
+                                        text: backend.providerLabel(modelData.provider || "")
+                                        color: theme.foreground
+                                        font.pixelSize: 14
+                                        elide: Text.ElideRight
+                                    }
                                 }
 
                                 Label {
-                                    Layout.preferredWidth: 72
-                                    text: backend.providerLabel(modelData.provider || "")
-                                    elide: Text.ElideRight
-                                }
-
-                                Label {
-                                    Layout.fillWidth: true
+                                    objectName: "sessionModel"
+                                    Layout.preferredWidth: root.modelColumn
+                                    Layout.minimumWidth: root.modelColumn
+                                    Layout.maximumWidth: root.modelColumn
                                     text: modelData.model || ""
+                                    color: theme.foreground
+                                    font.pixelSize: 14
                                     elide: Text.ElideRight
                                 }
 
                                 Label {
                                     objectName: "sessionStatus"
-                                    Layout.preferredWidth: 80
+                                    Layout.preferredWidth: root.statusW
+                                    Layout.minimumWidth: root.statusW
+                                    Layout.maximumWidth: root.statusW
                                     text: backend.sessionStatusLabel(modelData.status || "")
                                     color: root.statusColor(modelData.status || "")
+                                    font.pixelSize: 14
                                     font.bold: modelData.status === "failed" || modelData.status === "stuck"
-                                }
-
-                                Label {
-                                    Layout.preferredWidth: 120
-                                    text: root.formatStart(modelData.startMs)
-                                    color: theme.colors.muted || theme.foreground
                                     elide: Text.ElideRight
                                 }
 
                                 Label {
-                                    Layout.preferredWidth: 72
+                                    objectName: "sessionStarted"
+                                    Layout.preferredWidth: root.startedW
+                                    Layout.minimumWidth: root.startedW
+                                    Layout.maximumWidth: root.startedW
+                                    text: root.formatStart(modelData.startMs)
+                                    color: theme.foreground
+                                    font.pixelSize: 14
+                                    elide: Text.ElideRight
+                                }
+
+                                Label {
+                                    objectName: "sessionDuration"
+                                    Layout.preferredWidth: root.durationW
+                                    Layout.minimumWidth: root.durationW
+                                    Layout.maximumWidth: root.durationW
                                     text: root.formatDuration(modelData.durationMs)
+                                    color: theme.foreground
+                                    font.pixelSize: 14
                                     horizontalAlignment: Text.AlignRight
                                 }
 
                                 Label {
-                                    Layout.preferredWidth: 88
+                                    objectName: "sessionTokens"
+                                    Layout.preferredWidth: root.tokensW
+                                    Layout.minimumWidth: root.tokensW
+                                    Layout.maximumWidth: root.tokensW
                                     text: root.formatTokens(modelData.tokens ? modelData.tokens.processed : 0)
+                                    color: theme.foreground
+                                    font.pixelSize: 14
                                     horizontalAlignment: Text.AlignRight
                                 }
 
                                 ColumnLayout {
-                                    Layout.preferredWidth: 96
+                                    Layout.preferredWidth: root.costW
+                                    Layout.minimumWidth: root.costW
+                                    Layout.maximumWidth: root.costW
                                     spacing: 0
                                     Label {
+                                        objectName: "sessionCost"
                                         Layout.fillWidth: true
                                         text: root.costLabel(modelData)
+                                        color: theme.foreground
+                                        font.pixelSize: 14
                                         horizontalAlignment: Text.AlignRight
                                         elide: Text.ElideRight
                                     }
@@ -267,7 +437,7 @@ Item {
                                         Layout.fillWidth: true
                                         visible: root.unpricedHint(modelData) !== ""
                                         text: root.unpricedHint(modelData)
-                                        color: theme.colors.muted || theme.foreground
+                                        color: theme.secondary
                                         font.pixelSize: 11
                                         horizontalAlignment: Text.AlignRight
                                         elide: Text.ElideRight
@@ -275,19 +445,25 @@ Item {
                                 }
 
                                 Label {
-                                    Layout.preferredWidth: 36
+                                    objectName: "sessionErrors"
+                                    Layout.preferredWidth: root.errorsW
+                                    Layout.minimumWidth: root.errorsW
+                                    Layout.maximumWidth: root.errorsW
                                     text: String(Number(modelData.errorCount || 0))
                                     color: Number(modelData.errorCount || 0) > 0
-                                           ? (theme.colors.red || theme.foreground)
-                                           : (theme.colors.muted || theme.foreground)
+                                           ? root.readable(theme.colors.red || theme.foreground)
+                                           : theme.foreground
+                                    font.pixelSize: 14
                                     horizontalAlignment: Text.AlignRight
                                     font.bold: Number(modelData.errorCount || 0) > 0
                                 }
                             }
 
                             MouseArea {
+                                id: sessionHover
                                 objectName: "sessionRow"
                                 anchors.fill: parent
+                                hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: backend.openSession(modelData.id || "")
                             }
@@ -323,7 +499,7 @@ Item {
                     Layout.fillWidth: true
                     visible: root.sessionDetailDetail !== ""
                     text: root.sessionDetailDetail
-                    color: theme.colors.muted || theme.foreground
+                    color: theme.secondary
                     wrapMode: Text.Wrap
                 }
 
@@ -364,25 +540,25 @@ Item {
                         columnSpacing: 24
                         rowSpacing: 6
 
-                        Label { text: qsTr("Started"); color: theme.colors.muted || theme.foreground }
+                        Label { text: qsTr("Started"); color: theme.secondary }
                         Label {
                             text: root.formatStart(root.sessionDetail.startMs)
                             horizontalAlignment: Text.AlignRight
                             Layout.fillWidth: true
                         }
-                        Label { text: qsTr("Duration"); color: theme.colors.muted || theme.foreground }
+                        Label { text: qsTr("Duration"); color: theme.secondary }
                         Label {
                             text: root.formatDuration(root.sessionDetail.durationMs)
                             horizontalAlignment: Text.AlignRight
                             Layout.fillWidth: true
                         }
-                        Label { text: qsTr("Tokens"); color: theme.colors.muted || theme.foreground }
+                        Label { text: qsTr("Tokens"); color: theme.secondary }
                         Label {
                             text: root.formatTokens(root.sessionDetail.tokens ? root.sessionDetail.tokens.processed : 0)
                             horizontalAlignment: Text.AlignRight
                             Layout.fillWidth: true
                         }
-                        Label { text: qsTr("Cost"); color: theme.colors.muted || theme.foreground }
+                        Label { text: qsTr("Cost"); color: theme.secondary }
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 0
@@ -395,12 +571,12 @@ Item {
                                 Layout.fillWidth: true
                                 visible: root.unpricedHint(root.sessionDetail) !== ""
                                 text: root.unpricedHint(root.sessionDetail)
-                                color: theme.colors.muted || theme.foreground
+                                color: theme.secondary
                                 font.pixelSize: 11
                                 horizontalAlignment: Text.AlignRight
                             }
                         }
-                        Label { text: qsTr("Errors"); color: theme.colors.muted || theme.foreground }
+                        Label { text: qsTr("Errors"); color: theme.secondary }
                         Label {
                             text: String(Number(root.sessionDetail.errorCount || 0))
                             color: Number(root.sessionDetail.errorCount || 0) > 0
@@ -410,7 +586,7 @@ Item {
                             Layout.fillWidth: true
                             font.bold: Number(root.sessionDetail.errorCount || 0) > 0
                         }
-                        Label { text: qsTr("Calls"); color: theme.colors.muted || theme.foreground }
+                        Label { text: qsTr("Calls"); color: theme.secondary }
                         Label {
                             text: String(Number(root.sessionDetail.callCount || root.timelineCalls.length || 0))
                             horizontalAlignment: Text.AlignRight
@@ -423,7 +599,7 @@ Item {
                         Layout.fillWidth: true
                         visible: root.timelineCalls.length === 0
                         text: qsTr("No calls in this session.")
-                        color: theme.colors.muted || theme.foreground
+                        color: theme.secondary
                         wrapMode: Text.Wrap
                     }
 
@@ -434,7 +610,7 @@ Item {
 
                         Label {
                             text: qsTr("Timeline")
-                            color: theme.colors.muted || theme.foreground
+                            color: theme.secondary
                         }
 
                         Repeater {
@@ -453,7 +629,7 @@ Item {
                                         objectName: "timelineOffset"
                                         Layout.preferredWidth: 88
                                         text: root.formatOffset(modelData.startOffsetMs)
-                                        color: theme.colors.muted || theme.foreground
+                                        color: theme.secondary
                                     }
 
                                     Label {
@@ -486,7 +662,7 @@ Item {
                                         text: modelData.ok === false ? qsTr("Error") : qsTr("OK")
                                         color: modelData.ok === false
                                                ? (theme.colors.red || theme.foreground)
-                                               : (theme.colors.muted || theme.foreground)
+                                               : (theme.secondary)
                                         horizontalAlignment: Text.AlignRight
                                         font.bold: modelData.ok === false
                                     }
@@ -498,7 +674,7 @@ Item {
 
                                     Rectangle {
                                         anchors.fill: parent
-                                        color: theme.colors.selection || theme.colors.muted || theme.foreground
+                                        color: theme.colors.selection || theme.secondary
                                         opacity: 0.2
                                         radius: 2
                                     }
