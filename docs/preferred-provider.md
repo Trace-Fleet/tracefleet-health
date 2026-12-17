@@ -39,9 +39,9 @@ Every switch or clear appends one JSON line to `provider-switches.jsonl` beside 
 ## Commands
 
 ```sh
-tracefleet-health switch --to xai --from openai --reason "Codex is failing; Grok is working normally." --source cli
+tracefleet-health switch --to xai --from openai --reason "Codex is failing; Grok is working normally." --source cli --window 15m
 tracefleet-health switch --show
 tracefleet-health switch --clear
 ```
 
-`--to` refuses a provider whose current card is not Normal.
+`--to` refuses a provider whose card is not Normal in the chosen window (`15m`, `1h`, or `1d`; default `15m`). The health panel passes the window it is showing. `--to` also refuses while `tracefleet-health demo` is showing demo data, so a demo card cannot write a real preference. Switch offers only the known provider ids.

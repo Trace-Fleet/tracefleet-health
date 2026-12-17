@@ -54,4 +54,4 @@ Omarchy's usage files under `~/.local/state/omarchy/agents/usage/` are primary. 
 
 ## Will it switch to a healthy provider for me?
 
-Only after you confirm. On a Failing or Slower than usual card, **Switch** asks you to confirm, then records a preferred provider for Tracefleet's chief-of-staff. It never switches on its own, and it never switches to a provider that is amber, red, still learning, or not reporting. **Clear** removes the preference. A preference older than 24 hours is ignored.
+Only after you confirm. On a Failing or Slower than usual card, **Switch** asks you to confirm, then records a preferred provider for Tracefleet's chief-of-staff. It never switches on its own, it never switches to a provider that is amber, red, still learning, or not reporting in the window the panel is showing, and it never writes a preference from demo data. **Clear** removes the preference. A preference older than 24 hours is ignored.
