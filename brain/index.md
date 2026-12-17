@@ -10,6 +10,7 @@
 - [[codebase/lgtm-tempo-live-store]]
 - [[codebase/omarchy-plugin]]
 - [[codebase/otlp-fanout]]
+- [[codebase/session-list]]
 - [[codebase/status-feeds]]
 - [[codebase/usage-aggregation]]
 

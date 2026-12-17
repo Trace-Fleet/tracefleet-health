@@ -15,9 +15,11 @@ Spot when an AI provider the fleet depends on degrades, explain each incident, a
 2. Collector and normaliser: receive OTLP over HTTP and map each tool's records onto one API call record. Done for Claude Code (#1) and Grok Build (#6).
 3. Baselines per provider and model, and an Omarchy bar dot. Done (#5).
 4. Terminal app: provider cards and incidents. Done (#5).
-5. Health panel: a single bar dot, provider cards, and each provider's own status note. Next.
-6. Codex and Gemini, canary runs, and the flight recorder.
-7. Fleet Health window in `apps/fleet-health`, installed by `ops/install.sh`. The live fleet map and replay scrubber come after it.
+5. Fleet Health Usage view (cost, tokens, limits). Done (#21).
+6. Fleet Health Session list view (one row per agent session across vendors). In progress (#26).
+7. Health panel: a single bar dot, provider cards, and each provider's own status note.
+8. Codex and Gemini polish, canary runs, and the flight recorder.
+9. Session timeline (click a session for its waterfall), then the live fleet map and replay scrubber.
 
 ## Health signals
 - Latency and time to first token per model.

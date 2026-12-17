@@ -28,6 +28,7 @@ QString assetsDir() {
 
 Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) {
     refreshUsageProviderChoices();
+    refreshSessionsChoices();
 
     connect(&m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart)
@@ -68,11 +69,36 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
         }
         applyUsage(out);
     });
+
+    connect(&m_sessionsProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        if (m_sessionsRunningEpoch != m_sessionsEpoch)
+            return;
+        m_sessionsFailedToStart = true;
+        failSessions(tr("Could not read sessions."), m_sessionsProcess.errorString());
+    });
+    connect(&m_sessionsProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        if (m_sessionsRunningEpoch != m_sessionsEpoch)
+            return;
+        if (m_sessionsFailedToStart) {
+            m_sessionsFailedToStart = false;
+            return;
+        }
+        const QByteArray out = m_sessionsProcess.readAllStandardOutput();
+        const QByteArray err = m_sessionsProcess.readAllStandardError();
+        if (status != QProcess::NormalExit || code != 0) {
+            failSessions(tr("Could not read sessions."), QString::fromUtf8(err.isEmpty() ? out : err).trimmed());
+            return;
+        }
+        applySessions(out);
+    });
 }
 
 Backend::~Backend() {
     m_process.disconnect();
     m_usageProcess.disconnect();
+    m_sessionsProcess.disconnect();
     if (m_process.state() != QProcess::NotRunning) {
         m_process.kill();
         m_process.waitForFinished(1000);
@@ -81,6 +107,10 @@ Backend::~Backend() {
         m_usageProcess.kill();
         m_usageProcess.waitForFinished(1000);
     }
+    if (m_sessionsProcess.state() != QProcess::NotRunning) {
+        m_sessionsProcess.kill();
+        m_sessionsProcess.waitForFinished(1000);
+    }
 }
 
 QString Backend::iconAssetsDir() const {
@@ -88,7 +118,11 @@ QString Backend::iconAssetsDir() const {
 }
 
 void Backend::setPage(const QString &page) {
-    const QString next = page == QLatin1String("usage") ? QStringLiteral("usage") : QStringLiteral("board");
+    QString next = QStringLiteral("board");
+    if (page == QLatin1String("usage"))
+        next = QStringLiteral("usage");
+    else if (page == QLatin1String("sessions"))
+        next = QStringLiteral("sessions");
     if (m_page == next)
         return;
     m_page = next;
@@ -123,9 +157,36 @@ void Backend::setUsageProvider(const QString &provider) {
     reloadUsage();
 }
 
+void Backend::setSessionsRange(const QString &range) {
+    if (!sessionsRanges().contains(range) || m_sessionsRange == range)
+        return;
+    m_sessionsRange = range;
+    emit sessionsChanged();
+    reloadSessions();
+}
+
+void Backend::setSessionsProvider(const QString &provider) {
+    if (provider.isEmpty() || m_sessionsProvider == provider)
+        return;
+    m_sessionsProvider = provider;
+    emit sessionsChanged();
+    reloadSessions();
+}
+
+void Backend::setSessionsStatus(const QString &status) {
+    static const QStringList allowed{"all", "running", "stuck", "finished", "failed"};
+    if (!allowed.contains(status) || m_sessionsStatus == status)
+        return;
+    m_sessionsStatus = status;
+    emit sessionsChanged();
+    reloadSessions();
+}
+
 void Backend::primaryAction() {
     if (m_page == QLatin1String("usage"))
         reloadUsage();
+    else if (m_page == QLatin1String("sessions"))
+        reloadSessions();
     else
         reload();
 }
@@ -147,6 +208,24 @@ void Backend::reloadUsage() {
     m_usageProcess.start(m_program, args);
 }
 
+void Backend::reloadSessions() {
+    const int epoch = ++m_sessionsEpoch;
+    if (m_sessionsProcess.state() != QProcess::NotRunning) {
+        m_sessionsProcess.kill();
+        m_sessionsProcess.waitForFinished(1000);
+    }
+    if (epoch != m_sessionsEpoch)
+        return;
+    m_sessionsFailedToStart = false;
+    m_sessionsRunningEpoch = epoch;
+    QStringList args{"sessions", "--range", m_sessionsRange};
+    if (m_sessionsProvider != QLatin1String("all"))
+        args << "--provider" << m_sessionsProvider;
+    if (m_sessionsStatus != QLatin1String("all"))
+        args << "--status" << m_sessionsStatus;
+    m_sessionsProcess.start(m_program, args);
+}
+
 void Backend::fail(const QString &error, const QString &detail) {
     m_error = error;
     m_detail = detail;
@@ -162,6 +241,13 @@ void Backend::failUsage(const QString &error, const QString &detail) {
     emit usageChanged();
 }
 
+void Backend::failSessions(const QString &error, const QString &detail) {
+    m_sessionsError = error;
+    m_sessionsDetail = detail;
+    m_sessions.clear();
+    emit sessionsChanged();
+}
+
 void Backend::refreshUsageProviderChoices() {
     m_usageProviderChoices = QVariantList{
         QVariantMap{{"id", "all"}, {"label", tr("All providers")}},
@@ -169,6 +255,23 @@ void Backend::refreshUsageProviderChoices() {
         QVariantMap{{"id", "xai"}, {"label", providerLabel("xai")}},
         QVariantMap{{"id", "openai"}, {"label", providerLabel("openai")}},
         QVariantMap{{"id", "google"}, {"label", providerLabel("google")}},
+    };
+}
+
+void Backend::refreshSessionsChoices() {
+    m_sessionsProviderChoices = QVariantList{
+        QVariantMap{{"id", "all"}, {"label", tr("All providers")}},
+        QVariantMap{{"id", "anthropic"}, {"label", providerLabel("anthropic")}},
+        QVariantMap{{"id", "xai"}, {"label", providerLabel("xai")}},
+        QVariantMap{{"id", "openai"}, {"label", providerLabel("openai")}},
+        QVariantMap{{"id", "google"}, {"label", providerLabel("google")}},
+    };
+    m_sessionsStatusChoices = QVariantList{
+        QVariantMap{{"id", "all"}, {"label", tr("All statuses")}},
+        QVariantMap{{"id", "running"}, {"label", sessionStatusLabel("running")}},
+        QVariantMap{{"id", "stuck"}, {"label", sessionStatusLabel("stuck")}},
+        QVariantMap{{"id", "finished"}, {"label", sessionStatusLabel("finished")}},
+        QVariantMap{{"id", "failed"}, {"label", sessionStatusLabel("failed")}},
     };
 }
 
@@ -182,6 +285,18 @@ QString Backend::providerLabel(const QString &provider) const {
     if (provider == QLatin1String("google"))
         return QStringLiteral("Gemini");
     return provider;
+}
+
+QString Backend::sessionStatusLabel(const QString &status) const {
+    if (status == QLatin1String("running"))
+        return tr("Running");
+    if (status == QLatin1String("stuck"))
+        return tr("Stuck");
+    if (status == QLatin1String("finished"))
+        return tr("Finished");
+    if (status == QLatin1String("failed"))
+        return tr("Failed");
+    return status;
 }
 
 QStringList Backend::iconCandidates(const QString &iconId, bool lightSurface) const {
@@ -237,4 +352,17 @@ void Backend::applyUsage(const QByteArray &json) {
     m_usageError.clear();
     m_usageDetail.clear();
     emit usageChanged();
+}
+
+void Backend::applySessions(const QByteArray &json) {
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(json, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+        failSessions(tr("The sessions were not JSON."), parseError.errorString());
+        return;
+    }
+    m_sessions = document.object().toVariantMap();
+    m_sessionsError.clear();
+    m_sessionsDetail.clear();
+    emit sessionsChanged();
 }
