@@ -31,6 +31,13 @@ ApplicationWindow {
             backend.reloadUsage()
         }
     }
+    Shortcut {
+        sequence: "S"
+        onActivated: {
+            backend.page = "sessions"
+            backend.reloadSessions()
+        }
+    }
     Shortcut { sequence: "1"; enabled: backend.page === "usage"; onActivated: backend.usageMetric = "cost" }
     Shortcut { sequence: "2"; enabled: backend.page === "usage"; onActivated: backend.usageMetric = "tokens" }
     Shortcut { sequence: "3"; enabled: backend.page === "usage"; onActivated: backend.usageMetric = "limits" }
@@ -80,6 +87,23 @@ ApplicationWindow {
                         target: usageTab
                         property: "checked"
                         value: backend.page === "usage"
+                    }
+                }
+                Button {
+                    id: sessionsTab
+                    objectName: "sessionsTab"
+                    text: qsTr("Sessions")
+                    checkable: true
+                    ButtonGroup.group: pageGroup
+                    onClicked: {
+                        backend.page = "sessions"
+                        backend.reloadSessions()
+                    }
+                    Material.roundedScale: theme.radius
+                    Binding {
+                        target: sessionsTab
+                        property: "checked"
+                        value: backend.page === "sessions"
                     }
                 }
                 Item { Layout.fillWidth: true }
@@ -267,6 +291,84 @@ ApplicationWindow {
                 }
             }
 
+            ColumnLayout {
+                objectName: "sessionsPage"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 12
+                visible: backend.page === "sessions"
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    ComboBox {
+                        id: sessionsVendorFilter
+                        objectName: "sessionsVendorFilter"
+                        Layout.preferredWidth: 180
+                        model: backend.sessionsProviderChoices
+                        textRole: "label"
+                        valueRole: "id"
+                        onActivated: backend.sessionsProvider = currentValue
+                        Binding {
+                            target: sessionsVendorFilter
+                            property: "currentIndex"
+                            value: {
+                                for (var i = 0; i < backend.sessionsProviderChoices.length; i++)
+                                    if (backend.sessionsProviderChoices[i].id === backend.sessionsProvider)
+                                        return i
+                                return 0
+                            }
+                        }
+                    }
+
+                    ComboBox {
+                        id: sessionsStatusFilter
+                        objectName: "sessionsStatusFilter"
+                        Layout.preferredWidth: 160
+                        model: backend.sessionsStatusChoices
+                        textRole: "label"
+                        valueRole: "id"
+                        onActivated: backend.sessionsStatus = currentValue
+                        Binding {
+                            target: sessionsStatusFilter
+                            property: "currentIndex"
+                            value: {
+                                for (var i = 0; i < backend.sessionsStatusChoices.length; i++)
+                                    if (backend.sessionsStatusChoices[i].id === backend.sessionsStatus)
+                                        return i
+                                return 0
+                            }
+                        }
+                    }
+
+                    ComboBox {
+                        id: sessionsRangeFilter
+                        objectName: "sessionsRangeFilter"
+                        Layout.preferredWidth: 100
+                        model: backend.sessionsRanges
+                        onActivated: backend.sessionsRange = currentText
+                        Binding {
+                            target: sessionsRangeFilter
+                            property: "currentIndex"
+                            value: Math.max(0, backend.sessionsRanges.indexOf(backend.sessionsRange))
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+                }
+
+                SessionsView {
+                    objectName: "sessionsView"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    sessionsPayload: backend.sessions
+                    sessionsError: backend.sessionsError
+                    sessionsDetail: backend.sessionsDetail
+                    lightSurface: theme.light
+                }
+            }
+
             Button {
                 id: refreshButton
                 objectName: "refreshButton"
@@ -310,6 +412,7 @@ ApplicationWindow {
                     { keys: "Space", action: qsTr("Refresh the board") },
                     { keys: "B", action: qsTr("Show the board") },
                     { keys: "U", action: qsTr("Show usage") },
+                    { keys: "S", action: qsTr("Show sessions") },
                     { keys: "1", action: qsTr("Usage cost") },
                     { keys: "2", action: qsTr("Usage tokens") },
                     { keys: "3", action: qsTr("Usage limits") },

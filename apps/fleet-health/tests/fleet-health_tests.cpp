@@ -219,6 +219,45 @@ private slots:
         QVERIFY(backend.usage().isEmpty());
     }
 
+    void sessionsBecomeTheSessionsPage() {
+        Backend backend;
+        backend.applySessions(R"({
+            "range":"24h",
+            "providerFilter":"all",
+            "statusFilter":"all",
+            "sessionCount":1,
+            "sessions":[{
+                "id":"anthropic:s1",
+                "sessionId":"s1",
+                "synthetic":false,
+                "provider":"anthropic",
+                "iconId":"claude",
+                "model":"claude-haiku-5-5",
+                "status":"running",
+                "startMs":0,
+                "lastActivityMs":1000,
+                "durationMs":1000,
+                "callCount":2,
+                "errorCount":0,
+                "tokens":{"processed":38},
+                "cost":{"kind":"priced","usd":0.1}
+            }]
+        })");
+        QCOMPARE(backend.sessionsError(), QString());
+        QCOMPARE(backend.sessions().value("sessionCount").toInt(), 1);
+        QCOMPARE(backend.sessions().value("sessions").toList().at(0).toMap().value("status").toString(),
+                 QString("running"));
+        QCOMPARE(backend.sessionStatusLabel("stuck"), QString("Stuck"));
+        QCOMPARE(backend.sessionStatusLabel("failed"), QString("Failed"));
+    }
+
+    void junkSessionsIsAnError() {
+        Backend backend;
+        backend.applySessions("not json");
+        QCOMPARE(backend.sessionsError(), QString("The sessions were not JSON."));
+        QVERIFY(backend.sessions().isEmpty());
+    }
+
     void iconCandidatesPreferOmarchyAssets() {
         QTemporaryDir dir;
         QVERIFY(write(dir.filePath("claude.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>\n"));
@@ -277,6 +316,62 @@ private slots:
         }
 
         QCOMPARE(usageChanges, 1);
+        qunsetenv("FLEET_HEALTH_BIN");
+    }
+
+    void destroyingBackendWhileSessionsRunsDoesNotApplyLateSessions() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("slow-sessions");
+        QVERIFY(write(script,
+                      "#!/bin/bash\n"
+                      "if [ \"$1\" = sessions ]; then sleep 5; echo '{\"sessionCount\":9,\"sessions\":[]}'; exit 0; fi\n"
+                      "echo '{\"summary\":\"ok\",\"providers\":[]}'\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        int sessionsChanges = 0;
+        {
+            Backend backend;
+            connect(&backend, &Backend::sessionsChanged, this, [&] { ++sessionsChanges; });
+            backend.applySessions(R"({"sessionCount":1,"sessions":[]})");
+            QCOMPARE(sessionsChanges, 1);
+            backend.reloadSessions();
+            QTest::qWait(50);
+        }
+
+        QCOMPARE(sessionsChanges, 1);
+        qunsetenv("FLEET_HEALTH_BIN");
+    }
+
+    void sessionsFilterChangeRestartsAnInFlightQuery() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("slow-then-echo");
+        QVERIFY(write(script,
+                      "#!/bin/bash\n"
+                      "if [ \"$1\" = sessions ]; then\n"
+                      "  echo \"$*\" >> '" + dir.path().toUtf8() + "/args'\n"
+                      "  case \" $* \" in\n"
+                      "    *\" --status \"*) echo '{\"sessionCount\":1,\"sessions\":[{\"status\":\"failed\"}]}'; exit 0 ;;\n"
+                      "  esac\n"
+                      "  sleep 5\n"
+                      "  echo '{\"sessionCount\":9,\"sessions\":[]}'\n"
+                      "  exit 0\n"
+                      "fi\n"
+                      "echo '{\"summary\":\"ok\",\"providers\":[]}'\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("FLEET_HEALTH_BIN", script.toUtf8());
+
+        Backend backend;
+        backend.reloadSessions();
+        QTest::qWait(50);
+        backend.setSessionsStatus("failed");
+        QTRY_COMPARE(backend.sessions().value("sessionCount").toInt(), 1);
+        QCOMPARE(backend.sessionsError(), QString());
+        QCOMPARE(backend.sessions().value("sessions").toList().at(0).toMap().value("status").toString(),
+                 QString("failed"));
+        QFile argsFile(dir.filePath("args"));
+        QVERIFY(argsFile.open(QIODevice::ReadOnly));
+        QVERIFY(QString::fromUtf8(argsFile.readAll()).contains("--status failed"));
         qunsetenv("FLEET_HEALTH_BIN");
     }
 
@@ -531,6 +626,22 @@ private slots:
         QTRY_VERIFY(item(window->contentItem(), "limitsPanel")->isVisible());
         QTRY_VERIFY(item(window->contentItem(), "resetLine"));
         QVERIFY(item(window->contentItem(), "resetLine")->property("text").toString().contains("resets in"));
+
+        backend.setPage("sessions");
+        backend.applySessions(R"({
+            "range":"24h","providerFilter":"all","statusFilter":"all","sessionCount":1,
+            "sessions":[{
+                "id":"anthropic:s1","sessionId":"s1","synthetic":false,"provider":"anthropic","iconId":"claude",
+                "model":"claude-haiku-5-5","status":"failed","startMs":0,"lastActivityMs":1000,"durationMs":1000,
+                "callCount":1,"errorCount":1,"tokens":{"processed":10},"cost":{"kind":"priced","usd":0.01}
+            }]
+        })");
+        QTRY_VERIFY(item(window->contentItem(), "sessionsPage")->isVisible());
+        auto *sessionsHeadline = item(window->contentItem(), "sessionsHeadline");
+        QVERIFY(sessionsHeadline);
+        QVERIFY(sessionsHeadline->property("text").toString().contains("session"));
+        QTRY_VERIFY(item(window->contentItem(), "sessionStatus"));
+        QCOMPARE(item(window->contentItem(), "sessionStatus")->property("text").toString(), QString("Failed"));
 
         auto *help = window->findChild<QObject *>("help");
         QTest::keyClick(window, '?');

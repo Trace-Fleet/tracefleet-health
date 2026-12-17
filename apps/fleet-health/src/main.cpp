@@ -48,12 +48,18 @@ int main(int argc, char *argv[]) {
         backend.setPage(page);
     if (const QString metric = qEnvironmentVariable("FLEET_HEALTH_LOOK_METRIC"); !metric.isEmpty())
         backend.setUsageMetric(metric);
-    if (const QString range = qEnvironmentVariable("FLEET_HEALTH_LOOK_RANGE"); !range.isEmpty())
-        backend.setUsageRange(range);
+    if (const QString range = qEnvironmentVariable("FLEET_HEALTH_LOOK_RANGE"); !range.isEmpty()) {
+        if (backend.page() == QLatin1String("sessions"))
+            backend.setSessionsRange(range);
+        else
+            backend.setUsageRange(range);
+    }
 
     backend.reload();
     if (backend.page() == QLatin1String("usage"))
         backend.reloadUsage();
+    else if (backend.page() == QLatin1String("sessions"))
+        backend.reloadSessions();
 
     // `omarchy agent look app` runs the app offscreen with these set, to see
     // the window without a display: size it to OMARCHY_LOOK_SIZE when given,
