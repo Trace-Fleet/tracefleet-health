@@ -7,8 +7,8 @@ export const SESSION_STATUSES = ["running", "stuck", "finished", "failed"];
 
 export const DEFAULT_IDLE_THRESHOLD_MS = 5 * 60_000;
 export const DEFAULT_FINISH_AFTER_MS = 30 * 60_000;
-/** Gap after the previous unattributed call's completion before a new synthetic session starts. */
 export const DEFAULT_UNATTRIBUTED_GAP_MS = 15 * 60_000;
+export const ANON_SESSION_ID_PREFIX = "anon:";
 
 function emptyTokens() {
   return { uncachedInput: 0, cachedInput: 0, cacheCreation: 0, output: 0, processed: 0 };
@@ -29,15 +29,11 @@ function costLine(pricedUsd, unpricedTokenCount, hasUnknown = false) {
   return { kind: "priced", usd: pricedUsd };
 }
 
-/**
- * Collector `at` is the call's completion time. `durationMs` is how long it ran,
- * so wall-clock start is atMs - durationMs when duration is known.
- */
-export function callActivityMs(call) {
+export function callCompletedAtMs(call) {
   return call.atMs;
 }
 
-export function callStartMs(call) {
+export function callStartedAtMs(call) {
   if (typeof call.durationMs === "number" && Number.isFinite(call.durationMs) && call.durationMs >= 0) {
     return call.atMs - call.durationMs;
   }
@@ -48,9 +44,6 @@ function hasVendorSessionId(call) {
   return typeof call.sessionId === "string" && call.sessionId !== "";
 }
 
-/**
- * Grouping key when the vendor provided a session/conversation id.
- */
 export function attributedSessionKey(call) {
   return {
     id: `${call.provider}:${call.sessionId}`,
@@ -59,16 +52,10 @@ export function attributedSessionKey(call) {
   };
 }
 
-function syntheticClusterId(provider, startMs) {
-  // `anon:` prefix keeps these out of the `${provider}:${sessionId}` namespace.
-  return `anon:${provider}:${startMs}`;
+function anonSessionId(provider, startedAtMs) {
+  return `${ANON_SESSION_ID_PREFIX}${provider}:${startedAtMs}`;
 }
 
-/**
- * Cluster calls that lack a vendor session id by provider + time proximity.
- * Consecutive calls (sorted by completion time) stay in one synthetic session
- * while the gap from the previous completion to the next completion is <= gapMs.
- */
 export function clusterUnattributedCalls(calls, gapMs = DEFAULT_UNATTRIBUTED_GAP_MS) {
   const byProvider = new Map();
   for (const call of calls) {
@@ -85,33 +72,29 @@ export function clusterUnattributedCalls(calls, gapMs = DEFAULT_UNATTRIBUTED_GAP
     list.sort((a, b) => a.atMs - b.atMs || a.model.localeCompare(b.model));
     let current = null;
     for (const call of list) {
-      const activity = callActivityMs(call);
-      const start = callStartMs(call);
-      if (!current || activity - current.lastActivityMs > gapMs) {
+      const completedAtMs = callCompletedAtMs(call);
+      const startedAtMs = callStartedAtMs(call);
+      if (!current || completedAtMs - current.lastActivityMs > gapMs) {
         current = {
-          id: syntheticClusterId(provider, start),
+          id: anonSessionId(provider, startedAtMs),
           sessionId: null,
           synthetic: true,
           provider,
           calls: [call],
-          startMs: start,
-          lastActivityMs: activity,
+          startMs: startedAtMs,
+          lastActivityMs: completedAtMs,
         };
         clusters.push(current);
       } else {
         current.calls.push(call);
-        if (start < current.startMs) current.startMs = start;
-        if (activity > current.lastActivityMs) current.lastActivityMs = activity;
+        if (startedAtMs < current.startMs) current.startMs = startedAtMs;
+        if (completedAtMs > current.lastActivityMs) current.lastActivityMs = completedAtMs;
       }
     }
   }
   return clusters;
 }
 
-/**
- * Status derivation (failed wins; then recency vs idle/finish windows).
- * Vendors do not emit session-end into calls.jsonl, so stuck vs finished is time-based.
- */
 export function deriveSessionStatus(session, nowMs, {
   idleThresholdMs = DEFAULT_IDLE_THRESHOLD_MS,
   finishAfterMs = DEFAULT_FINISH_AFTER_MS,
@@ -128,7 +111,7 @@ export function deriveSessionStatus(session, nowMs, {
 function toSessionCall(call, tokens) {
   return {
     atMs: call.atMs,
-    startMs: callStartMs(call),
+    startMs: callStartedAtMs(call),
     durationMs: call.durationMs,
     model: call.model,
     ok: call.ok,
@@ -151,8 +134,8 @@ function newGroup(key, call) {
     provider: call.provider,
     iconId: iconIdForProvider(call.provider),
     model: call.model,
-    startMs: callStartMs(call),
-    lastActivityMs: callActivityMs(call),
+    startMs: callStartedAtMs(call),
+    lastActivityMs: callCompletedAtMs(call),
     callCount: 0,
     errorCount: 0,
     tokens: emptyTokens(),
@@ -167,11 +150,11 @@ function absorbCall(group, call, { includeCalls, pricing }) {
   const tokens = callTokens(call);
   group.callCount += 1;
   if (!call.ok) group.errorCount += 1;
-  const start = callStartMs(call);
-  const activity = callActivityMs(call);
-  if (start < group.startMs) group.startMs = start;
-  if (activity > group.lastActivityMs) {
-    group.lastActivityMs = activity;
+  const startedAtMs = callStartedAtMs(call);
+  const completedAtMs = callCompletedAtMs(call);
+  if (startedAtMs < group.startMs) group.startMs = startedAtMs;
+  if (completedAtMs > group.lastActivityMs) {
+    group.lastActivityMs = completedAtMs;
     group.model = call.model;
   }
   addTokens(group.tokens, tokens);
@@ -183,22 +166,25 @@ function absorbCall(group, call, { includeCalls, pricing }) {
   if (includeCalls) group.calls.push(toSessionCall(call, tokens));
 }
 
-function callsForWindow(calls, { startMs, nowMs, provider }) {
-  const inWindow = (call) =>
-    call.atMs > startMs && call.atMs <= nowMs && (provider === "all" || call.provider === provider);
-
+function attributedSessionKeysActiveInWindow(calls, inWindow) {
   const activeKeys = new Set();
   for (const call of calls) {
     if (inWindow(call) && hasVendorSessionId(call)) activeKeys.add(attributedSessionKey(call).id);
   }
+  return activeKeys;
+}
+
+function partitionCallsForWindow(calls, { startMs, nowMs, provider }) {
+  const inWindow = (call) =>
+    call.atMs > startMs && call.atMs <= nowMs && (provider === "all" || call.provider === provider);
+  const activeAttributedKeys = attributedSessionKeysActiveInWindow(calls, inWindow);
 
   const attributed = [];
   const unattributed = [];
   for (const call of calls) {
     if (provider !== "all" && call.provider !== provider) continue;
     if (hasVendorSessionId(call)) {
-      // Keep the whole attributed session when any of its calls fall in-range.
-      if (activeKeys.has(attributedSessionKey(call).id)) attributed.push(call);
+      if (activeAttributedKeys.has(attributedSessionKey(call).id)) attributed.push(call);
     } else if (inWindow(call)) {
       unattributed.push(call);
     }
@@ -226,7 +212,7 @@ export function aggregateSessions(
   }
   const windowMs = USAGE_RANGES[range].ms;
   const windowStartMs = nowMs - windowMs;
-  const { attributed, unattributed } = callsForWindow(calls, {
+  const { attributed, unattributed } = partitionCallsForWindow(calls, {
     startMs: windowStartMs,
     nowMs,
     provider,

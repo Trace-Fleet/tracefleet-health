@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   aggregateSessions,
+  ANON_SESSION_ID_PREFIX,
   attributedSessionKey,
-  callActivityMs,
-  callStartMs,
+  callCompletedAtMs,
+  callStartedAtMs,
   clusterUnattributedCalls,
   DEFAULT_FINISH_AFTER_MS,
   DEFAULT_IDLE_THRESHOLD_MS,
@@ -46,11 +47,11 @@ test("attributedSessionKey uses vendor session id", () => {
   });
 });
 
-test("callActivityMs is completion time; callStartMs subtracts duration", () => {
+test("callCompletedAtMs is the collector at; callStartedAtMs subtracts duration", () => {
   const c = call({ atMs: NOW, durationMs: 120_000 });
-  assert.equal(callActivityMs(c), NOW);
-  assert.equal(callStartMs(c), NOW - 120_000);
-  assert.equal(callStartMs(call({ atMs: NOW, durationMs: null })), NOW);
+  assert.equal(callCompletedAtMs(c), NOW);
+  assert.equal(callStartedAtMs(c), NOW - 120_000);
+  assert.equal(callStartedAtMs(call({ atMs: NOW, durationMs: null })), NOW);
 });
 
 test("clusterUnattributedCalls merges nearby calls per provider under anon ids", () => {
@@ -70,7 +71,7 @@ test("clusterUnattributedCalls merges nearby calls per provider under anon ids",
   assert.ok(openaiNear);
   assert.ok(openaiFar);
   assert.equal(xai.calls.length, 1);
-  assert.match(openaiNear.id, /^anon:openai:/);
+  assert.equal(openaiNear.id.startsWith(`${ANON_SESSION_ID_PREFIX}openai:`), true);
 });
 
 test("clusterUnattributedCalls splits when the gap exceeds the threshold", () => {
@@ -338,7 +339,7 @@ test("aggregateSessions synthetic ids do not collide with vendor session ids", (
     { nowMs: 2000, range: "24h" },
   );
   assert.equal(snapshot.sessionCount, 2);
-  assert.ok(snapshot.sessions.some((s) => s.id === "anon:openai:1000"));
+  assert.ok(snapshot.sessions.some((s) => s.id === `${ANON_SESSION_ID_PREFIX}openai:1000`));
   assert.ok(snapshot.sessions.some((s) => s.id === "openai:unattributed:1000" && s.errorCount === 1));
 });
 
