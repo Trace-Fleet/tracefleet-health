@@ -97,8 +97,20 @@ test("pricing table prices known models and leaves unknown models unpriced", () 
   const host = new URL(PRICING.sourceUrl).hostname;
   assert.equal(host === "platform.claude.com" || host.endsWith(".anthropic.com") || host === "anthropic.com", true);
   assert.equal(PRICING.asOf, "2026-12-17");
-  assert.ok(PRICING.sources.includes("https://docs.grok.com/developers/pricing"));
-  assert.ok(PRICING.sources.includes("https://ai.google.dev/gemini-api/docs/pricing"));
+  assert.equal(
+    PRICING.sources.some((url) => {
+      const parsed = new URL(url);
+      return parsed.origin === "https://docs.grok.com" && parsed.pathname === "/developers/pricing";
+    }),
+    true,
+  );
+  assert.equal(
+    PRICING.sources.some((url) => {
+      const parsed = new URL(url);
+      return parsed.origin === "https://ai.google.dev" && parsed.pathname === "/gemini-api/docs/pricing";
+    }),
+    true,
+  );
 });
 
 test("Usage cost prices a Grok, Claude, and Gemini call from the vendor table", () => {
