@@ -134,7 +134,8 @@ function hint(card, cards) {
 
 function switchTo(card, cards) {
   if (!STATES[card.state].alert) return [];
-  return cards.filter((c) => c.state === "normal" && c.id !== card.id).map((c) => ({ id: c.id, name: c.name }));
+  const known = new Set(PROVIDERS.map((provider) => provider.id));
+  return cards.filter((c) => c.state === "normal" && c.id !== card.id && known.has(c.id)).map((c) => ({ id: c.id, name: c.name }));
 }
 
 function summary(cards) {
