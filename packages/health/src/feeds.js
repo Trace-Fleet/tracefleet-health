@@ -44,16 +44,21 @@ function fetchJson(url, policy) {
   const get = url.startsWith("https:") ? httpsGet : httpGet;
   const headers = { accept: "application/json", "user-agent": "tracefleet-health" };
   return new Promise((resolve, reject) => {
+    const fail = (error) => {
+      reject(error);
+      request.destroy();
+    };
     const request = get(url, { headers, signal: AbortSignal.timeout(policy.timeoutMs) }, (response) => {
+      response.on("error", reject);
       if (response.statusCode !== 200) {
-        request.destroy(new Error(`${url} answered ${response.statusCode}`));
+        fail(new Error(`${url} answered ${response.statusCode}`));
         return;
       }
       const chunks = [];
       let size = 0;
       response.on("data", (chunk) => {
         size += chunk.length;
-        if (size > policy.maxBytes) request.destroy(new Error(`${url} sent more than ${policy.maxBytes} bytes`));
+        if (size > policy.maxBytes) fail(new Error(`${url} sent more than ${policy.maxBytes} bytes`));
         else chunks.push(chunk);
       });
       response.on("end", () => {
