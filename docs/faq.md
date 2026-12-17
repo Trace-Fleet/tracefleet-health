@@ -1,0 +1,47 @@
+# FAQ
+
+## Why is the dot a hollow ring?
+
+At least one provider is still learning. tracefleet-health needs 20 successful calls from a provider in the last 7 days before it can say what normal looks like. Until then it shows a hollow ring, never green, so it does not claim that everything is fine before it knows. Keep using your tools. The ring turns into a coloured dot on its own.
+
+## Why is a card grey and marked "Not reporting"?
+
+That tool has sent no calls to the collector. Either you have not used it yet, or its telemetry does not point at the collector. See [A provider shows "Not reporting"](troubleshooting.md#a-provider-shows-not-reporting).
+
+## Does it store my prompts or replies?
+
+No. The collector keeps one line per call with these fields only: the tool, the provider, the model, whether the call worked, the error message (at most 500 characters), timings, token counts, cost, and session and request IDs. It drops user and organization identity before anything is written. Claude Code sends no prompt text unless you turn that on, the installer turns off Grok's settings that would send prompts, replies, or tool content, and Antigravity's call events carry no prompt or reply text.
+
+## Where is the data kept?
+
+In `~/.local/state/tracefleet-health/calls.jsonl`, or under `$XDG_STATE_HOME` if you set it. Only your user can read the file. Nothing is sent anywhere else.
+
+## Does it send anything over the internet?
+
+Only to check a provider's public status page, and only when that provider's card is Failing or Slower than usual. It checks at most once every 5 minutes per provider and gives up after 2 seconds. Your calls and their details never leave your machine.
+
+## Do I need Grafana, Tempo, or any other dashboard?
+
+No. tracefleet-health runs without them. The panel on the bar and the `tracefleet-health watch` command are the whole interface.
+
+## How long until amber and red mean something?
+
+Each provider needs 20 successful calls in the last 7 days. With normal daily use, that is usually a day or two.
+
+## Which tools does it watch?
+
+Today it watches Claude Code (the Claude card), Grok Build (the Grok card), and Antigravity CLI (the Gemini card). The Codex card shows "Not reporting" until support for Codex is added.
+
+Antigravity can also run Claude models. Those calls go through Google, so they appear on the Gemini card with the Claude model's name.
+
+## Why does the dot not change when I use the 1d toggle?
+
+The dot always uses the last 15 minutes, so it shows what is happening now. The toggle changes only the cards in the panel.
+
+## Can I see the same thing in a terminal?
+
+Yes. Run `tracefleet-health watch` for live cards, or `tracefleet-health status` for the same data as JSON. Both use the same words as the panel.
+
+## Will it switch to a healthy provider for me?
+
+Not yet. The panel tells you which providers are working normally. Switching is planned in [issue #7](https://github.com/Trace-Fleet/tracefleet-health/issues/7).

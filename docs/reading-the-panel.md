@@ -1,0 +1,67 @@
+# Reading the panel
+
+This page describes everything the bar dot and the panel show. The words here match the words on screen.
+
+## The dot
+
+The bar shows one dot for all your AI providers. Its colour is the worst state of any provider, so one struggling provider is enough to change it. The dot refreshes every 5 seconds and always compares the last 15 minutes with the 7 days before them.
+
+| Dot | State | Meaning |
+| --- | --- | --- |
+| Red, filled | Failing | At least one provider fails often or is much slower than usual. |
+| Amber, filled | Slower than usual | At least one provider is slower than usual or fails more than usual. |
+| Hollow ring | Still learning | At least one provider does not have enough history yet to say what normal is. |
+| Green, filled | Normal | Every provider that reports is within its normal range. |
+| Grey, filled | Not reporting | No provider has sent any calls. |
+
+A red hollow ring is not a state. It means the bar could not read `tracefleet-health status`. See [The dot is a red hollow ring](troubleshooting.md#the-dot-is-a-red-hollow-ring).
+
+## The panel
+
+Click the dot to open the panel. The panel has three parts, from top to bottom:
+
+1. **AI providers.** The title, with a **15m**, **1h**, and **1d** toggle. The toggle changes the window that the cards compare with the 7 days before it. The bar dot keeps using 15 minutes.
+2. **The summary line.** One sentence that answers "is anything wrong?", for example "1 of 4 providers slower than usual".
+3. **One card per provider.** Cards are sorted worst first: Failing, Slower than usual, Still learning, Normal, then Not reporting.
+
+## A provider card
+
+Each card shows:
+
+- The provider's dot, its name, its maker, and the model it used most. If you used more than one model, the card shows the worst one and adds "+1 model" or "+N models".
+- A pill with the card's state: **Failing**, **Slower than usual**, **Still learning**, **Normal**, or **Not reporting**.
+- A plain sentence, for example "Replies take 2.1 s, normally 0.8 s. No failures."
+- A small chart of reply times across the window. The shaded band is the **Normal range**: the usual spread of reply times over the last 7 days. The chart has no band while the provider is still learning.
+- While the provider is still learning, a progress bar instead of the chart, for example "Seen 3 of 20 successful calls".
+
+Failing and Slower than usual cards open with their details showing. Other cards stay short. Select **Details** to open them.
+
+## The details
+
+| Label | Meaning |
+| --- | --- |
+| Typical reply | Half of replies finish faster than this. |
+| Slow replies | 1 in 20 replies takes longer than this. |
+| Starts answering | How long a reply takes to begin arriving. |
+| Failed calls | Calls that ended in an error, out of every call in this window. |
+| Cost per call | What one call costs on average, as the tool reports it. |
+
+A dash (–) means the tool does not report that value. For example, Grok Build does not report when a reply starts arriving.
+
+## Extra lines on a Failing or Slower than usual card
+
+- **The provider's own status.** For example "OpenAI status: degraded since 8:05. It's them, not you." The line comes from the provider's public status page. It is left out if the status page cannot be reached.
+- **Who is working normally.** For example "Grok and Claude are working normally." Use it to decide which tool to switch to.
+
+## When a card changes state
+
+A card leaves **Still learning** after 20 successful calls in the 7 days before the window.
+
+After that, a card turns:
+
+| State | When |
+| --- | --- |
+| Slower than usual | 10% or more of calls fail, or slow replies or the time to start answering reach 1.5 times their normal value. |
+| Failing | 25% or more of calls fail, or slow replies or the time to start answering reach 2 times their normal value. |
+
+Speed counts only when the window has at least 3 calls. Failures always count, even with one call. A provider with no calls in the window shows **Still learning** if it has some history but not enough. Otherwise it shows **Not reporting**.
