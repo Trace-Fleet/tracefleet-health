@@ -198,6 +198,10 @@ double Theme::contrastOn(const QColor &color) const {
     return contrast(color, background());
 }
 
+bool Theme::textReadsOn(const QColor &fill) const {
+    return fill.isValid() && fill.alpha() > 0 && contrast(foreground(), fill) >= 4.5 && contrast(secondary(), fill) >= 4.5;
+}
+
 // The first named palette color that clears `minimum` on the background.
 // Foreground is the last resort when every named color fails.
 QColor Theme::firstReadable(const QStringList &keys, double minimum) const {

@@ -42,6 +42,9 @@ public:
     // accept a palette color that clears its minimum on the background.
     static double contrast(const QColor &a, const QColor &b);
     Q_INVOKABLE double contrastOn(const QColor &color) const;
+    // True when both foreground and secondary clear 4.5:1 on `fill`. Hover and
+    // tooltip fills use this so a selection chip cannot bury the text on it.
+    Q_INVOKABLE bool textReadsOn(const QColor &fill) const;
     Q_INVOKABLE QColor vendorMark(const QString &provider) const;
     Q_INVOKABLE QColor typeMark(int index) const;
 

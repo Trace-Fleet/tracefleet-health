@@ -21,6 +21,8 @@ Item {
     readonly property var limits: usage.limits || []
     readonly property int sessionCount: Number(usage.sessionCount || 0)
     readonly property bool wide: width >= 780
+    readonly property color chartTipFill: theme.textReadsOn(theme.colors.selection)
+                                           ? theme.colors.selection : theme.background
     readonly property var typeKeys: [
         { key: "input", label: qsTr("Input") },
         { key: "cacheRead", label: qsTr("Cache read") },
@@ -80,7 +82,7 @@ Item {
         if (kind === "unpriced")
             return qsTr("unpriced")
         if (kind === "plan")
-            return presentation.primaryLabel || qsTr("Plan usage")
+            return qsTr("Plan usage")
         if (kind === "prepaid")
             return presentation.usd != null ? formatUsd(presentation.usd) : qsTr("Prepaid")
         if (kind === "api")
@@ -280,8 +282,12 @@ Item {
             lines.push(qsTr("Total") + "  " + formatTokens(tokenSum))
         else if (unpriced && total === 0)
             lines.push(qsTr("Total") + "  " + qsTr("unpriced"))
-        else
-            lines.push(qsTr("Total") + "  " + formatUsd(total))
+        else {
+            var totalLine = qsTr("Total") + "  " + formatUsd(total)
+            if (unpriced)
+                totalLine += "  ·  " + qsTr("unpriced")
+            lines.push(totalLine)
+        }
         return lines.join("\n")
     }
 
@@ -325,12 +331,7 @@ Item {
     }
 
     function modelFraction(row) {
-        if (metric === "tokens" || !row.cost || row.cost.usd == null) {
-            var processed = Number(totals.processed || 0)
-            return processed > 0 ? Number(row.tokens && row.tokens.processed || 0) / processed : 0
-        }
-        var total = Number(totalCost.usd || 0)
-        return total > 0 ? Number(row.cost.usd) / total : 0
+        return modelShare(row)
     }
 
     function modelShare(row) {
@@ -714,7 +715,7 @@ Item {
                                 width: tipLabel.implicitWidth + 16
                                 height: tipLabel.implicitHeight + 12
                                 radius: Math.min(theme.radius, 2)
-                                color: theme.colors.selection || theme.background
+                                color: root.chartTipFill
                                 border.width: 1
                                 border.color: theme.secondary
                                 x: {

@@ -28,8 +28,12 @@ Item {
     readonly property int errorsW: 72
     readonly property int startedW: Math.max(210, Math.ceil(startedMetrics.width) + 16)
     readonly property int fixedWidth: providerW + statusW + startedW + durationW + tokensW + costW + errorsW + colGap * 7
-    readonly property int tableWidth: Math.max(width, fixedWidth + 160)
+    readonly property int columnFloor: fixedWidth + 120
+    readonly property int viewport: scroll.availableWidth > 1 ? scroll.availableWidth : width
+    readonly property int tableWidth: Math.max(viewport, columnFloor)
     readonly property int modelColumn: tableWidth - fixedWidth
+    readonly property color sessionHoverFill: theme.textReadsOn(theme.colors.selection)
+                                              ? theme.colors.selection : "transparent"
 
     function formatTokens(n) {
         return Number(n || 0).toLocaleString(Qt.locale(), "f", 0)
@@ -170,7 +174,8 @@ Item {
         id: scroll
         anchors.fill: parent
         clip: true
-        contentWidth: Math.max(availableWidth, root.tableWidth)
+        objectName: "sessionScroll"
+        contentWidth: root.tableWidth
 
         ColumnLayout {
             width: Math.max(scroll.availableWidth, root.tableWidth)
@@ -326,8 +331,7 @@ Item {
                             Rectangle {
                                 anchors.fill: parent
                                 color: sessionHover.containsMouse || sessionItem.activeFocus
-                                       ? (theme.colors.selection || theme.background)
-                                       : "transparent"
+                                       ? root.sessionHoverFill : "transparent"
                             }
                             Rectangle {
                                 anchors.left: parent.left

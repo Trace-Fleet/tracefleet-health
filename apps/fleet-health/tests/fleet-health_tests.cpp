@@ -959,6 +959,7 @@ private slots:
         QVERIFY(Theme::contrast(muted, fallback.background()) < 4.5);
         QCOMPARE(fallback.secondary(), QColor("#e0af68"));
         QVERIFY(Theme::contrast(fallback.secondary(), fallback.background()) >= 4.5);
+        QVERIFY(fallback.textReadsOn(QColor("#3a3a40")));
 
         QTemporaryDir matte;
         QVERIFY(QDir(matte.path()).mkpath("theme"));
@@ -983,6 +984,8 @@ private slots:
         QCOMPARE(matteBlack.secondary(), QColor("#8a8a8d"));
         QVERIFY(Theme::contrast(matteBlack.secondary(), matteBlack.background()) >= 4.5);
         QVERIFY(matteBlack.secondary() != matteBlack.colors().value("yellow").value<QColor>());
+        QVERIFY(!matteBlack.textReadsOn(QColor("#515151")));
+        QVERIFY(matteBlack.textReadsOn(matteBlack.background()));
         QVERIFY(matteBlack.vendorMark("anthropic") != QColor("#b91c1c"));
         for (const QString &provider : {QString("anthropic"), QString("xai"), QString("openai"), QString("google")})
             QVERIFY(Theme::contrast(matteBlack.vendorMark(provider), matteBlack.background()) >= 3.0);
@@ -1154,8 +1157,12 @@ private slots:
 
         const auto bars = items(window->contentItem(), "usageModelBar");
         QCOMPARE(bars.size(), 3);
-        for (auto *bar : bars)
+        QTRY_VERIFY(bars.at(0)->width() > 1.0);
+        for (auto *bar : bars) {
             QCOMPARE(bar->property("color").value<QColor>(), theme.vendorMark(bar->property("providerId").toString()));
+            if (bar->property("providerId").toString() == QString("google"))
+                QVERIFY(bar->width() < 1.0);
+        }
         bool sawUnpriced = false;
         for (auto *cost : items(window->contentItem(), "usageModelCost"))
             if (cost->property("text").toString().contains("unpriced"))
@@ -1168,6 +1175,13 @@ private slots:
         const QString tip = item(window->contentItem(), "usageChartTip")->property("text").toString();
         QVERIFY(tip.contains("Claude"));
         QVERIFY(tip.contains("Total"));
+        QCOMPARE(item(window->contentItem(), "usageView")->property("chartTipFill").value<QColor>(),
+                 theme.colors().value("selection").value<QColor>());
+        QVERIFY(chart->setProperty("focusedBucket", 1));
+        const QString partialTip = item(window->contentItem(), "usageChartTip")->property("text").toString();
+        QVERIFY(partialTip.contains("unpriced"));
+        QVERIFY(partialTip.contains("Total"));
+        QVERIFY(partialTip.contains("$"));
 
         auto *byHour = item(window->contentItem(), "breakdownBuckets");
         QVERIFY(byHour);
@@ -1303,6 +1317,13 @@ private slots:
         QCOMPARE(errors.at(0)->property("color").value<QColor>(), theme.foreground());
         QCOMPARE(items(window->contentItem(), "sessionDuration").first()->property("horizontalAlignment").toInt(),
                  int(Qt::AlignRight));
+        QCOMPARE(item(window->contentItem(), "sessionsView")->property("sessionHoverFill").value<QColor>(),
+                 theme.colors().value("selection").value<QColor>());
+        window->resize(1400, 720);
+        auto *scroll = item(window->contentItem(), "sessionScroll");
+        QVERIFY(scroll);
+        QTRY_VERIFY(scroll->property("availableWidth").toDouble() >= item(window->contentItem(), "sessionsView")->property("columnFloor").toInt());
+        QVERIFY(scroll->property("contentWidth").toDouble() <= scroll->property("availableWidth").toDouble() + 1.0);
 
         QTemporaryDir lightDir;
         QVERIFY(QDir(lightDir.path()).mkpath("theme"));
@@ -1344,6 +1365,41 @@ private slots:
         QCOMPARE(stamp, light.foreground());
         QVERIFY(Theme::contrast(stamp, light.background()) >= 4.5);
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void planHeroFollowsTheCatalog() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/language", "da\n"));
+        QVERIFY(write(dir.path() + "/da.json", R"({"Plan usage": "Abonnementsforbrug"})"));
+        Translator translator(dir.path() + "/language", dir.path());
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        backend.setPage("usage");
+        backend.applyUsage(R"({
+            "range":"24h","sessionCount":2,
+            "totals":{"processed":10,"uncachedInput":10,"cachedInput":0,"cacheCreation":0,"output":0},
+            "totalCost":{"kind":"priced","usd":1.25},
+            "costPresentation":{"headlineKind":"plan","primaryLabel":"Plan usage","usd":null,"apiEquivalentUsd":1.25,"partial":false,"unpricedTokens":0},
+            "vendors":[],"series":[],"byType":{},"breakdown":[],"limits":[]
+        })");
+        QTRY_COMPARE(item(window->contentItem(), "usageHeadline")->property("text").toString(),
+                     QString("Abonnementsforbrug"));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+        QCoreApplication::removeTranslator(&translator);
     }
 };
 
