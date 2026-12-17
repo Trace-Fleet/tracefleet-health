@@ -44,7 +44,7 @@ Yes. Run `tracefleet-health watch` for live cards, or `tracefleet-health status`
 
 ## How does the Usage view get a dollar amount?
 
-It multiplies stored token counts by the rates in `packages/health/src/pricing.js`. That table is an API estimate from each vendor's public pricing page, not the tool-reported cost field. Models or cache rates the vendor does not list stay out of the table and show as unpriced.
+It multiplies stored token counts by the rates in `packages/health/src/pricing.js`. That table is an API estimate from each vendor's public pricing page, not the tool-reported cost field. Models or cache rates the vendor does not list stay out of the table and show as unpriced. When some calls in a window are priced and others are not, the total is marked partial so unpriced tokens are never shown as $0.
 
 ## Will it switch to a healthy provider for me?
 
