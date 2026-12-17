@@ -138,10 +138,38 @@ function takeSendAtOrBefore(map, key, atMs) {
   }
   if (best < 0) return null;
   const sentMs = list[best];
-  list.splice(0, best + 1);
+  list.splice(best, 1);
   if (list.length === 0) map.delete(key);
   else map.set(key, list);
   return sentMs;
+}
+
+function setQueue(map, key, list) {
+  if (list.length === 0) map.delete(key);
+  else map.set(key, list);
+}
+
+function drainCodexWarmUps(memory) {
+  for (const conversation of [...memory.pendingWarmUps.keys()]) {
+    const warmUps = memory.pendingWarmUps.get(conversation) ?? [];
+    const sends = memory.requestSentMs.get(conversation) ?? [];
+    for (let wi = 0; wi < warmUps.length; ) {
+      const replyMs = warmUps[wi];
+      let best = -1;
+      for (let i = 0; i < sends.length; i++) {
+        if (sends[i] <= replyMs) best = i;
+        else break;
+      }
+      if (best < 0) {
+        wi++;
+        continue;
+      }
+      sends.splice(best, 1);
+      warmUps.splice(wi, 1);
+    }
+    setQueue(memory.pendingWarmUps, conversation, warmUps);
+    setQueue(memory.requestSentMs, conversation, sends);
+  }
 }
 
 function isCodexWarmUp(attributes) {
@@ -201,24 +229,29 @@ function drainCodexPairs(memory) {
   for (const conversation of [...memory.pendingReplies.keys()]) {
     const replies = memory.pendingReplies.get(conversation) ?? [];
     const sends = memory.requestSentMs.get(conversation) ?? [];
-    while (replies.length > 0 && sends.length > 0) {
-      const replyMs = Date.parse(eventTime(replies[0]));
-      if (Number.isNaN(replyMs)) break;
+    for (let ri = 0; ri < replies.length; ) {
+      if (sends.length === 0) break;
+      const replyMs = Date.parse(eventTime(replies[ri]));
+      if (Number.isNaN(replyMs)) {
+        ri++;
+        continue;
+      }
       let best = -1;
       for (let i = 0; i < sends.length; i++) {
         if (sends[i] <= replyMs) best = i;
         else break;
       }
-      if (best < 0) break;
+      if (best < 0) {
+        ri++;
+        continue;
+      }
       const sentMs = sends[best];
-      sends.splice(0, best + 1);
-      const call = finishCodexReply(replies.shift(), sentMs);
+      sends.splice(best, 1);
+      const call = finishCodexReply(replies.splice(ri, 1)[0], sentMs);
       if (call !== null) calls.push(call);
     }
-    if (replies.length === 0) memory.pendingReplies.delete(conversation);
-    else memory.pendingReplies.set(conversation, replies);
-    if (sends.length === 0) memory.requestSentMs.delete(conversation);
-    else memory.requestSentMs.set(conversation, sends);
+    setQueue(memory.pendingReplies, conversation, replies);
+    setQueue(memory.requestSentMs, conversation, sends);
   }
   return calls;
 }
@@ -238,7 +271,9 @@ function codexReply(event, memory) {
   const conversation = attributes["conversation.id"];
   const replyMs = Date.parse(eventTime(event));
   if (ok && isCodexWarmUp(attributes)) {
-    takeSendAtOrBefore(memory.requestSentMs, conversation, replyMs);
+    if (takeSendAtOrBefore(memory.requestSentMs, conversation, replyMs) === null && !Number.isNaN(replyMs)) {
+      pushBounded(memory.pendingWarmUps, conversation, replyMs);
+    }
     return null;
   }
   const sentMs = takeSendAtOrBefore(memory.requestSentMs, conversation, replyMs);
@@ -277,21 +312,29 @@ const API_CALL_FROM_EVENT = {
 };
 
 export function createMemory() {
-  return { modelNames: new Map(), requestSentMs: new Map(), pendingReplies: new Map() };
+  return {
+    modelNames: new Map(),
+    requestSentMs: new Map(),
+    pendingReplies: new Map(),
+    pendingWarmUps: new Map(),
+  };
 }
 
 export function snapshotCodexQueues(memory) {
   return {
     requestSentMs: new Map([...memory.requestSentMs.entries()].map(([key, value]) => [key, [...value]])),
     pendingReplies: new Map([...memory.pendingReplies.entries()].map(([key, value]) => [key, [...value]])),
+    pendingWarmUps: new Map([...memory.pendingWarmUps.entries()].map(([key, value]) => [key, [...value]])),
   };
 }
 
 export function restoreCodexQueues(memory, snapshot) {
   memory.requestSentMs.clear();
   memory.pendingReplies.clear();
+  memory.pendingWarmUps.clear();
   for (const [key, value] of snapshot.requestSentMs) memory.requestSentMs.set(key, [...value]);
   for (const [key, value] of snapshot.pendingReplies) memory.pendingReplies.set(key, [...value]);
+  for (const [key, value] of snapshot.pendingWarmUps ?? []) memory.pendingWarmUps.set(key, [...value]);
 }
 
 export function toApiCalls(events, memory = createMemory()) {
@@ -301,5 +344,6 @@ export function toApiCalls(events, memory = createMemory()) {
     const call = API_CALL_FROM_EVENT[name](event, memory);
     return call === null ? [] : [call];
   });
+  drainCodexWarmUps(memory);
   return calls.concat(drainCodexPairs(memory));
 }

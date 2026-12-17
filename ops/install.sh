@@ -59,11 +59,32 @@ raise SystemExit(0 if isinstance(otel, dict) and "exporter" in otel else 1)
 ' "$1"
 }
 
+codex_exporter_is_ours() {
+  [[ -f "$1" ]] || return 1
+  python3 -I -c '
+import sys, tomllib
+path, keys = sys.argv[1], sys.argv[2]
+want = tomllib.loads(f"[otel]\n{keys}\n")["otel"].get("exporter")
+with open(path, "rb") as f:
+    data = tomllib.load(f)
+otel = data.get("otel")
+raise SystemExit(0 if isinstance(otel, dict) and otel.get("exporter") == want else 1)
+' "$1" "$CODEX_EXPORTER_KEY"
+}
+
 codex_install_keys() {
   if codex_has_exporter "$CODEX_CONFIG"; then
     printf '%s\n' "$CODEX_KEYS"
   else
     printf '%s\n' "$CODEX_KEYS_WITH_EXPORTER"
+  fi
+}
+
+codex_uninstall_keys() {
+  if codex_exporter_is_ours "$CODEX_CONFIG"; then
+    printf '%s\n' "$CODEX_KEYS_WITH_EXPORTER"
+  else
+    printf '%s\n' "$CODEX_KEYS"
   fi
 }
 
@@ -673,10 +694,11 @@ toml_preflight() {
 
 uninstall() {
   require_tomllib
+  CODEX_UNINSTALL_KEYS="$(codex_uninstall_keys)"
   toml_preflight "$GROK_CONFIG" --allow-dangling telemetry "$GROK_KEYS"
-  toml_preflight "$CODEX_CONFIG" --allow-dangling otel "$CODEX_KEYS_WITH_EXPORTER"
+  toml_preflight "$CODEX_CONFIG" --allow-dangling otel "$CODEX_UNINSTALL_KEYS"
   toml_uninstall "$GROK_CONFIG" telemetry "$GROK_KEYS"
-  toml_uninstall "$CODEX_CONFIG" otel "$CODEX_KEYS_WITH_EXPORTER"
+  toml_uninstall "$CODEX_CONFIG" otel "$CODEX_UNINSTALL_KEYS"
   if plugin_known; then
     if $DRY_RUN; then echo "would run: omarchy plugin disable tracefleet.health"; else omarchy plugin disable tracefleet.health; fi
   else

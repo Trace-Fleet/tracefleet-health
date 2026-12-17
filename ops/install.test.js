@@ -593,6 +593,42 @@ x = 1
   );
 });
 
+test("uninstall leaves an existing dotted logs exporter alone", async () => {
+  const before = `[otel]
+environment = "home"
+log_user_prompt = true
+
+[otel.exporter.otlp-http]
+endpoint = "http://127.0.0.1:4318/v1/logs"
+protocol = "binary"
+
+[tui]
+x = 1
+`;
+  const { install, path } = await withCodexConfig(before);
+  await install();
+  await assertCodexOtel(path, {
+    environment: "home",
+    exporter: { "otlp-http": { endpoint: "http://127.0.0.1:4318/v1/logs", protocol: "binary" } },
+  });
+  assert.match(await readFile(path, "utf8"), /^\[otel\.exporter\.otlp-http\]$/m);
+  assert.doesNotMatch(await readFile(path, "utf8"), /4320\/v1\/logs/);
+  await install("--uninstall");
+  assert.equal(
+    await readFile(path, "utf8"),
+    `[otel]
+environment = "home"
+
+[otel.exporter.otlp-http]
+endpoint = "http://127.0.0.1:4318/v1/logs"
+protocol = "binary"
+
+[tui]
+x = 1
+`,
+  );
+});
+
 test("install creates a private Codex config when there is none, and uninstall removes it again", async () => {
   const { install, path } = await withCodexConfig(null);
   await install();
