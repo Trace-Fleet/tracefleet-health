@@ -153,6 +153,10 @@ function switchTarget(card) {
   return card.switchTo[0]
 }
 
+function switchConfirmVisible(confirming) {
+  return confirming === true
+}
+
 function glyph(dot) {
   return dot.hollow ? "○" : "●"
 }

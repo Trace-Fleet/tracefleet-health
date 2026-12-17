@@ -821,6 +821,14 @@ private slots:
         backend.applyStatus(R"({"summary":"1 of 4 providers failing","providers":[{"id":"openai","name":"Codex","pill":"Failing","sentence":"The only call failed.","hint":"Grok is working normally.","switchTo":[{"id":"xai","name":"Grok"}]}]})");
         QTRY_VERIFY(item(window->contentItem(), "switchProvider"));
         QVERIFY(item(window->contentItem(), "switchProvider")->isVisible());
+        auto *switchButton = item(window->contentItem(), "switchProvider");
+        QVERIFY(QMetaObject::invokeMethod(switchButton, "clicked"));
+        QTRY_VERIFY(item(window->contentItem(), "cancelSwitch") && item(window->contentItem(), "cancelSwitch")->isVisible());
+        backend.applyStatus(R"({"summary":"1 of 4 providers failing","providers":[{"id":"openai","name":"Codex","pill":"Failing","sentence":"The only call failed."}]})");
+        QTRY_VERIFY(item(window->contentItem(), "cancelSwitch") && item(window->contentItem(), "cancelSwitch")->isVisible());
+        auto *cancelButton = item(window->contentItem(), "cancelSwitch");
+        QVERIFY(QMetaObject::invokeMethod(cancelButton, "clicked"));
+        QTRY_VERIFY(!item(window->contentItem(), "cancelSwitch") || !item(window->contentItem(), "cancelSwitch")->isVisible());
 
         // The caption reads on the accent: black on the fallback yellow.
         auto *button = item(window->contentItem(), "refreshButton");

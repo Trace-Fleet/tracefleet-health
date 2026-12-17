@@ -19,6 +19,7 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+    property string confirmingProviderId: ""
 
     Shortcut { sequence: "?"; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Q"; onActivated: Qt.quit() }
@@ -196,7 +197,7 @@ ApplicationWindow {
                     delegate: Item {
                         id: providerRow
                         required property var modelData
-                        property bool confirming: false
+                        readonly property bool confirming: win.confirmingProviderId !== "" && win.confirmingProviderId === (modelData.id || "")
                         width: ListView.view.width
                         height: Math.max(64, cardColumn.implicitHeight + 12)
 
@@ -235,11 +236,12 @@ ApplicationWindow {
                                     objectName: "switchProvider"
                                     text: qsTr("Switch")
                                     Material.roundedScale: theme.radius
-                                    onClicked: providerRow.confirming = true
+                                    onClicked: win.confirmingProviderId = modelData.id || ""
                                 }
                             }
                             Column {
-                                visible: modelData.switchTo && modelData.switchTo.length > 0 && providerRow.confirming
+                                objectName: "switchConfirm"
+                                visible: providerRow.confirming
                                 width: parent.width
                                 spacing: 4
 
@@ -254,18 +256,19 @@ ApplicationWindow {
                                     Button {
                                         objectName: "confirmSwitch"
                                         text: qsTr("Switch")
+                                        enabled: modelData.switchTo && modelData.switchTo.length > 0
                                         Material.roundedScale: theme.radius
                                         onClicked: {
                                             if (modelData.switchTo && modelData.switchTo.length > 0)
                                                 backend.switchProvider(modelData.id || "", modelData.switchTo[0].id, modelData.hint || "")
-                                            providerRow.confirming = false
+                                            win.confirmingProviderId = ""
                                         }
                                     }
                                     Button {
                                         objectName: "cancelSwitch"
                                         text: qsTr("Cancel")
                                         Material.roundedScale: theme.radius
-                                        onClicked: providerRow.confirming = false
+                                        onClicked: win.confirmingProviderId = ""
                                     }
                                 }
                             }

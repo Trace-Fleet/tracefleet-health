@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("../tracefleet.health/Model.js", import.meta.url), "utf8");
-const Model = vm.runInNewContext(`${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget })`);
+const Model = vm.runInNewContext(`${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget, switchConfirmVisible })`);
 
 function plainObject(value) {
   return JSON.parse(JSON.stringify(value));
@@ -175,6 +175,14 @@ test("sparkline geometry scales reply times and the normal range into the box, a
 test("the panel switch command judges the selected window", () => {
   const bar = readFileSync(new URL("../tracefleet.health/BarWidget.qml", import.meta.url), "utf8");
   assert.match(bar, /"switch", "--to".*"--window", root\.window/);
+});
+
+test("confirmation stays visible when the switch target disappears", () => {
+  assert.equal(Model.switchConfirmVisible(true), true);
+  assert.equal(Model.switchConfirmVisible(false), false);
+  assert.equal(Model.switchTarget({ switchTo: [] }), null);
+  const card = readFileSync(new URL("../tracefleet.health/ProviderCard.qml", import.meta.url), "utf8");
+  assert.match(card, /visible: Model\.switchConfirmVisible\(root\.confirming\)/);
 });
 
 test("a later Switch or Clear waits for the in-flight switch process", () => {

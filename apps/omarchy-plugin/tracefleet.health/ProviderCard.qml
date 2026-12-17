@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "Model.js" as Model
 
 Rectangle {
   id: root
@@ -182,7 +183,7 @@ Rectangle {
     }
 
     Column {
-      visible: root.switchTarget !== null && root.confirming
+      visible: Model.switchConfirmVisible(root.confirming)
       width: parent.width
       spacing: Style.space(6)
 
@@ -202,6 +203,7 @@ Rectangle {
           foreground: Commons.Color.popups.text
           horizontalPadding: Style.space(8)
           verticalPadding: Style.space(2)
+          enabled: root.switchTarget !== null
           onClicked: root.switchConfirmed()
         }
 
