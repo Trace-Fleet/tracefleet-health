@@ -10,6 +10,8 @@ There are no release tags. Everything below is unreleased.
 
 ### Added
 
+- Per-provider Usage billing modes (`plan`, `api`, `prepaid`, `local`) with Omarchy `tierLabel` detection and `$XDG_CONFIG_HOME/tracefleet-health/billing.json` overrides; plan providers show API-equivalent dollars only as a secondary note.
+- TraceFleet read-only limits fallbacks when Omarchy usage records are missing, empty, stale, or waiting for auth (Codex rollouts, Claude OAuth usage, Grok billing, Grok Bot keyring + `GetSandUsageStatus`), with `source` / freshness on each limits row.
 - Fleet Health Session timeline: click a Sessions row for a call waterfall (start offset, duration, tokens, cost, errors) with Back/Esc to the list; `sessions --id` / `--include-calls`.
 - Fleet Health Session list: `tracefleet-health sessions` and a Sessions page (vendor/status filters, running/stuck/finished/failed).
 - Repository scaffold: standing rules, brain vault, agent skills, comment check, regression-test check, CodeQL, test workflow, and the merge gate, carried over from `Trace-Fleet/tracefleet`.

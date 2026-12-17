@@ -44,7 +44,13 @@ Yes. Run `tracefleet-health watch` for live cards, or `tracefleet-health status`
 
 ## How does the Usage view get a dollar amount?
 
-It multiplies stored token counts by the rates in `packages/health/src/pricing.js`. That table is an API estimate from each vendor's public pricing page, not the tool-reported cost field. Models or cache rates the vendor does not list stay out of the table and show as unpriced. When some calls in a window are priced and others are not, the total is marked partial so unpriced tokens are never shown as $0.
+It multiplies stored token counts by the rates in `packages/health/src/pricing.js`. That table is an API-equivalent estimate from each vendor's public pricing page, not the tool-reported cost field. For subscription (`plan`) providers the UI leads with the plan tier and limit bars; the dollar figure is labeled API-equivalent, not spend. Pay-per-call (`api`) providers show it as API spend. Models or cache rates the vendor does not list stay out of the table and show as unpriced. When some calls in a window are priced and others are not, the total is marked partial so unpriced tokens are never shown as $0.
+
+Override a provider's billing mode in `~/.config/tracefleet-health/billing.json` (or `$XDG_CONFIG_HOME/tracefleet-health/billing.json`), for example `{ "providers": { "anthropic": "plan", "openai": "plan" } }`.
+
+## Where do Usage limits come from?
+
+Omarchy's usage files under `~/.local/state/omarchy/agents/usage/` are primary. If a file is missing, empty, stale, or stuck on "Waiting for auth", TraceFleet reads limits itself without writing credentials: Codex from local session rollouts, Claude and Grok from their usage/billing HTTP APIs, and Grok Bot from Cursor's `GetSandUsageStatus` using the OS keyring. The Limits panel shows the source.
 
 ## Will it switch to a healthy provider for me?
 
