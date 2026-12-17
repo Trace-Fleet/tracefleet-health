@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -123,6 +123,21 @@ test("switch --clear removes the file and records history", async () => {
     history.map((line) => line.action),
     ["switch", "clear"],
   );
+});
+
+test("switch refuses to persist a preference judged from demo data", async () => {
+  const paths = await fixture();
+  await writeStore(paths.storePath, healthy("xai", "grok-5"));
+  const demoStore = join(paths.dir, "demo", "calls.jsonl");
+  await mkdir(join(paths.dir, "demo"));
+  await writeStore(demoStore, healthy("xai", "grok-5"));
+  await writeFile(join(paths.dir, "demo.json"), JSON.stringify({ pid: process.pid, store: demoStore }));
+  await assert.rejects(switchCmd(paths, ["--to", "xai", "--reason", "Grok is working normally."]), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /Cannot switch while demo data is showing/);
+    return true;
+  });
+  await assert.rejects(readFile(paths.preferencePath, "utf8"));
 });
 
 test("invalid switch input is rejected", async () => {

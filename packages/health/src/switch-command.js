@@ -93,7 +93,10 @@ export async function runSwitch(args, { env, home, nowMs = Date.now(), loadPanel
   if (from !== null && !knownProvider(from)) throw new Error(`--from takes ${PROVIDER_IDS.join(", ")}.`);
   if (from !== null && from === to) throw new Error("--from and --to must be different providers.");
 
+  const sourceState = await activeSource(env, home);
+  if (sourceState.demo) throw new Error("Cannot switch while demo data is showing.");
   const view = loadPanel ? await loadPanel() : await currentProviderStates(env, home);
+  if (view.demo === true) throw new Error("Cannot switch while demo data is showing.");
   const target = view.providers.find((card) => card.id === to);
   if (!target || target.state !== "normal") {
     const pill = target ? STATES[target.state].pill : "Not reporting";
