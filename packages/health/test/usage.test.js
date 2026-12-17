@@ -540,10 +540,21 @@ test("queryUsage reads calls and limits from disk", async () => {
   );
   await writeFile(join(limitsDir, "claude.json"), JSON.stringify({ id: "claude", limits: [] }));
 
-  const snapshot = await queryUsage({ storePath, limitsDir, range: "24h", nowMs: NOW });
+  const snapshot = await queryUsage({
+    storePath,
+    limitsDir,
+    range: "24h",
+    nowMs: NOW,
+    enableLimitsFallback: false,
+    billingOverrides: { anthropic: "plan" },
+  });
   assert.equal(snapshot.totals.uncachedInput, 1_000_000);
   assert.equal(snapshot.limits[0].provider, "anthropic");
   assert.equal(snapshot.limits[0].status, "unavailable");
+  assert.equal(snapshot.limits[0].source, "omarchy");
+  assert.equal(snapshot.vendors[0].billingMode, "plan");
+  assert.equal(snapshot.vendors[0].costPresentation.primaryKind, "plan");
+  assert.equal(snapshot.costPresentation.headlineKind, "plan");
 });
 
 function bucketHour(ms) {

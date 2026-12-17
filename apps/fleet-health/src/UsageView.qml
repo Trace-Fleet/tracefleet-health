@@ -34,14 +34,62 @@ Item {
         return "$" + Number(n || 0).toLocaleString(Qt.locale(), "f", 2)
     }
 
-    function costLabel() {
-        if (totalCost.kind === "unpriced")
-            return qsTr("unpriced")
-        var label = qsTr("API estimate") + "  ·  " + formatUsd(totalCost.usd)
-        var unpriced = Number(usage.unpricedTokens || 0)
+    function costPresentation() {
+        return usage.costPresentation || {}
+    }
+
+    function withUnpricedNote(label, presentation, vendorScoped) {
+        var partial = presentation && presentation.partial === true
+        var unpriced = 0
+        if (presentation && presentation.unpricedTokens != null)
+            unpriced = Number(presentation.unpricedTokens)
+        else if (!vendorScoped)
+            unpriced = Number(usage.unpricedTokens || 0)
+        if (vendorScoped) {
+            if (!partial)
+                return label
+        } else if (!partial && totalCost.kind !== "partial") {
+            return label
+        }
         if (unpriced > 0)
-            label += "  ·  " + formatTokens(unpriced) + " " + qsTr("unpriced")
+            return label + "  ·  " + formatTokens(unpriced) + " " + qsTr("unpriced")
         return label
+    }
+
+    function costLabel() {
+        var presentation = costPresentation()
+        var kind = presentation.headlineKind || ""
+        if (kind === "local")
+            return qsTr("no cost")
+        if (kind === "unpriced")
+            return qsTr("unpriced")
+        if (kind === "plan") {
+            var planLabel = qsTr("Plan usage")
+            if (presentation.apiEquivalentUsd != null)
+                planLabel += "  ·  " + qsTr("API-equivalent") + "  " + formatUsd(presentation.apiEquivalentUsd)
+            return withUnpricedNote(planLabel, presentation)
+        }
+        if (kind === "prepaid") {
+            var prepaidLabel = qsTr("Prepaid")
+            if (presentation.usd != null)
+                prepaidLabel += "  ·  " + formatUsd(presentation.usd)
+            return withUnpricedNote(prepaidLabel, presentation)
+        }
+        if (kind === "api") {
+            var apiLabel = qsTr("API spend")
+            if (presentation.usd != null)
+                apiLabel += "  ·  " + formatUsd(presentation.usd)
+            return withUnpricedNote(apiLabel, presentation)
+        }
+        if (kind === "mixed") {
+            var mixedLabel = qsTr("Usage")
+            if (presentation.usd != null)
+                mixedLabel += "  ·  " + formatUsd(presentation.usd)
+            return withUnpricedNote(mixedLabel, presentation)
+        }
+        if (totalCost.kind === "unpriced" || totalCost.usd == null)
+            return qsTr("unpriced")
+        return withUnpricedNote(qsTr("Usage") + "  ·  " + formatUsd(totalCost.usd), presentation)
     }
 
     function headline() {
@@ -55,6 +103,27 @@ Item {
             if ((row.tokens ? row.tokens.processed : 0) === 0 && row.cost && row.cost.kind === "unpriced")
                 return qsTr("unpriced")
             return formatTokens(row.tokens ? row.tokens.processed : 0)
+        }
+        var presentation = row.costPresentation || {}
+        if (presentation.primaryKind === "local")
+            return qsTr("no cost")
+        if (presentation.primaryKind === "plan") {
+            var planLabel = presentation.primaryLabel || qsTr("Plan")
+            if (presentation.apiEquivalentUsd != null)
+                planLabel += "  ·  " + qsTr("API-equivalent") + "  " + formatUsd(presentation.apiEquivalentUsd)
+            return withUnpricedNote(planLabel, presentation, true)
+        }
+        if (presentation.primaryKind === "prepaid") {
+            var prepaidLabel = qsTr("Prepaid")
+            if (presentation.usd != null)
+                prepaidLabel += "  ·  " + formatUsd(presentation.usd)
+            return withUnpricedNote(prepaidLabel, presentation, true)
+        }
+        if (presentation.primaryKind === "unpriced")
+            return qsTr("unpriced")
+        if (presentation.primaryKind === "api") {
+            var apiLabel = presentation.usd != null ? formatUsd(presentation.usd) : qsTr("API spend")
+            return withUnpricedNote(apiLabel, presentation, true)
         }
         if (row.cost && row.cost.kind === "unpriced")
             return qsTr("unpriced")
@@ -119,6 +188,25 @@ Item {
         if (row.status === "stale")
             return qsTr("limits stale")
         return ""
+    }
+
+    function limitSourceText(row) {
+        if (row.source === "omarchy")
+            return qsTr("via Omarchy")
+        if (row.source === "tracefleet")
+            return qsTr("via TraceFleet")
+        if (row.source === "local")
+            return qsTr("via local")
+        return ""
+    }
+
+    function limitTierText(row) {
+        var tier = row.tierLabel || ""
+        if (tier === "")
+            return ""
+        if (row.billingMode === "plan")
+            return qsTr("Plan") + "  ·  " + tier
+        return tier
     }
 
     component ProviderMark: Item {
@@ -212,8 +300,11 @@ Item {
                         }
                         Label {
                             text: root.vendorAmount(modelData)
-                            Layout.preferredWidth: 96
+                            Layout.preferredWidth: 220
+                            Layout.maximumWidth: 280
                             horizontalAlignment: Text.AlignRight
+                            elide: Text.ElideRight
+                            wrapMode: Text.NoWrap
                         }
                         Label {
                             text: root.shareText(root.vendorShare(modelData))
@@ -426,10 +517,24 @@ Item {
                                 iconId: modelData.iconId || ""
                                 fallback: (backend.providerLabel(modelData.provider || "") || "?").charAt(0)
                             }
-                            Label {
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                text: backend.providerLabel(modelData.provider || "")
-                                font.pixelSize: 18
+                                spacing: 0
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: backend.providerLabel(modelData.provider || "")
+                                    font.pixelSize: 18
+                                }
+                                Label {
+                                    visible: root.limitTierText(modelData) !== ""
+                                    text: root.limitTierText(modelData)
+                                    color: theme.colors.muted || theme.foreground
+                                }
+                            }
+                            Label {
+                                visible: root.limitSourceText(modelData) !== ""
+                                text: root.limitSourceText(modelData)
+                                color: theme.colors.muted || theme.foreground
                             }
                             Label {
                                 visible: root.limitStatusText(modelData) !== ""
@@ -446,7 +551,8 @@ Item {
                             Repeater {
                                 model: [
                                     { title: qsTr("Session"), window: modelData.session },
-                                    { title: qsTr("Weekly"), window: modelData.weekly }
+                                    { title: qsTr("Weekly"), window: modelData.weekly },
+                                    { title: qsTr("Monthly"), window: modelData.monthly }
                                 ]
                                 delegate: ColumnLayout {
                                     required property var modelData

@@ -9,7 +9,7 @@ import { PROVIDERS } from "./providers.js";
 import { activeSource, demoPaths, feedsDir } from "./source.js";
 import { runDemo } from "./demo.js";
 import { renderCards } from "./cards.js";
-import { limitsDirFrom, queryUsage, USAGE_RANGES } from "./usage.js";
+import { billingConfigPathFrom, limitsDirFrom, queryUsage, USAGE_RANGES } from "./usage.js";
 import {
   DEFAULT_FINISH_AFTER_MS,
   DEFAULT_IDLE_THRESHOLD_MS,
@@ -25,7 +25,7 @@ const USAGE = `usage: tracefleet-health <command>
                               with the 7 days before it
   usage [--range R] [--provider P]
                               print usage aggregation as JSON for range R (24h, 7d, 30d or 90d; default 24h),
-                              optionally filtered to provider P; cost is an API estimate from the pricing table
+                              optionally filtered to provider P; cost presentation follows each provider's billing mode
   sessions [--range R] [--provider P] [--status S] [--id ID] [--include-calls] [--now-ms MS] [--idle-seconds N] [--finish-after-seconds N]
                               print one row per agent session as JSON (newest activity first); status is
                               running, stuck, finished or failed; --id looks up one session (including anon: ids)
@@ -37,7 +37,9 @@ const USAGE = `usage: tracefleet-health <command>
                               while it runs, status reads the demo store
 
 Reads TRACEFLEET_HEALTH_STORE, else $XDG_STATE_HOME/tracefleet-health/calls.jsonl, else ~/.local/state/tracefleet-health/calls.jsonl.
-usage also reads $XDG_STATE_HOME/omarchy/agents/usage/*.json for vendor limits (read-only).`;
+usage also reads $XDG_STATE_HOME/omarchy/agents/usage/*.json for vendor limits (read-only), with TraceFleet
+read-only fallbacks when those records are missing, empty, stale, or waiting for auth.
+Per-provider billing mode overrides: $XDG_CONFIG_HOME/tracefleet-health/billing.json.`;
 
 async function currentReport(window = "15m") {
   const source = await activeSource(process.env, homedir());
@@ -141,10 +143,13 @@ const COMMANDS = {
     console.log(JSON.stringify(view));
   },
   usage: async (args) => {
-    const source = await activeSource(process.env, homedir());
+    const home = homedir();
+    const source = await activeSource(process.env, home);
     const snapshot = await queryUsage({
       storePath: source.storePath,
-      limitsDir: limitsDirFrom(process.env, homedir()),
+      limitsDir: limitsDirFrom(process.env, home),
+      billingConfigPath: billingConfigPathFrom(process.env, home),
+      home,
       range: rangeOption(args),
       provider: providerOption(args),
       nowMs: Date.now(),

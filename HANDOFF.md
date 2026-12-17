@@ -35,7 +35,7 @@ Spot when an AI provider the fleet depends on degrades, explain each incident, a
 - Fallback hints for the chief-of-staff, traced as decisions.
 - Detection of quiet model swaps behind an unchanged name.
 - Cost burned per incident.
-- Usage view API estimate: `packages/health/src/pricing.js` prices stored model ids from vendor pages in `PRICING.sources` (Claude, OpenAI, xAI, Gemini). Never guess a missing model or cache rate.
+- Usage billing modes + API-equivalent pricing: `packages/health/src/billing.js` and `pricing.js` price stored model ids from vendor pages in `PRICING.sources` (Claude, OpenAI, xAI, Gemini). Plan mode keeps dollars secondary. Never guess a missing model or cache rate. Limits: Omarchy-first with TraceFleet read-only fallbacks in `limits-fallback.js`.
 
 ## Bigger ideas
 - Decision quality: did the chief-of-staff pick the right worker the first time?
