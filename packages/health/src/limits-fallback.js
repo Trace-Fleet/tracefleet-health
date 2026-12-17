@@ -7,6 +7,21 @@ import { needsLimitsFallback, parseLimitsRecord, windowTitle } from "./limits.js
 
 export const FALLBACK_TIMEOUT_MS = 8_000;
 export const FALLBACK_PROVIDERS = Object.freeze(["anthropic", "openai", "xai", "grokbot"]);
+export const LIMITS_HTTPS_HOSTS = Object.freeze(
+  new Set(["api.anthropic.com", "cli-chat-proxy.grok.com", "api2.cursor.sh"]),
+);
+
+export function assertLimitsRequestUrl(url) {
+  let parsed;
+  try {
+    parsed = new URL(String(url || ""));
+  } catch {
+    throw new Error("limits request url invalid");
+  }
+  if (parsed.protocol !== "https:") throw new Error("limits request must use https");
+  if (!LIMITS_HTTPS_HOSTS.has(parsed.hostname)) throw new Error("limits request host not allowed");
+  return parsed;
+}
 
 function unavailable(provider, source, nowMs, options = {}) {
   return parseLimitsRecord(
@@ -67,10 +82,11 @@ function windowFromMinutes(usedPercent, windowMinutes, resetsAt) {
 
 export async function fetchJson(url, { method = "GET", headers = {}, body, timeoutMs = FALLBACK_TIMEOUT_MS, fetchImpl = globalThis.fetch } = {}) {
   if (typeof fetchImpl !== "function") throw new Error("fetch unavailable");
+  const parsed = assertLimitsRequestUrl(url);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetchImpl(url, {
+    const response = await fetchImpl(parsed.href, {
       method,
       headers,
       body,

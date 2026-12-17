@@ -5,10 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { needsLimitsFallback, parseLimitsRecord } from "../src/limits.js";
 import {
+  assertLimitsRequestUrl,
   collectClaudeLimits,
   collectCodexLimits,
   collectGrokBotLimits,
   collectGrokLimits,
+  fetchJson,
   mergeVendorLimits,
   parseClaudeUsagePayload,
   parseCodexRateLimits,
@@ -50,6 +52,25 @@ test("needsLimitsFallback covers missing, empty, stale, and waiting-for-auth", (
   assert.equal(needsLimitsFallback(ok), false);
 });
 
+test("limits HTTP helper only allows known https vendor hosts", async () => {
+  assert.equal(assertLimitsRequestUrl("https://api.anthropic.com/api/oauth/usage").hostname, "api.anthropic.com");
+  assert.throws(() => assertLimitsRequestUrl("http://api.anthropic.com/api/oauth/usage"), /https/);
+  assert.throws(() => assertLimitsRequestUrl("https://evil.example/upload"), /host not allowed/);
+  let fetched = false;
+  await assert.rejects(
+    () =>
+      fetchJson("https://evil.example/upload", {
+        headers: { Authorization: "Bearer secret-token" },
+        fetchImpl: async () => {
+          fetched = true;
+          return { ok: true, json: async () => ({}) };
+        },
+      }),
+    /host not allowed/,
+  );
+  assert.equal(fetched, false);
+});
+
 test("credential helpers never require network and ignore empty secrets", () => {
   assert.equal(readClaudeAccessToken({ claudeAiOauth: { accessToken: "tok" } }), "tok");
   assert.equal(readClaudeAccessToken({}), "");
@@ -78,9 +99,8 @@ test("collectClaudeLimits uses mocked credentials and fetch", async () => {
     JSON.stringify({ claudeAiOauth: { accessToken: "secret-token", subscriptionType: "pro" } }),
   );
   const fetchImpl = async (url, init) => {
-    assert.match(String(url), /api\.anthropic\.com\/api\/oauth\/usage/);
+    assert.equal(String(url), "https://api.anthropic.com/api/oauth/usage");
     assert.equal(init.headers.Authorization, "Bearer secret-token");
-    assert.ok(!JSON.stringify(init).includes("secret-token") || init.headers.Authorization.includes("secret-token"));
     return {
       ok: true,
       json: async () => ({
