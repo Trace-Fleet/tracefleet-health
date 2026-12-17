@@ -1319,6 +1319,12 @@ private slots:
                  int(Qt::AlignRight));
         QCOMPARE(item(window->contentItem(), "sessionsView")->property("sessionHoverFill").value<QColor>(),
                  theme.colors().value("selection").value<QColor>());
+        auto *sessionItem = items(window->contentItem(), "sessionItem").first();
+        QVERIFY(QMetaObject::invokeMethod(sessionItem, "forceActiveFocus"));
+        auto *focusMark = items(window->contentItem(), "sessionFocusMark").first();
+        QTRY_VERIFY(focusMark->isVisible());
+        QCOMPARE(focusMark->property("color").value<QColor>(), theme.foreground());
+        QVERIFY(Theme::contrast(theme.foreground(), theme.background()) >= 4.5);
         window->resize(1400, 720);
         auto *scroll = item(window->contentItem(), "sessionScroll");
         QVERIFY(scroll);

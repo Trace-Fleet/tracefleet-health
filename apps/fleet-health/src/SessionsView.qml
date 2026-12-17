@@ -318,6 +318,7 @@ Item {
                         model: root.rows
                         delegate: Item {
                             id: sessionItem
+                            objectName: "sessionItem"
                             required property var modelData
                             Layout.fillWidth: true
                             Layout.preferredWidth: root.tableWidth
@@ -332,6 +333,15 @@ Item {
                                 anchors.fill: parent
                                 color: sessionHover.containsMouse || sessionItem.activeFocus
                                        ? root.sessionHoverFill : "transparent"
+                            }
+                            Rectangle {
+                                objectName: "sessionFocusMark"
+                                visible: sessionItem.activeFocus
+                                width: 3
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                color: theme.foreground
                             }
                             Rectangle {
                                 anchors.left: parent.left
