@@ -2,6 +2,7 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file alias="BoardView.qml">BoardView.qml</file>
+        <file alias="PaletteButton.qml">PaletteButton.qml</file>
         <file alias="UsageView.qml">UsageView.qml</file>
         <file alias="SessionsView.qml">SessionsView.qml</file>
         <file alias="fleet-health.svg">../share/fleet-health.svg</file>

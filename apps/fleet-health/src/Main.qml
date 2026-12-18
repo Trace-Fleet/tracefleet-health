@@ -62,21 +62,20 @@ ApplicationWindow {
 
                 ButtonGroup { id: pageGroup; exclusive: true }
 
-                Button {
+                PaletteButton {
                     id: boardTab
                     objectName: "boardTab"
                     text: qsTr("Board")
                     checkable: true
                     ButtonGroup.group: pageGroup
                     onClicked: backend.page = "board"
-                    Material.roundedScale: theme.radius
                     Binding {
                         target: boardTab
                         property: "checked"
                         value: backend.page === "board"
                     }
                 }
-                Button {
+                PaletteButton {
                     id: usageTab
                     objectName: "usageTab"
                     text: qsTr("Usage")
@@ -86,14 +85,13 @@ ApplicationWindow {
                         backend.page = "usage"
                         backend.reloadUsage()
                     }
-                    Material.roundedScale: theme.radius
                     Binding {
                         target: usageTab
                         property: "checked"
                         value: backend.page === "usage"
                     }
                 }
-                Button {
+                PaletteButton {
                     id: sessionsTab
                     objectName: "sessionsTab"
                     text: qsTr("Sessions")
@@ -103,7 +101,6 @@ ApplicationWindow {
                         backend.page = "sessions"
                         backend.reloadSessions()
                     }
-                    Material.roundedScale: theme.radius
                     Binding {
                         target: sessionsTab
                         property: "checked"
@@ -112,24 +109,13 @@ ApplicationWindow {
                 }
                 Item { Layout.fillWidth: true }
 
-                Button {
+                PaletteButton {
                     id: refreshButton
                     objectName: "refreshButton"
                     text: qsTr("Refresh")
-                    Material.roundedScale: theme.radius
+                    accented: true
                     focusPolicy: Qt.NoFocus
                     onClicked: backend.primaryAction()
-                    background: Rectangle {
-                        color: theme.accent
-                        radius: theme.radius
-                    }
-                    contentItem: Label {
-                        text: refreshButton.text
-                        font: refreshButton.font
-                        color: theme.accentForeground
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
                 }
             }
 

@@ -319,6 +319,14 @@ QColor Theme::statusInk(const QString &state) const {
     return foreground();
 }
 
+QColor Theme::controlFill(bool selected) const {
+    return selected ? accent() : background();
+}
+
+QColor Theme::controlInk(bool selected) const {
+    return selected ? accentForeground() : foreground();
+}
+
 void Theme::reload() {
     const auto paths = m_watcher.files() + m_watcher.directories();
     if (!paths.isEmpty())

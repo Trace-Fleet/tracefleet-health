@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 Item {
@@ -8,17 +7,6 @@ Item {
 
     property string confirmingProviderId: ""
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
-
-    readonly property var vendorColors: ({
-        anthropic: "#D97706",
-        xai: "#2563EB",
-        openai: "#16A34A",
-        google: "#DC2626"
-    })
-
-    function vendorColor(id) {
-        return board.vendorColors[id] || theme.accent
-    }
 
     function metricValue(metrics, key) {
         if (!metrics || metrics[key] === undefined || metrics[key] === null)
@@ -49,6 +37,7 @@ Item {
         }
 
         Label {
+            objectName: "providerInitial"
             anchors.centerIn: parent
             visible: markImage.status !== Image.Ready
             text: mark.fallback
@@ -68,6 +57,7 @@ Item {
         Layout.fillWidth: true
 
         Label {
+            objectName: "metricLabel"
             text: metric.label
             color: theme.boardNote
             font.pixelSize: 12
@@ -102,42 +92,39 @@ Item {
 
             ButtonGroup { id: windowGroup; exclusive: true }
 
-            Button {
+            PaletteButton {
                 id: window15m
                 objectName: "window15m"
                 text: "15m"
                 checkable: true
                 ButtonGroup.group: windowGroup
                 onClicked: backend.boardWindow = "15m"
-                Material.roundedScale: theme.radius
                 Binding {
                     target: window15m
                     property: "checked"
                     value: backend.boardWindow === "15m"
                 }
             }
-            Button {
+            PaletteButton {
                 id: window1h
                 objectName: "window1h"
                 text: "1h"
                 checkable: true
                 ButtonGroup.group: windowGroup
                 onClicked: backend.boardWindow = "1h"
-                Material.roundedScale: theme.radius
                 Binding {
                     target: window1h
                     property: "checked"
                     value: backend.boardWindow === "1h"
                 }
             }
-            Button {
+            PaletteButton {
                 id: window1d
                 objectName: "window1d"
                 text: "1d"
                 checkable: true
                 ButtonGroup.group: windowGroup
                 onClicked: backend.boardWindow = "1d"
-                Material.roundedScale: theme.radius
                 Binding {
                     target: window1d
                     property: "checked"
@@ -159,10 +146,9 @@ Item {
                 color: theme.foreground
             }
 
-            Button {
+            PaletteButton {
                 objectName: "clearPreference"
                 text: qsTr("Clear")
-                Material.roundedScale: theme.radius
                 onClicked: backend.clearPreference()
             }
         }
@@ -248,7 +234,8 @@ Item {
                             x: board.rightToLeft ? parent.width - width : 0
                             anchors.top: parent.top
                             anchors.bottom: parent.bottom
-                            color: board.vendorColor(modelData.id || "")
+                            property string providerId: modelData.id || ""
+                            color: theme.vendorMark(providerId)
                         }
 
                         ColumnLayout {
@@ -391,10 +378,9 @@ Item {
                                 visible: modelData.switchTo && modelData.switchTo.length > 0 && !card.confirming
                                 spacing: 8
 
-                                Button {
+                                PaletteButton {
                                     objectName: "switchProvider"
                                     text: qsTr("Switch")
-                                    Material.roundedScale: theme.radius
                                     onClicked: board.confirmingProviderId = modelData.id || ""
                                 }
                             }
@@ -406,6 +392,7 @@ Item {
                                 spacing: 4
 
                                 Label {
+                                    objectName: "confirmSwitchLabel"
                                     Layout.fillWidth: true
                                     visible: modelData.switchTo && modelData.switchTo.length > 0
                                     text: qsTr("Confirm switch to %1").arg(modelData.switchTo && modelData.switchTo.length > 0 ? modelData.switchTo[0].name : "")
@@ -415,21 +402,19 @@ Item {
                                 RowLayout {
                                     spacing: 8
 
-                                    Button {
+                                    PaletteButton {
                                         objectName: "confirmSwitch"
                                         text: qsTr("Switch")
                                         enabled: modelData.switchTo && modelData.switchTo.length > 0
-                                        Material.roundedScale: theme.radius
                                         onClicked: {
                                             if (modelData.switchTo && modelData.switchTo.length > 0)
                                                 backend.switchProvider(modelData.id || "", modelData.switchTo[0].id, modelData.hint || "")
                                             board.confirmingProviderId = ""
                                         }
                                     }
-                                    Button {
+                                    PaletteButton {
                                         objectName: "cancelSwitch"
                                         text: qsTr("Cancel")
-                                        Material.roundedScale: theme.radius
                                         onClicked: board.confirmingProviderId = ""
                                     }
                                 }

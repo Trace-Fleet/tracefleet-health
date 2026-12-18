@@ -38,6 +38,8 @@ public:
     QColor secondary() const;
     Q_INVOKABLE QColor ink(const QString &slot) const;
     Q_INVOKABLE QColor statusInk(const QString &state) const;
+    Q_INVOKABLE QColor controlFill(bool selected) const;
+    Q_INVOKABLE QColor controlInk(bool selected) const;
     QVariantMap colors() const;
     bool light() const { return m_light; }
     int radius() const { return m_radius; }

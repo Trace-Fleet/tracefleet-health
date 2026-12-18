@@ -1,6 +1,8 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QHash>
+#include <QImage>
 #include <cmath>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -182,6 +184,229 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
         }
     }
     return found;
+}
+
+struct RestoreEnv {
+    QByteArray key;
+    QByteArray previous;
+    bool had = false;
+    RestoreEnv(const char *name, const QByteArray &value) : key(name), previous(qgetenv(name)), had(qEnvironmentVariableIsSet(name)) {
+        qputenv(key, value);
+    }
+    ~RestoreEnv() {
+        if (had)
+            qputenv(key, previous);
+        else
+            qunsetenv(key.constData());
+    }
+};
+
+bool nearColor(const QColor &a, const QColor &b) {
+    return qAbs(a.red() - b.red()) <= 3 && qAbs(a.green() - b.green()) <= 3 && qAbs(a.blue() - b.blue()) <= 3;
+}
+
+QString boardRole(QQuickItem *item) {
+    for (QQuickItem *cursor = item; cursor; cursor = cursor->parentItem())
+        if (!cursor->objectName().isEmpty())
+            return cursor->objectName();
+    return {};
+}
+
+bool onScreen(QQuickItem *item, QQuickWindow *window) {
+    if (!item->isVisible() || item->opacity() < 0.99 || item->width() < 1 || item->height() < 1)
+        return false;
+    const QPointF center = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+    return QRectF(0, 0, window->width(), window->height()).contains(center);
+}
+
+// The painted surface behind a text item: a control's own background, else the
+// nearest opaque rectangle, else the window. The sample point stays in the
+// padding so it is the fill, not a glyph.
+QPair<QColor, QPoint> surfaceBehind(QQuickItem *text, QQuickWindow *window) {
+    for (QQuickItem *parent = text->parentItem(); parent; parent = parent->parentItem()) {
+        if (QQuickItem *background = parent->property("background").value<QQuickItem *>()) {
+            const QPointF local(background->width() > 16 ? 12.0 : qMax(1.0, background->width() / 2.0),
+                                background->height() > 8 ? 4.0 : qMax(1.0, background->height() / 2.0));
+            return {background->property("color").value<QColor>(), background->mapToScene(local).toPoint()};
+        }
+        if (!parent->property("text").toString().isEmpty())
+            continue;
+        const QColor own = parent->property("color").value<QColor>();
+        if (own.isValid() && own.alpha() == 255) {
+            const QPointF local(parent->width() > 20 ? 12.0 : qMax(1.0, parent->width() / 2.0),
+                                parent->height() > 10 ? 6.0 : qMax(1.0, parent->height() / 2.0));
+            return {own, parent->mapToScene(local).toPoint()};
+        }
+    }
+    return {window->color(), QPoint(window->width() - 8, window->height() - 8)};
+}
+
+void collectBoardText(QQuickItem *item, QQuickWindow *window, const QImage &grab, QHash<QString, int> *roles,
+                      QStringList *problems) {
+    const QString text = item->property("text").toString();
+    const QVariant inkValue = item->property("color");
+    if (onScreen(item, window) && !text.trimmed().isEmpty() && inkValue.isValid() && inkValue.canConvert<QColor>()) {
+        const QColor ink = inkValue.value<QColor>();
+        const auto surface = surfaceBehind(item, window);
+        const QString role = boardRole(item);
+        if (!role.isEmpty())
+            (*roles)[role] += 1;
+        if (!grab.rect().contains(surface.second)) {
+            *problems << role + " \"" + text.left(40) + "\" has no painted surface";
+        } else {
+            const QColor painted = grab.pixelColor(surface.second);
+            if (surface.first.isValid() && surface.first.alpha() == 255 && !nearColor(painted, surface.first))
+                *problems << role + " \"" + text.left(40) + "\" painted " + painted.name() + " instead of "
+                                 + surface.first.name();
+            const QColor ground = surface.first.isValid() && surface.first.alpha() == 255 ? surface.first : painted;
+            if (contrastRatio(ink, ground) < 4.5)
+                *problems << role + " \"" + text.left(40) + "\" " + ink.name() + " on " + ground.name() + " is "
+                                 + QString::number(contrastRatio(ink, ground), 'f', 2) + ":1";
+        }
+    }
+    for (QQuickItem *child : item->childItems())
+        collectBoardText(child, window, grab, roles, problems);
+}
+
+void requireRoles(const QHash<QString, int> &roles, const QStringList &required, QStringList *problems) {
+    for (const QString &role : required)
+        if (!roles.contains(role))
+            *problems << "missing " + role;
+}
+
+QStringList boardContrastProblems(const QString &name, const QByteArray &toml) {
+    QStringList problems;
+    QTemporaryDir dir;
+    if (!dir.isValid())
+        return {"theme dir"};
+    if (!toml.isEmpty()) {
+        if (!QDir(dir.path()).mkpath("theme") || !write(dir.path() + "/theme/colors.toml", toml))
+            return {name + " theme file"};
+    }
+    Translator translator(dir.path() + "/language");
+    Theme theme(dir.path());
+    if (contrastRatio(theme.controlInk(false), theme.controlFill(false)) < 4.5
+        || contrastRatio(theme.controlInk(true), theme.controlFill(true)) < 4.5)
+        problems << name + " control ink misses its fill";
+    if ((name == QLatin1String("miasma") || name == QLatin1String("rose-pine") || name == QLatin1String("catppuccin-latte"))
+        && contrastRatio(theme.accent(), theme.background()) >= 4.5)
+        problems << name + " fixture no longer has an accent that fails on the page";
+    Backend backend;
+    QQmlApplicationEngine engine;
+    QStringList warnings;
+    QObject::connect(&engine, &QQmlEngine::warnings, &engine, [&](const QList<QQmlError> &errors) {
+        for (const auto &error : errors)
+            warnings << error.toString();
+    });
+    engine.rootContext()->setContextProperty("translator", &translator);
+    engine.rootContext()->setContextProperty("theme", &theme);
+    engine.rootContext()->setContextProperty("backend", &backend);
+    engine.load(QUrl("qrc:/Main.qml"));
+    auto *window = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    if (!window)
+        return {name + " window"};
+    window->resize(960, 1500);
+    if (!QTest::qWaitForWindowExposed(window))
+        return {name + " not exposed"};
+
+    const auto check = [&](const QStringList &required) {
+        QTest::qWait(30);
+        const QImage grab = window->grabWindow();
+        QHash<QString, int> roles;
+        collectBoardText(window->contentItem(), window, grab, &roles, &problems);
+        requireRoles(roles, required, &problems);
+    };
+
+    backend.applyStatus(R"({
+        "summary":"1 of 4 providers failing, 1 slower than usual",
+        "preference":{"version":1,"provider":"anthropic","from":"openai","reason":"Codex is failing."},
+        "providers":[
+            {"id":"openai","name":"Codex","state":"failing","pill":"Failing","maker":"OpenAI","model":"gpt-5.5","sentence":"All 3 calls failed.","hint":"Claude is working normally.","status":"OpenAI status: degraded since 8:05.","metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now"},"switchTo":[{"id":"anthropic","name":"Claude"}]},
+            {"id":"xai","name":"Grok","state":"slower","pill":"Slower than usual","sentence":"Slow replies take 2.1 s, normally 1.0 s.","metrics":{"calls":5,"errorRate":"0%","median":"2.1 s","slow":"2.1 s","lastSeen":"just now"},"switchTo":[{"id":"anthropic","name":"Claude"}]},
+            {"id":"google","name":"Gemini","state":"learning","pill":"Still learning","sentence":"Replies take 0.9 s.","learning":{"text":"Seen 4 of 20 successful calls"},"metrics":{"calls":4,"errorRate":"0%","median":"0.9 s","slow":"0.9 s","lastSeen":null}},
+            {"id":"anthropic","name":"Claude","state":"normal","pill":"Normal","sentence":"Replies take 1.0 s, normally 1.0 s.","metrics":{"calls":10,"errorRate":"0%","median":"1.0 s","slow":"1.0 s","lastSeen":"just now"}}
+        ]
+    })");
+    for (int i = 0; i < 40 && items(window->contentItem(), "providerCard").size() < 4; ++i)
+        QTest::qWait(25);
+    check({"summary", "preference", "window15m", "window1h", "window1d", "boardTab", "usageTab", "sessionsTab",
+           "refreshButton", "clearPreference", "providerName", "providerSubtitle", "providerPill", "providerSentence",
+           "providerLearning", "providerStatus", "providerHint", "providerCalls", "providerErrorRate", "providerMedian",
+           "providerSlow", "providerLastSeen", "metricLabel", "providerInitial", "switchProvider"});
+    for (const QString &label : {QString("Calls"), QString("Error rate"), QString("Typical reply"), QString("Slow replies"),
+                                  QString("Last seen")}) {
+        bool found = false;
+        for (auto *metric : items(window->contentItem(), "metricLabel"))
+            if (metric->isVisible() && metric->property("text").toString() == label)
+                found = true;
+        if (!found)
+            problems << name + " missing metric " + label;
+    }
+    for (const QString &pill : {QString("Failing"), QString("Slower than usual"), QString("Still learning"), QString("Normal")}) {
+        bool found = false;
+        for (auto *badge : items(window->contentItem(), "providerPill"))
+            if (badge->isVisible() && badge->property("text").toString() == pill)
+                found = true;
+        if (!found)
+            problems << name + " missing pill " + pill;
+    }
+    for (auto *rail : items(window->contentItem(), "providerRail")) {
+        const QColor color = rail->property("color").value<QColor>();
+        const QString id = rail->property("providerId").toString();
+        if (color != theme.vendorMark(id))
+            problems << name + " rail " + id + " is " + color.name() + " not " + theme.vendorMark(id).name();
+        if (contrastRatio(color, theme.background()) < 3.0)
+            problems << name + " rail " + id + " is under 3:1";
+    }
+    for (const QString &controlName : {QString("boardTab"), QString("window15m"), QString("refreshButton"), QString("window1h"),
+                                        QString("clearPreference"), QString("switchProvider")}) {
+        auto *control = item(window->contentItem(), controlName);
+        if (!control)
+            continue;
+        const bool selected = control->property("accented").toBool() || control->property("checked").toBool();
+        auto *inkItem = control->property("contentItem").value<QQuickItem *>();
+        auto *fillItem = control->property("background").value<QQuickItem *>();
+        if (!inkItem || !fillItem) {
+            problems << name + " " + controlName + " has no fill";
+            continue;
+        }
+        if (inkItem->property("color").value<QColor>() != theme.controlInk(selected)
+            || fillItem->property("color").value<QColor>() != theme.controlFill(selected))
+            problems << name + " " + controlName + (selected ? " selected" : " idle") + " left the palette pair";
+    }
+
+    auto *switchButton = item(window->contentItem(), "switchProvider");
+    if (!switchButton || !QMetaObject::invokeMethod(switchButton, "clicked"))
+        problems << name + " could not open confirm";
+    else {
+        for (int i = 0; i < 40 && (!item(window->contentItem(), "confirmSwitch") || !item(window->contentItem(), "confirmSwitch")->isVisible()); ++i)
+            QTest::qWait(25);
+        check({"confirmSwitchLabel", "confirmSwitch", "cancelSwitch"});
+        auto *confirm = item(window->contentItem(), "confirmSwitch");
+        if (!confirm || !QMetaObject::invokeMethod(confirm, "clicked"))
+            problems << name + " could not confirm";
+        else {
+            for (int i = 0; i < 50 && backend.preferenceError().isEmpty(); ++i)
+                QTest::qWait(20);
+            check({"preferenceError"});
+        }
+    }
+
+    backend.applyStatus(R"({"summary":"Nothing reporting","providers":[]})");
+    for (int i = 0; i < 40 && (!item(window->contentItem(), "empty") || !item(window->contentItem(), "empty")->isVisible()); ++i)
+        QTest::qWait(25);
+    check({"empty", "summary"});
+
+    backend.applyStatus("{");
+    for (int i = 0; i < 40 && (!item(window->contentItem(), "error") || !item(window->contentItem(), "error")->isVisible()); ++i)
+        QTest::qWait(25);
+    check({"error", "detail"});
+
+    if (!warnings.isEmpty())
+        problems << name + " qml: " + warnings.join(" | ");
+    if (!problems.isEmpty())
+        problems.prepend(name);
+    return problems;
 }
 
 } // namespace
@@ -1852,6 +2077,79 @@ private slots:
                      QString("Abonnementsforbrug"));
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
+    }
+
+    void boardTextReadsOnItsSurface() {
+        QTemporaryDir icons;
+        QVERIFY(icons.isValid());
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        RestoreEnv assets("FLEET_HEALTH_ICON_ASSETS", icons.path().toUtf8());
+        const QList<QPair<QString, QByteArray>> themes{
+            {"fallback", {}},
+            {"matte-black",
+             "mode = \"dark\"\n"
+             "accent = \"#e68e0d\"\n"
+             "foreground = \"#bebebe\"\n"
+             "background = \"#121212\"\n"
+             "selection_background = \"#515151\"\n"
+             "color0 = \"#333333\"\n"
+             "color1 = \"#D35F5F\"\n"
+             "color2 = \"#FFC107\"\n"
+             "color3 = \"#b91c1c\"\n"
+             "color4 = \"#e68e0d\"\n"
+             "color5 = \"#D35F5F\"\n"
+             "color6 = \"#bebebe\"\n"
+             "color7 = \"#bebebe\"\n"
+             "color8 = \"#8a8a8d\"\n"},
+            {"tokyo-night",
+             "mode = \"dark\"\n"
+             "accent = \"#7aa2f7\"\n"
+             "foreground = \"#a9b1d6\"\n"
+             "background = \"#1a1b26\"\n"
+             "selection_background = \"#7aa2f7\"\n"
+             "color1 = \"#f7768e\"\n"
+             "color2 = \"#9ece6a\"\n"
+             "color3 = \"#e0af68\"\n"
+             "color7 = \"#787c99\"\n"
+             "color8 = \"#444b6a\"\n"},
+            {"miasma",
+             "mode = \"dark\"\n"
+             "accent = \"#78824b\"\n"
+             "foreground = \"#c2c2b0\"\n"
+             "background = \"#222222\"\n"
+             "selection_background = \"#78824b\"\n"
+             "color1 = \"#685742\"\n"
+             "color2 = \"#5f875f\"\n"
+             "color3 = \"#b36d43\"\n"
+             "color7 = \"#d7c483\"\n"
+             "color8 = \"#666666\"\n"},
+            {"rose-pine",
+             "mode = \"light\"\n"
+             "accent = \"#56949f\"\n"
+             "foreground = \"#575279\"\n"
+             "background = \"#faf4ed\"\n"
+             "selection_background = \"#dfdad9\"\n"
+             "color1 = \"#b4637a\"\n"
+             "color2 = \"#286983\"\n"
+             "color3 = \"#ea9d34\"\n"
+             "color7 = \"#575279\"\n"
+             "color8 = \"#9893a5\"\n"},
+            {"catppuccin-latte",
+             "mode = \"light\"\n"
+             "accent = \"#1e66f5\"\n"
+             "foreground = \"#4c4f69\"\n"
+             "background = \"#eff1f5\"\n"
+             "selection_background = \"#dc8a78\"\n"
+             "color1 = \"#d20f39\"\n"
+             "color2 = \"#40a02b\"\n"
+             "color3 = \"#df8e1d\"\n"
+             "color7 = \"#5c5f77\"\n"
+             "color8 = \"#acb0be\"\n"},
+        };
+        QStringList problems;
+        for (const auto &theme : themes)
+            problems += boardContrastProblems(theme.first, theme.second);
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 };
 
