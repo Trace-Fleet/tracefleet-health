@@ -2151,6 +2151,80 @@ private slots:
             problems += boardContrastProblems(theme.first, theme.second);
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
+
+    void boardControlsFollowAThemeChangeAndShowFocus() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QVERIFY(write(dir.path() + "/theme/colors.toml",
+                      "mode = \"dark\"\n"
+                      "accent = \"#e68e0d\"\n"
+                      "foreground = \"#bebebe\"\n"
+                      "background = \"#121212\"\n"
+                      "selection_background = \"#515151\"\n"
+                      "red = \"#D35F5F\"\n"
+                      "green = \"#FFC107\"\n"
+                      "yellow = \"#b91c1c\"\n"
+                      "orange = \"#ff9e64\"\n"));
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        backend.applyStatus(R"({"summary":"1 of 4 providers failing","providers":[{"id":"openai","name":"Codex","state":"failing","pill":"Failing","sentence":"The only call failed."}]})");
+        QTRY_VERIFY(item(window->contentItem(), "providerRail"));
+
+        auto *refresh = item(window->contentItem(), "refreshButton");
+        auto *idle = item(window->contentItem(), "clearPreference");
+        QVERIFY(refresh && idle);
+        QCOMPARE(refresh->property("fill").value<QColor>(), QColor("#e68e0d"));
+        QCOMPARE(refresh->property("contentItem").value<QQuickItem *>()->property("color").value<QColor>(), QColor("black"));
+        QCOMPARE(item(window->contentItem(), "providerRail")->property("color").value<QColor>(), theme.vendorMark("openai"));
+        QCOMPARE(item(window->contentItem(), "providerPill")->property("color").value<QColor>(), theme.statusInk("failing"));
+
+        QVERIFY(write(dir.path() + "/theme/colors.toml",
+                      "mode = \"light\"\n"
+                      "accent = \"#112233\"\n"
+                      "foreground = \"#202020\"\n"
+                      "background = \"#fafafa\"\n"
+                      "selection_background = \"#dddddd\"\n"
+                      "red = \"#aa0000\"\n"
+                      "green = \"#008800\"\n"
+                      "yellow = \"#886600\"\n"
+                      "orange = \"#cc5500\"\n"));
+        QTRY_COMPARE(theme.accent(), QColor("#112233"));
+        QTRY_COMPARE(refresh->property("fill").value<QColor>(), QColor("#112233"));
+        QTRY_COMPARE(refresh->property("ink").value<QColor>(), theme.accentForeground());
+        QTRY_COMPARE(idle->property("fill").value<QColor>(), QColor("#fafafa"));
+        QTRY_COMPARE(idle->property("ink").value<QColor>(), QColor("#202020"));
+        QTRY_COMPARE(item(window->contentItem(), "providerRail")->property("color").value<QColor>(), theme.vendorMark("openai"));
+        QTRY_COMPARE(item(window->contentItem(), "providerPill")->property("color").value<QColor>(), theme.statusInk("failing"));
+        QVERIFY(Theme::contrast(refresh->property("ink").value<QColor>(), refresh->property("fill").value<QColor>()) >= 4.5);
+        QVERIFY(Theme::contrast(idle->property("ink").value<QColor>(), idle->property("fill").value<QColor>()) >= 4.5);
+
+        auto *background = refresh->property("background").value<QQuickItem *>();
+        QVERIFY(background);
+        auto *pen = background->property("border").value<QObject *>();
+        QVERIFY(pen);
+        QCOMPARE(pen->property("width").toInt(), 0);
+        refresh->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_COMPARE(pen->property("width").toInt(), 2);
+        QCOMPARE(pen->property("color").value<QColor>(), refresh->property("ink").value<QColor>());
+
+        idle->setProperty("enabled", false);
+        QTRY_COMPARE(idle->property("ink").value<QColor>(), theme.secondary());
+        auto *idlePen = idle->property("background").value<QQuickItem *>()->property("border").value<QObject *>();
+        QVERIFY(idlePen);
+        QTRY_COMPARE(idlePen->property("width").toInt(), 0);
+        QVERIFY(Theme::contrast(theme.secondary(), theme.background()) >= 4.5);
+    }
 };
 
 QTEST_MAIN(FleetHealthTests)

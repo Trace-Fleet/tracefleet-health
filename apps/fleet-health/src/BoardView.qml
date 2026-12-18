@@ -158,7 +158,7 @@ Item {
             Layout.fillWidth: true
             visible: backend.preferenceError !== ""
             text: backend.preferenceError
-            color: theme.ink("red")
+            color: theme.colors ? theme.ink("red") : theme.foreground
             wrapMode: Text.Wrap
         }
 
@@ -176,7 +176,7 @@ Item {
             Layout.fillWidth: true
             visible: backend.error !== ""
             text: backend.error
-            color: theme.ink("red")
+            color: theme.colors ? theme.ink("red") : theme.foreground
             wrapMode: Text.Wrap
         }
 
@@ -215,7 +215,7 @@ Item {
                         readonly property bool confirming: board.confirmingProviderId !== "" && board.confirmingProviderId === (modelData.id || "")
                         readonly property bool metricsPresent: modelData.metrics && modelData.metrics.present === true
                         readonly property string badgeState: modelData.state || ""
-                        readonly property color badgeColor: theme.statusInk(badgeState)
+                        readonly property color badgeColor: theme.colors ? theme.statusInk(badgeState) : theme.foreground
                         readonly property string subtitle: [modelData.maker || "", modelData.model || ""].filter(function(part) { return part !== "" }).join("  ·  ")
 
                         objectName: "providerCard"
@@ -235,7 +235,7 @@ Item {
                             anchors.top: parent.top
                             anchors.bottom: parent.bottom
                             property string providerId: modelData.id || ""
-                            color: theme.vendorMark(providerId)
+                            color: theme.colors ? theme.vendorMark(providerId) : theme.foreground
                         }
 
                         ColumnLayout {

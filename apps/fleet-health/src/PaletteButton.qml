@@ -6,6 +6,13 @@ Button {
 
     property bool accented: false
     readonly property bool filled: accented || checked
+    readonly property bool marked: visualFocus || down || hovered
+    readonly property int edge: !enabled ? 0 : (marked ? 2 : (filled ? 0 : 1))
+    readonly property color fill: theme.colors ? theme.controlFill(filled) : theme.background
+    readonly property color ink: {
+        theme.colors
+        return !enabled && !filled ? theme.secondary : theme.controlInk(filled)
+    }
 
     flat: true
     horizontalPadding: 14
@@ -15,15 +22,15 @@ Button {
         implicitWidth: 64
         implicitHeight: 36
         radius: theme.radius
-        color: theme.controlFill(control.filled)
-        border.width: control.filled ? 0 : 1
-        border.color: theme.colors.selection
+        color: control.fill
+        border.width: control.edge
+        border.color: control.marked ? control.ink : theme.colors.selection
     }
 
     contentItem: Text {
         text: control.text
         font: control.font
-        color: theme.controlInk(control.filled)
+        color: control.ink
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight

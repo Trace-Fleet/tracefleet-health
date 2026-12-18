@@ -69,7 +69,7 @@ Speed counts only when the window has at least 3 calls. Failures always count, e
 
 ## The Fleet Health window
 
-The Board tab in the Fleet Health app reads the same `status` JSON as this panel. **15m**, **1h**, and **1d** sit beside the summary. **Refresh** is in the window toolbar. The selected page and the selected window are a solid accent chip, with black or white text so the label stays readable. The other controls use the page colour and the theme's foreground. The cards use the same pills and sentences as the panel.
+The Board tab in the Fleet Health app reads the same `status` JSON as this panel. **15m**, **1h**, and **1d** sit beside the summary. **Refresh** is in the window toolbar. The selected page and the selected window are a solid accent chip, with black or white text so the label stays readable. Keyboard focus, press, and hover draw a border in that text colour. The other controls use the page colour and the theme's foreground. The cards use the same pills and sentences as the panel.
 
 The Board lays the cards in two columns when the window is wide, and one column when it is narrow. A card shows the vendor mark, the pill, the sentence, and, when the payload has them:
 
