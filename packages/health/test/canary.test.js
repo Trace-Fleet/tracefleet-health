@@ -29,8 +29,8 @@ const NOW = Date.parse("2026-12-18T12:00:00.000Z");
 const HOUR = 3_600_000;
 const KEYS = {
   ANTHROPIC_API_KEY: "sk-ant-api03-testkey123456",
-  XAI_API_KEY: "xai-testkey123456",
-  OPENAI_API_KEY: "sk-proj-testkey123456",
+  XAI_API_KEY: "fixture-xai-canary-key",
+  OPENAI_API_KEY: "fixture-openai-canary-key",
   GOOGLE_API_KEY: "AIzaTestKeyNotReal123456789",
 };
 

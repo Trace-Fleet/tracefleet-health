@@ -8,7 +8,7 @@ SKILL_FIXTURES="$(cd "$(dirname "$0")/.." && pwd)/fixtures"
 
 usage() {
   cat <<'EOF'
-verify-collector launch                    start a collector on a free port with its own store; prints RUN=, URL=, PID= (eval-able)
+verify-collector launch                    start a collector on a free port with its own store; prints RUN=, URL=, PID= (shell-assignable)
 verify-collector doctor   <run>            read-only health check of that instance
 verify-collector post     <run> <signal> <file|fixture-name> [content-type]
                                            POST a body to /v1/<signal>; a bare name resolves in the skill's fixtures/,

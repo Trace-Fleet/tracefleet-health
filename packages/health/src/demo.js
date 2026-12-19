@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { request } from "node:http";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createCollector } from "@tracefleet-health/collector/server";
@@ -78,13 +79,42 @@ export function phaseCalls(phase, nowMs, rand) {
   });
 }
 
-async function post(base, calls) {
-  const response = await fetch(`${base}/v1/logs`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: otlpLogs(calls),
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+
+function loopbackTarget(base) {
+  const url = new URL(base);
+  const hostname = url.hostname.replace(/^\[(.*)\]$/, "$1");
+  if (url.protocol !== "http:" || !LOOPBACK_HOSTS.has(hostname)) {
+    throw new Error(`demo collector must be a loopback http URL, got ${base}`);
+  }
+  return { hostname, port: url.port };
+}
+
+function postLogs(base, body) {
+  const target = loopbackTarget(base);
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        ...target,
+        path: "/v1/logs",
+        method: "POST",
+        headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) },
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("error", reject);
+        res.on("end", () => resolve({ status: res.statusCode, text: Buffer.concat(chunks).toString() }));
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
   });
-  if (response.status !== 200) throw new Error(`collector answered ${response.status}: ${await response.text()}`);
+}
+
+async function post(base, calls) {
+  const { status, text } = await postLogs(base, otlpLogs(calls));
+  if (status !== 200) throw new Error(`collector answered ${status}: ${text}`);
 }
 
 export async function runDemo({ paths, phaseMs, onPhase, sleep }) {

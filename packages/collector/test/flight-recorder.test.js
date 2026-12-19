@@ -347,7 +347,7 @@ test("scrubRecord drops denied keys, keeps numbers and identifiers, and redacts 
       sessionId: "s-1",
       prompt: "x",
       nested: { headers: { a: "b" }, items: [{ body: "y", ok: true }, { requestText: "z", ok: false }] },
-      error: "api_key: sk-1234567890abcdef",
+      error: "api_key: sk-fixture-redaction-probe",
       ratio: Number.NaN,
     }),
     {
