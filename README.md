@@ -1,4 +1,4 @@
-# tracefleet-health
+# TraceFleet Health
 
 tracefleet-health watches the AI providers a multi-agent fleet depends on, such as Grok, Claude, Codex and Gemini, and shows when one of them degrades. It reads the OpenTelemetry traces the fleet already emits, keeps a baseline for each provider and model, and groups degraded runs into incidents.
 
@@ -17,7 +17,7 @@ Status: early, and working for Claude Code, Grok Build, Antigravity CLI and Code
 - When a struggling card names a healthy provider, **Switch** asks you to confirm, then writes a preferred-provider file that [tracefleet](https://github.com/Trace-Fleet/tracefleet)'s chief-of-staff reads. The switch never happens automatically, it never targets a provider that is amber, red, still learning, or not reporting in the window the panel is showing, and it never writes a preference while demo data is showing. Clear returns the chief-of-staff to its normal default. A preference older than 24 hours is stale and ignored.
 - `ops/install.sh` sets up the collector as a user service, the `tracefleet-health` command, the Fleet Health launcher app, the bar widget and the Grok, Antigravity and Codex telemetry settings. `--uninstall` removes them.
 
-Canary runs and the live fleet map are not built yet. See [HANDOFF.md](HANDOFF.md) for the plan and the build order.
+Optional canary runs, the flight recorder, the live fleet map (`tracefleet-health fleet`) and the replay scrubber (`tracefleet-health replay`) are built. See [HANDOFF.md](HANDOFF.md) for the plan and the build order.
 
 ## Help
 
@@ -34,6 +34,14 @@ pnpm test
 ```
 
 `pnpm test` runs each workspace package's tests, the comment check tests, the docs check, and the brain-index hook test.
+
+To install and run it on an Omarchy desktop, run `./ops/install.sh` from the repository folder (see [Getting started](docs/getting-started.md)). Then:
+
+```sh
+tracefleet-health watch   # provider cards in the terminal
+tracefleet-health status  # the same health as JSON
+fleet-health              # the Fleet Health window, also in the Omarchy app launcher
+```
 
 ## Collector
 
@@ -125,7 +133,7 @@ flowchart LR
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Work lands through pull requests to `main` behind the merge gate described there. Copied files and prior art are recorded in [NOTICE.md](NOTICE.md).
 
-Roadmap and status are tracked on the [Trace-Fleet project board](https://github.com/orgs/Trace-Fleet/projects/1).
+Roadmap and status are tracked in [Issues](https://github.com/Trace-Fleet/tracefleet-health/issues), [Discussions](https://github.com/Trace-Fleet/tracefleet-health/discussions) and the [Wiki](https://github.com/Trace-Fleet/tracefleet-health/wiki).
 
 ## Security
 
