@@ -23,8 +23,6 @@ function call(overrides = {}) {
   };
 }
 
-// One session per status, across two providers: running and stuck on Claude,
-// finished and failed on Codex, and a Grok session that is running.
 const MIXED = [
   call({ sessionId: "claude-running", provider: "anthropic", atMs: NOW - MINUTE }),
   call({ sessionId: "claude-stuck", provider: "anthropic", atMs: NOW - 10 * MINUTE }),

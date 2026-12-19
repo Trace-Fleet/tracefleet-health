@@ -140,7 +140,7 @@ PaletteButton {
         padding: 6
         modal: false
         focus: false
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         property int highlighted: 0
 
         background: Rectangle {

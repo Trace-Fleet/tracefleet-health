@@ -4004,6 +4004,37 @@ private slots:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 
+    void sessionsFilterButtonSecondClickClosesTheMenu() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("sessions");
+        auto *status = item(window->contentItem(), "sessionsStatusFilter");
+        QVERIFY(status);
+
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(status));
+        QTRY_VERIFY(filterOpen(window, "sessionsStatusFilter"));
+
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(status));
+        QTRY_VERIFY(!filterOpen(window, "sessionsStatusFilter"));
+        QTest::qWait(50);
+        QVERIFY2(!filterOpen(window, "sessionsStatusFilter"), "second click on open filter button reopened the menu");
+
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(status));
+        QTRY_VERIFY(filterOpen(window, "sessionsStatusFilter"));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(4, 4));
+        QTRY_VERIFY(!filterOpen(window, "sessionsStatusFilter"));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
     void sessionsFilterMenusReadTheKeyboard() {
         QTemporaryDir bin;
         const QString script = stallingHealth(bin.path());

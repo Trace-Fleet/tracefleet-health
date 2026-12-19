@@ -5,21 +5,17 @@ import { callTokens, USAGE_RANGES } from "./usage.js";
 
 export const SESSION_STATUSES = ["running", "stuck", "finished", "failed"];
 
-// A filter takes "all", one id, a comma-separated list, or an array of ids.
-// Empty and "all" both mean no filter. Duplicates and empty entries drop out.
 function filterIds(value) {
   if (value === undefined || value === null) return [];
   const parts = [value].flat().flatMap((item) => String(item).split(","));
   return [...new Set(parts.map((part) => part.trim()).filter((part) => part !== ""))];
 }
 
-// Provider ids are not validated: an unknown id matches no session, as before.
 export function providerSelection(value) {
   const ids = filterIds(value);
   return ids.includes("all") ? [] : ids.sort();
 }
 
-// Statuses come back in SESSION_STATUSES order, so the same selection always reads the same.
 export function statusSelection(value) {
   const ids = filterIds(value);
   if (ids.some((id) => id !== "all" && !SESSION_STATUSES.includes(id))) {
@@ -28,7 +24,6 @@ export function statusSelection(value) {
   return ids.includes("all") ? [] : SESSION_STATUSES.filter((status) => ids.includes(status));
 }
 
-// The string form single-value callers have always read: "all", or the ids joined by commas.
 function selectionLabel(ids) {
   return ids.length === 0 ? "all" : ids.join(",");
 }
