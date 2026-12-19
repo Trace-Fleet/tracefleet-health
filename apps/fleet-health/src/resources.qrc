@@ -6,6 +6,7 @@
         <file alias="PageScrollView.qml">PageScrollView.qml</file>
         <file alias="UsageView.qml">UsageView.qml</file>
         <file alias="SessionsView.qml">SessionsView.qml</file>
+        <file alias="FilterMenu.qml">FilterMenu.qml</file>
         <file alias="FleetMapView.qml">FleetMapView.qml</file>
         <file alias="ReplayView.qml">ReplayView.qml</file>
         <file alias="fleet-health.svg">../share/fleet-health.svg</file>

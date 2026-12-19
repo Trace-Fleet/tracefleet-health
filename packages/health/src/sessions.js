@@ -5,6 +5,29 @@ import { callTokens, USAGE_RANGES } from "./usage.js";
 
 export const SESSION_STATUSES = ["running", "stuck", "finished", "failed"];
 
+function filterIds(value) {
+  if (value === undefined || value === null) return [];
+  const parts = [value].flat().flatMap((item) => String(item).split(","));
+  return [...new Set(parts.map((part) => part.trim()).filter((part) => part !== ""))];
+}
+
+export function providerSelection(value) {
+  const ids = filterIds(value);
+  return ids.includes("all") ? [] : ids.sort();
+}
+
+export function statusSelection(value) {
+  const ids = filterIds(value);
+  if (ids.some((id) => id !== "all" && !SESSION_STATUSES.includes(id))) {
+    throw new Error(`status takes all, ${SESSION_STATUSES.join(", ")}.`);
+  }
+  return ids.includes("all") ? [] : SESSION_STATUSES.filter((status) => ids.includes(status));
+}
+
+function selectionLabel(ids) {
+  return ids.length === 0 ? "all" : ids.join(",");
+}
+
 export const DEFAULT_IDLE_THRESHOLD_MS = 5 * 60_000;
 export const DEFAULT_FINISH_AFTER_MS = 30 * 60_000;
 export const DEFAULT_UNATTRIBUTED_GAP_MS = 15 * 60_000;
@@ -179,15 +202,15 @@ function attributedSessionKeysActiveInWindow(calls, inWindow) {
   return activeKeys;
 }
 
-function partitionCallsForWindow(calls, { startMs, nowMs, provider }) {
-  const inWindow = (call) =>
-    call.atMs > startMs && call.atMs <= nowMs && (provider === "all" || call.provider === provider);
+function partitionCallsForWindow(calls, { startMs, nowMs, providers }) {
+  const matchesProvider = (call) => providers.length === 0 || providers.includes(call.provider);
+  const inWindow = (call) => call.atMs > startMs && call.atMs <= nowMs && matchesProvider(call);
   const activeAttributedKeys = attributedSessionKeysActiveInWindow(calls, inWindow);
 
   const attributed = [];
   const unattributed = [];
   for (const call of calls) {
-    if (provider !== "all" && call.provider !== provider) continue;
+    if (!matchesProvider(call)) continue;
     if (hasVendorSessionId(call)) {
       if (activeAttributedKeys.has(attributedSessionKey(call).id)) attributed.push(call);
     } else if (inWindow(call)) {
@@ -222,9 +245,8 @@ export function aggregateSessions(
   } = {},
 ) {
   if (!Object.hasOwn(USAGE_RANGES, range)) throw new Error(`range takes ${Object.keys(USAGE_RANGES).join(", ")}.`);
-  if (status !== "all" && !SESSION_STATUSES.includes(status)) {
-    throw new Error(`status takes all, ${SESSION_STATUSES.join(", ")}.`);
-  }
+  const providers = providerSelection(provider);
+  const statuses = statusSelection(status);
   if (id !== null && (typeof id !== "string" || id === "")) {
     throw new Error("id needs a non-empty session id.");
   }
@@ -234,7 +256,7 @@ export function aggregateSessions(
   const { attributed, unattributed } = partitionCallsForWindow(calls, {
     startMs: windowStartMs,
     nowMs,
-    provider,
+    providers,
   });
 
   const groups = new Map();
@@ -285,13 +307,15 @@ export function aggregateSessions(
   });
 
   if (id !== null) sessions = sessions.filter((row) => row.id === id);
-  if (status !== "all") sessions = sessions.filter((row) => row.status === status);
+  if (statuses.length > 0) sessions = sessions.filter((row) => statuses.includes(row.status));
   sessions.sort((a, b) => b.lastActivityMs - a.lastActivityMs || a.id.localeCompare(b.id));
 
   return {
     range,
-    providerFilter: provider,
-    statusFilter: status,
+    providers,
+    statuses,
+    providerFilter: selectionLabel(providers),
+    statusFilter: selectionLabel(statuses),
     idFilter: id,
     nowMs,
     idleThresholdMs: effectiveIdle,

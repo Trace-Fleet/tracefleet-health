@@ -15,5 +15,6 @@
 - Session object includes `calls` when `includeCalls` is set or when looking up by `--id` — each call has `startMs`, `startOffsetMs` (from session start), `durationMs`, tokens, per-call cost, and `ok`. The Sessions timeline/waterfall reads that shape; the list view omits calls.
 - Timeline lookup uses the same session `id` (including `anon:…`) with the same range/provider window so clustering stays consistent. Do not re-join from `requestId`.
 - Snapshot JSON includes `nowMs`. Detail lookup should pass the same value via `--now-ms` so window-edge `anon:` clusters stay openable.
-- CLI: `tracefleet-health sessions [--idle-seconds N] [--finish-after-seconds N] [--provider id] [--status s] [--range 24h|7d|30d|90d] [--id sessionId] [--include-calls] [--now-ms MS]`
+- CLI: `tracefleet-health sessions [--idle-seconds N] [--finish-after-seconds N] [--provider id[,id]] [--status s[,s]] [--range 24h|7d|30d|90d] [--id sessionId] [--include-calls] [--now-ms MS]`
+- Filters: `provider` and `status` are id lists (`filterIds` in `sessions.js`). An empty list or `all` means every value; duplicates collapse; providers are sorted and statuses follow lifecycle order (running, stuck, finished, failed). Unknown statuses throw, while an unknown provider matches no session. A single value still works, and `providerFilter` / `statusFilter` in the JSON are `all` or the comma-joined ids. An `all` anywhere in the list wins.
 - Related: [[codebase/session-timeline]], [[codebase/fleet-health-window]], [[codebase/usage-aggregation]], [[codebase/api-call]]

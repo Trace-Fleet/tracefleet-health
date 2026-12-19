@@ -12,6 +12,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -766,6 +767,101 @@ QStringList usagePickerContrastProblems(const QString &name, const QByteArray &t
         QTest::qWait(25);
     if (pickerOpen(window))
         problems << name + " picker stayed open on Escape";
+
+    if (!warnings.isEmpty())
+        problems << name + " qml: " + warnings.join(" | ");
+    if (!problems.isEmpty())
+        problems.prepend(name);
+    return problems;
+}
+
+// The Sessions filter menus, found by the objectNames Main.qml gives them. The
+// popup is named after its button, and its rows after the button too.
+bool filterOpen(QQuickWindow *window, const QString &name) {
+    QObject *menu = window->findChild<QObject *>(name + QStringLiteral("Menu"));
+    return menu && menu->property("visible").toBool();
+}
+
+// A menu's rows from the top down. They exist while the popup is closed too.
+QList<QQuickItem *> filterRows(QQuickWindow *window, const QString &name) {
+    QList<QQuickItem *> rows = items(window->contentItem(), name + QStringLiteral("Row"));
+    std::sort(rows.begin(), rows.end(), [](QQuickItem *a, QQuickItem *b) {
+        return a->mapToScene(QPointF()).y() < b->mapToScene(QPointF()).y();
+    });
+    return rows;
+}
+
+QString filterRowLabel(QQuickItem *row) {
+    return item(row, row->objectName() + QStringLiteral("Text"))->property("text").toString();
+}
+
+QString filterLabel(QQuickWindow *window, const QString &name) {
+    return item(window->contentItem(), name)->property("text").toString();
+}
+
+// Every text on a filter button and on its open popup, the highlighted row
+// included, must clear 4.5:1 on the surface it paints on.
+QStringList filterMenuContrastProblems(const QString &name, const QByteArray &toml) {
+    QStringList problems;
+    QTemporaryDir dir;
+    if (!dir.isValid())
+        return {"theme dir"};
+    if (!toml.isEmpty()) {
+        if (!QDir(dir.path()).mkpath("theme") || !write(dir.path() + "/theme/colors.toml", toml))
+            return {name + " theme file"};
+    }
+    Translator translator(dir.path() + "/language");
+    Theme theme(dir.path());
+    Backend backend;
+    QQmlApplicationEngine engine;
+    QStringList warnings;
+    auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+    if (!window)
+        return {name + " window"};
+    window->resize(960, 1500);
+    if (!QTest::qWaitForWindowExposed(window))
+        return {name + " not exposed"};
+
+    backend.setPage("sessions");
+    backend.toggleSessionsProvider("anthropic");
+    backend.toggleSessionsProvider("openai");
+    backend.toggleSessionsStatus("running");
+    backend.toggleSessionsStatus("stuck");
+    auto *provider = item(window->contentItem(), "sessionsVendorFilter");
+    auto *status = item(window->contentItem(), "sessionsStatusFilter");
+    if (!provider || !status)
+        return {name + " filters missing"};
+
+    QHash<QString, int> roles;
+    const auto check = [&](QQuickItem *from, const QString &required) {
+        QTest::qWait(30);
+        const QImage grab = window->grabWindow();
+        collectBoardText(from, window, grab, &roles, &problems);
+        if (!roles.contains(required))
+            problems << "missing " + required;
+    };
+    check(provider, QStringLiteral("sessionsVendorFilter"));
+    check(status, QStringLiteral("sessionsStatusFilter"));
+
+    const auto openAndCheck = [&](QQuickItem *button, const QString &buttonName) {
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(button));
+        if (!filterOpen(window, buttonName))
+            return false;
+        QObject *menu = window->findChild<QObject *>(buttonName + QStringLiteral("Menu"));
+        settlePopup(menu);
+        QTest::keyClick(window, Qt::Key_Down);
+        check(menu->property("contentItem").value<QQuickItem *>(), buttonName + QStringLiteral("RowText"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        for (int i = 0; i < 40 && filterOpen(window, buttonName); ++i)
+            QTest::qWait(25);
+        if (filterOpen(window, buttonName))
+            problems << name + " " + buttonName + " stayed open on Escape";
+        return true;
+    };
+    if (!openAndCheck(provider, QStringLiteral("sessionsVendorFilter")))
+        problems << name + " provider menu did not open";
+    if (!openAndCheck(status, QStringLiteral("sessionsStatusFilter")))
+        problems << name + " status menu did not open";
 
     if (!warnings.isEmpty())
         problems << name + " qml: " + warnings.join(" | ");
@@ -3835,6 +3931,369 @@ private slots:
         QCOMPARE(usagePicker(window)->property("highlighted").toInt(), 0);
         QVERIFY(list->property("contentY").toDouble() <= 0.5);
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+    void sessionsFilterSelectionsStaySortedAndValid() {
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        Backend backend;
+        backend.toggleSessionsProvider("openai");
+        backend.toggleSessionsProvider("anthropic");
+        QCOMPARE(backend.sessionsProviders(), (QStringList{"anthropic", "openai"}));
+        QCOMPARE(backend.sessionsProvider(), QString("anthropic,openai"));
+        backend.toggleSessionsProvider("openai");
+        QCOMPARE(backend.sessionsProviders(), QStringList{"anthropic"});
+        backend.toggleSessionsProvider("all");
+        QVERIFY(backend.sessionsProviders().isEmpty());
+        QCOMPARE(backend.sessionsProvider(), QString("all"));
+
+        backend.toggleSessionsStatus("failed");
+        backend.toggleSessionsStatus("running");
+        QCOMPARE(backend.sessionsStatuses(), (QStringList{"running", "failed"}));
+        QCOMPARE(backend.sessionsStatus(), QString("running,failed"));
+        backend.toggleSessionsStatus("paused");
+        QCOMPARE(backend.sessionsStatuses(), (QStringList{"running", "failed"}));
+        backend.setSessionsStatuses({"stuck", "paused"});
+        QCOMPARE(backend.sessionsStatuses(), (QStringList{"running", "failed"}));
+        backend.setSessionsStatus("stuck");
+        QCOMPARE(backend.sessionsStatuses(), QStringList{"stuck"});
+        backend.setSessionsStatus("all");
+        QCOMPARE(backend.sessionsStatus(), QString("all"));
+
+        backend.setSessionsProvider("xai,anthropic,xai");
+        QCOMPARE(backend.sessionsProviders(), (QStringList{"anthropic", "xai"}));
+        backend.setSessionsProvider("");
+        QVERIFY(backend.sessionsProviders().isEmpty());
+    }
+
+    void sessionsFilterMenusStayOpenWhileTogglingRows() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("sessions");
+        auto *status = item(window->contentItem(), "sessionsStatusFilter");
+        QVERIFY(status);
+
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(status));
+        QTRY_VERIFY(filterOpen(window, "sessionsStatusFilter"));
+        const auto rows = filterRows(window, "sessionsStatusFilter");
+        QCOMPARE(rows.size(), 5);
+        QCOMPARE(filterRowLabel(rows.at(0)), QString("All statuses"));
+        QCOMPARE(filterRowLabel(rows.at(1)), QString("Running"));
+        QCOMPARE(filterRowLabel(rows.at(2)), QString("Stuck"));
+
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(rows.at(1)));
+        QCOMPARE(backend.sessionsStatuses(), QStringList{"running"});
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(rows.at(2)));
+        QCOMPARE(backend.sessionsStatuses(), (QStringList{"running", "stuck"}));
+        QVERIFY2(filterOpen(window, "sessionsStatusFilter"), "a row click closed the menu");
+        QCOMPARE(filterLabel(window, "sessionsStatusFilter"), QString("Running, Stuck"));
+        QTRY_VERIFY(!logLines(bin.filePath("calls")).isEmpty()
+                    && logLines(bin.filePath("calls")).last().endsWith("--status running,stuck"));
+
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(rows.at(0)));
+        QVERIFY(backend.sessionsStatuses().isEmpty());
+        QVERIFY(filterOpen(window, "sessionsStatusFilter"));
+        QCOMPARE(filterLabel(window, "sessionsStatusFilter"), QString("All statuses"));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void sessionsFilterButtonSecondClickClosesTheMenu() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("sessions");
+        auto *status = item(window->contentItem(), "sessionsStatusFilter");
+        QVERIFY(status);
+
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(status));
+        QTRY_VERIFY(filterOpen(window, "sessionsStatusFilter"));
+
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(status));
+        QTRY_VERIFY(!filterOpen(window, "sessionsStatusFilter"));
+        QTest::qWait(50);
+        QVERIFY2(!filterOpen(window, "sessionsStatusFilter"), "second click on open filter button reopened the menu");
+
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(status));
+        QTRY_VERIFY(filterOpen(window, "sessionsStatusFilter"));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(4, 4));
+        QTRY_VERIFY(!filterOpen(window, "sessionsStatusFilter"));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void sessionsFilterMenusReadTheKeyboard() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("sessions");
+        auto *provider = item(window->contentItem(), "sessionsVendorFilter");
+        QVERIFY(provider);
+        provider->forceActiveFocus();
+        QTRY_VERIFY(provider->hasActiveFocus());
+
+        // Space opens the menu; it must not reach the window's Space refresh.
+        QTest::keyClick(window, Qt::Key_Space);
+        QVERIFY(filterOpen(window, "sessionsVendorFilter"));
+        QVERIFY2(!QFile::exists(bin.filePath("calls")), "Space refreshed the sessions instead of opening the menu");
+
+        // Down moves the highlight; Space and Enter toggle the highlighted row and keep the menu open.
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Space);
+        QCOMPARE(backend.sessionsProviders(), QStringList{"anthropic"});
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.sessionsProviders(), (QStringList{"anthropic", "openai"}));
+        QVERIFY(filterOpen(window, "sessionsVendorFilter"));
+
+        // Escape closes the menu and leaves the focus on the button.
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!filterOpen(window, "sessionsVendorFilter"));
+        QVERIFY(provider->hasActiveFocus());
+
+        // Moving focus away closes the menu.
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(filterOpen(window, "sessionsVendorFilter"));
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(!filterOpen(window, "sessionsVendorFilter"));
+
+        // Leaving the Sessions tab closes an open menu.
+        provider->forceActiveFocus();
+        QTRY_VERIFY(provider->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Space);
+        QVERIFY(filterOpen(window, "sessionsVendorFilter"));
+        backend.setPage("board");
+        QTRY_VERIFY(!filterOpen(window, "sessionsVendorFilter"));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void sessionsFilterMenuScrollsItsRowsWithTheArrowKeys() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("sessions");
+        auto *status = item(window->contentItem(), "sessionsStatusFilter");
+        QVERIFY(status);
+        status->setProperty("visibleRows", 2);
+
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(status));
+        QTRY_VERIFY(filterOpen(window, "sessionsStatusFilter"));
+        QObject *menu = window->findChild<QObject *>("sessionsStatusFilterMenu");
+        auto *list = item(window->contentItem(), "sessionsStatusFilterList");
+        QVERIFY(menu && list);
+        for (int i = 0; i < 4; ++i)
+            QTest::keyClick(window, Qt::Key_Down);
+        QCOMPARE(menu->property("highlighted").toInt(), 4);
+        QTRY_VERIFY(list->property("contentY").toDouble() > 0);
+
+        // The fifth row, which starts the list's fourth step, sits inside the two-row viewport.
+        const QQuickItem *row = filterRows(window, "sessionsStatusFilter").at(4);
+        const double top = row->y();
+        const double viewTop = list->property("contentY").toDouble();
+        const double viewHeight = list->property("height").toDouble();
+        QVERIFY2(top >= viewTop && top + row->height() <= viewTop + viewHeight, "the highlighted row scrolled out of view");
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void sessionsFilterLabelsSummarizeTheSelection() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("sessions");
+
+        QCOMPARE(filterLabel(window, "sessionsStatusFilter"), QString("All statuses"));
+        backend.toggleSessionsStatus("stuck");
+        QCOMPARE(filterLabel(window, "sessionsStatusFilter"), QString("Stuck"));
+        backend.toggleSessionsStatus("running");
+        QCOMPARE(filterLabel(window, "sessionsStatusFilter"), QString("Running, Stuck"));
+        backend.toggleSessionsStatus("finished");
+        QCOMPARE(filterLabel(window, "sessionsStatusFilter"), QString("3 selected"));
+        backend.toggleSessionsStatus("all");
+        QCOMPARE(filterLabel(window, "sessionsStatusFilter"), QString("All statuses"));
+
+        backend.toggleSessionsProvider("google");
+        QCOMPARE(filterLabel(window, "sessionsVendorFilter"), QString("Gemini"));
+        backend.toggleSessionsProvider("xai");
+        QCOMPARE(filterLabel(window, "sessionsVendorFilter"), QString("Grok, Gemini"));
+        backend.toggleSessionsProvider("anthropic");
+        QCOMPARE(filterLabel(window, "sessionsVendorFilter"), QString("Claude, Grok, Gemini"));
+        backend.toggleSessionsProvider("openai");
+        QCOMPARE(filterLabel(window, "sessionsVendorFilter"), QString("4 selected"));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void sessionsFilterLabelCountsWhenTheNamesDoNotFit() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("theme", &theme);
+        QQmlComponent component(&engine, QUrl("qrc:/FilterMenu.qml"));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+
+        const QVariantList choices{
+            QVariantMap{{"id", "all"}, {"label", "All statuses"}},
+            QVariantMap{{"id", "running"}, {"label", "Running"}},
+            QVariantMap{{"id", "stuck"}, {"label", "Stuck"}},
+            QVariantMap{{"id", "finished"}, {"label", "Finished"}},
+        };
+        const auto summary = [&](int width, const QStringList &selected) {
+            QObject *filter = component.createWithInitialProperties(
+                QVariantMap{{"choices", choices}, {"selected", selected}, {"width", width}});
+            if (!filter)
+                return QStringLiteral("not created");
+            const QString text = filter->property("text").toString();
+            delete filter;
+            return text;
+        };
+        QCOMPARE(summary(400, {}), QString("All statuses"));
+        QCOMPARE(summary(400, {"stuck"}), QString("Stuck"));
+        QCOMPARE(summary(400, {"running", "stuck"}), QString("Running, Stuck"));
+        QCOMPARE(summary(400, {"running", "stuck", "finished"}), QString("Running, Stuck, Finished"));
+        // The same two names no longer fit a narrow button, so the count replaces them.
+        QCOMPARE(summary(60, {"running", "stuck"}), QString("2 selected"));
+    }
+
+    void sessionsFilterCursorFollowsThePointerNotFocus() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("sessions");
+        auto *status = item(window->contentItem(), "sessionsStatusFilter");
+        QVERIFY(status);
+
+        QTest::mouseMove(window, QPoint(4, 4));
+        QTRY_COMPARE(status->property("pointerCursor").toInt(), static_cast<int>(Qt::ArrowCursor));
+        status->forceActiveFocus();
+        QTRY_VERIFY(status->hasActiveFocus());
+        QCOMPARE(status->property("pointerCursor").toInt(), static_cast<int>(Qt::ArrowCursor));
+        QTest::mouseMove(window, centerOf(status));
+        QTRY_COMPARE(status->property("pointerCursor").toInt(), static_cast<int>(Qt::PointingHandCursor));
+        QTest::mouseMove(window, QPoint(4, 4));
+        QTRY_COMPARE(status->property("pointerCursor").toInt(), static_cast<int>(Qt::ArrowCursor));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void sessionsFilterMatchesAUsageJump() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setSessionsProviders({"xai"});
+        backend.setSessionsStatuses({"stuck"});
+        backend.setPage("sessions");
+        // Opens a filter menu from the list, where the filter bar is on screen.
+        const auto openMenu = [&](const QString &name) {
+            auto *button = item(window->contentItem(), name);
+            QVERIFY(button);
+            QTRY_VERIFY(button->isVisible());
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(button));
+            QTRY_VERIFY(filterOpen(window, name));
+        };
+
+        backend.openSessionFromUsage("openai:s9", "90d", "openai");
+        QCOMPARE(backend.page(), QString("sessions"));
+        QCOMPARE(backend.sessionsProviders(), QStringList{"openai"});
+        QVERIFY(backend.sessionsStatuses().isEmpty());
+        QCOMPARE(filterLabel(window, "sessionsVendorFilter"), QString("Codex"));
+        QCOMPARE(filterLabel(window, "sessionsStatusFilter"), QString("All statuses"));
+
+        // Back on the list, the menus show what the jump selected.
+        backend.closeSession();
+        openMenu("sessionsVendorFilter");
+        const auto providerRows = filterRows(window, "sessionsVendorFilter");
+        QCOMPARE(providerRows.size(), 5);
+        QVERIFY(providerRows.at(3)->property("checked").toBool());
+        QVERIFY(!providerRows.at(0)->property("checked").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!filterOpen(window, "sessionsVendorFilter"));
+        openMenu("sessionsStatusFilter");
+        const auto statusRows = filterRows(window, "sessionsStatusFilter");
+        QCOMPARE(statusRows.size(), 5);
+        QVERIFY(statusRows.at(0)->property("checked").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!filterOpen(window, "sessionsStatusFilter"));
+
+        backend.openSessionFromUsage("anthropic:solo", "24h", "all");
+        QVERIFY(backend.sessionsProviders().isEmpty());
+        QCOMPARE(filterLabel(window, "sessionsVendorFilter"), QString("All providers"));
+        backend.closeSession();
+        openMenu("sessionsVendorFilter");
+        const auto allRows = filterRows(window, "sessionsVendorFilter");
+        QVERIFY(!allRows.isEmpty());
+        QVERIFY(allRows.first()->property("checked").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void sessionsFilterMenusReadOnEveryOmarchyTheme() {
+        QFile fixture(QFINDTESTDATA("../../omarchy-plugin/test/fixtures/omarchy-themes.json"));
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        const QJsonArray themes = QJsonDocument::fromJson(fixture.readAll()).array();
+        QCOMPARE(themes.size(), 24);
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        QTemporaryDir icons;
+        QVERIFY(icons.isValid());
+        RestoreEnv assets("FLEET_HEALTH_ICON_ASSETS", icons.path().toUtf8());
+        QStringList problems;
+        problems += filterMenuContrastProblems("fallback", {});
+        for (const QJsonValue &value : themes) {
+            const QJsonObject theme = value.toObject();
+            problems += filterMenuContrastProblems(theme.value("name").toString(), omarchyColorsToml(theme));
+        }
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 };
 

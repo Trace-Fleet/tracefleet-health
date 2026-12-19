@@ -52,7 +52,9 @@ const USAGE = `usage: tracefleet-health <command>
                               optionally filtered to provider P; cost presentation follows each provider's billing mode
   sessions [--range R] [--provider P] [--status S] [--id ID] [--include-calls] [--now-ms MS] [--idle-seconds N] [--finish-after-seconds N]
                               print one row per agent session as JSON (newest activity first); status is
-                              running, stuck, finished or failed; --id looks up one session (including anon: ids)
+                              running, stuck, finished or failed; P and S take one value or a comma-separated
+                              list, such as --status running,stuck, and all or no value means every session;
+                              --id looks up one session (including anon: ids)
                               and includes its calls for the timeline; --include-calls attaches ordered call
                               steps on every row; --now-ms freezes the window clock (detail lookup should reuse
                               the list snapshot's nowMs); calls without a vendor session id are clustered by
@@ -130,8 +132,8 @@ function statusOption(args) {
   const index = args.indexOf("--status");
   if (index === -1) return "all";
   const value = args[index + 1];
-  if (value !== "all" && !SESSION_STATUSES.includes(value)) {
-    throw new Error(`--status takes all, ${SESSION_STATUSES.join(", ")}.`);
+  if (typeof value !== "string" || value === "" || value.startsWith("--")) {
+    throw new Error(`--status takes all, ${SESSION_STATUSES.join(", ")}, or a comma-separated list of them.`);
   }
   return value;
 }
