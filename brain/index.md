@@ -6,6 +6,7 @@
 - [[codebase/ci]]
 - [[codebase/claude-code-otlp]]
 - [[codebase/codex-otlp]]
+- [[codebase/failure-highlight]]
 - [[codebase/fleet-health-board]]
 - [[codebase/fleet-health-window]]
 - [[codebase/grok-otlp]]

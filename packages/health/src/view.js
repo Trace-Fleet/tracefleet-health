@@ -4,12 +4,15 @@ import { PROVIDERS } from "./providers.js";
 const MINUTE = 60_000;
 
 export const STATES = {
-  failing: { rank: 4, alert: true, pill: "Failing", phrase: "failing", dot: { color: "urgent", hollow: false } },
-  slower: { rank: 3, alert: true, pill: "Slower than usual", phrase: "slower than usual", dot: { color: "warning", hollow: false } },
-  learning: { rank: 2, alert: false, pill: "Still learning", phrase: "still learning", dot: { color: "foreground", hollow: true } },
-  normal: { rank: 1, alert: false, pill: "Normal", phrase: "normal", dot: { color: "good", hollow: false } },
-  idle: { rank: 0, alert: false, pill: "Not reporting", phrase: "not reporting", dot: { color: "muted", hollow: false } },
+  failing: { rank: 4, alert: true, severity: "urgent", pill: "Failing", phrase: "failing", dot: { color: "urgent", hollow: false } },
+  slower: { rank: 3, alert: true, severity: "warning", pill: "Slower than usual", phrase: "slower than usual", dot: { color: "warning", hollow: false } },
+  learning: { rank: 2, alert: false, severity: null, pill: "Still learning", phrase: "still learning", dot: { color: "foreground", hollow: true } },
+  normal: { rank: 1, alert: false, severity: null, pill: "Normal", phrase: "normal", dot: { color: "good", hollow: false } },
+  idle: { rank: 0, alert: false, severity: null, pill: "Not reporting", phrase: "not reporting", dot: { color: "muted", hollow: false } },
 };
+
+const LEVEL_SEVERITY = { red: "urgent", amber: "warning" };
+const FEED_SEVERITY = { minor: "warning", maintenance: "warning", major: "urgent", critical: "urgent" };
 
 export const WINDOWS = {
   "15m": { ms: 15 * MINUTE, words: "the last 15 minutes" },
@@ -25,11 +28,11 @@ const LATENCY_SENTENCES = {
 };
 
 const DETAILS = [
-  { label: "Typical reply", help: "Half of replies finish faster than this.", value: (s) => seconds(s.p50Ms) },
-  { label: "Slow replies", help: "1 in 20 replies takes longer than this.", value: (s) => seconds(s.p95Ms) },
-  { label: "Starts answering", help: "How long a reply takes to begin arriving.", value: (s) => seconds(s.ttftP50Ms) },
-  { label: "Failed calls", help: "Calls that ended in an error, out of every call in this window.", value: (s) => `${s.errors} of ${s.calls}` },
-  { label: "Cost per call", help: "What one call costs on average, as the tool reports it.", value: (s) => cost(s.costPerCallUsd) },
+  { label: "Typical reply", metric: null, help: "Half of replies finish faster than this.", value: (s) => seconds(s.p50Ms) },
+  { label: "Slow replies", metric: "p95Ms", help: "1 in 20 replies takes longer than this.", value: (s) => seconds(s.p95Ms) },
+  { label: "Starts answering", metric: "ttftP50Ms", help: "How long a reply takes to begin arriving.", value: (s) => seconds(s.ttftP50Ms) },
+  { label: "Failed calls", metric: "errorRate", help: "Calls that ended in an error, out of every call in this window.", value: (s) => `${s.errors} of ${s.calls}` },
+  { label: "Cost per call", metric: null, help: "What one call costs on average, as the tool reports it.", value: (s) => cost(s.costPerCallUsd) },
 ];
 
 export function seconds(ms) {
@@ -120,6 +123,12 @@ function leadModel(models) {
   );
 }
 
+function detailSeverity(lead, metric) {
+  if (lead === null || metric === null) return null;
+  const verdict = lead.verdicts.find((v) => v.metric === metric);
+  return verdict ? LEVEL_SEVERITY[verdict.level] : null;
+}
+
 function card(provider, models, windowWords, nowMs) {
   const lead = leadModel(models);
   const state = lead === null ? "idle" : lead.state;
@@ -134,6 +143,7 @@ function card(provider, models, windowWords, nowMs) {
     state,
     pill: STATES[state].pill,
     dot: STATES[state].dot,
+    severity: STATES[state].severity,
     open: STATES[state].alert,
     sentence: sentence(lead, windowWords),
     spark:
@@ -151,9 +161,10 @@ function card(provider, models, windowWords, nowMs) {
             text: `Seen ${lead.baseline.successes} of ${POLICY.minBaselineSuccesses} successful calls`,
           }
         : null,
-    details: DETAILS.map((d) => ({ label: d.label, value: lead === null ? "–" : d.value(lead.current), help: d.help })),
+    details: DETAILS.map((d) => ({ label: d.label, severity: detailSeverity(lead, d.metric), value: lead === null ? "–" : d.value(lead.current), help: d.help })),
     metrics: metricsFor(lead, models, nowMs),
     status: null,
+    statusSeverity: null,
     hint: null,
   };
 }
@@ -204,9 +215,23 @@ export function alerting(view) {
   return view.providers.filter((p) => STATES[p.state].alert).map((p) => p.id);
 }
 
+function statusSeverity(feed) {
+  return feed ? (FEED_SEVERITY[feed.level] ?? null) : null;
+}
+
 export function withProviderStatus(view, feeds) {
   const nowMs = Date.parse(view.at);
-  return { ...view, providers: view.providers.map((p) => ({ ...p, status: STATES[p.state].alert ? statusLine(p.maker, feeds[p.id], nowMs) : null })) };
+  return {
+    ...view,
+    providers: view.providers.map((p) => {
+      const alert = STATES[p.state].alert;
+      return {
+        ...p,
+        status: alert ? statusLine(p.maker, feeds[p.id], nowMs) : null,
+        statusSeverity: alert ? statusSeverity(feeds[p.id]) : null,
+      };
+    }),
+  };
 }
 
 export function panel(healthReport, { window, demo = false }) {
@@ -228,6 +253,7 @@ export function panel(healthReport, { window, demo = false }) {
     summary: line,
     tooltip: demo ? `Demo data. ${line}` : line,
     state,
+    severity: STATES[state].severity,
     dot: STATES[state].dot,
     providers: cards.map((c) => ({ ...c, hint: hint(c, cards), switchTo: switchTo(c, cards) })),
   };

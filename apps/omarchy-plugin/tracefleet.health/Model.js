@@ -6,6 +6,16 @@ var MAX_WINDOWS = 5
 var SPARK_POINTS = 12
 var SHORT = 40
 var LONG = 300
+var CONTRAST_MIN = 4.5
+var CARD_TINT = 0.045
+var PILL_TINT = 0.16
+var INK_ROLES = {
+  good: ["good", "text"],
+  warning: ["warning", "accent", "text"],
+  urgent: ["urgent", "accent", "text"],
+  muted: ["muted", "text"],
+  foreground: ["text"]
+}
 
 function plain(value, max) {
   return String(value).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, max)
@@ -21,6 +31,7 @@ function unavailable(error) {
     error: error,
     demo: false,
     dot: { color: "urgent", hollow: true },
+    severity: null,
     tooltip: "",
     title: "",
     summary: "",
@@ -60,8 +71,17 @@ function parseLearning(raw) {
   return { seen: Math.floor(seen), needed: Math.floor(needed), text: text(raw.text, SHORT) }
 }
 
+function parseSeverity(raw) {
+  return raw === "urgent" || raw === "warning" ? raw : null
+}
+
 function parseDetail(raw) {
-  return { label: text(raw && raw.label, SHORT), value: text(raw && raw.value, SHORT), help: text(raw && raw.help, LONG) }
+  return {
+    label: text(raw && raw.label, SHORT),
+    severity: parseSeverity(raw && raw.severity),
+    value: text(raw && raw.value, SHORT),
+    help: text(raw && raw.help, LONG)
+  }
 }
 
 function parseSwitchTo(raw) {
@@ -102,12 +122,14 @@ function parseCard(raw) {
     state: text(raw.state, SHORT),
     pill: text(raw.pill, SHORT),
     dot: dot,
+    severity: parseSeverity(raw.severity),
     open: raw.open === true,
     sentence: text(raw.sentence, LONG),
     spark: parseSpark(raw.spark),
     learning: parseLearning(raw.learning),
     details: list(raw.details, MAX_DETAILS).map(parseDetail),
     status: text(raw.status, LONG),
+    statusSeverity: parseSeverity(raw.statusSeverity),
     hint: text(raw.hint, LONG),
     switchTo: parseSwitchTo(raw.switchTo)
   }
@@ -138,6 +160,7 @@ function parseStatus(raw) {
     error: "",
     demo: parsed.demo === true,
     dot: dot,
+    severity: parseSeverity(parsed.severity),
     tooltip: text(parsed.tooltip, MAX_TOOLTIP),
     title: text(parsed.title, SHORT),
     summary: text(parsed.summary, LONG),
@@ -201,4 +224,75 @@ function sparkGeometry(spark, width, height, pad) {
   }
   if (line.length > 0) lines.push(line)
   return { band: spark.band ? { top: y(spark.band.highMs), bottom: y(spark.band.lowMs) } : null, lines: lines }
+}
+
+function rgb(hex) {
+  var match = /^#([0-9a-fA-F]{6})$/.exec(String(hex || ""))
+  if (!match) return null
+  var n = parseInt(match[1], 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+function toHex(channels) {
+  return "#" + channels.map(function(v) {
+    var s = Math.round(v).toString(16)
+    return s.length === 1 ? "0" + s : s
+  }).join("")
+}
+
+function hexOf(color) {
+  return color ? toHex([color.r * 255, color.g * 255, color.b * 255]) : ""
+}
+
+function blend(top, alpha, bottom) {
+  var a = rgb(top)
+  var b = rgb(bottom)
+  if (!a || !b) return ""
+  return toHex([0, 1, 2].map(function(i) { return a[i] * alpha + b[i] * (1 - alpha) }))
+}
+
+function luminance(hex) {
+  var c = rgb(hex)
+  if (!c) return null
+  var lin = c.map(function(v) {
+    var s = v / 255
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+  })
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+}
+
+function contrast(a, b) {
+  var x = luminance(a)
+  var y = luminance(b)
+  if (x === null || y === null) return 0
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
+function cardSurface(palette) {
+  return blend(palette.text, CARD_TINT, palette.popup)
+}
+
+function pillSurface(roleHex, card) {
+  return blend(roleHex, PILL_TINT, card)
+}
+
+function inkRoles(role) {
+  return INK_ROLES.hasOwnProperty(role) ? INK_ROLES[role] : ["text"]
+}
+
+function highlightRoles(severity) {
+  return severity === "urgent" || severity === "warning" ? INK_ROLES[severity] : null
+}
+
+function ink(palette, roles, surface) {
+  for (var i = 0; i < roles.length; i++) {
+    var candidate = palette[roles[i]]
+    if (candidate && contrast(candidate, surface) >= CONTRAST_MIN) return candidate
+  }
+  return palette[roles[roles.length - 1]]
+}
+
+function highlightInk(palette, severity, surface) {
+  var roles = highlightRoles(severity)
+  return roles === null ? palette.text : ink(palette, roles, surface)
 }

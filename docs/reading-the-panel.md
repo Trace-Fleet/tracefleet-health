@@ -48,6 +48,25 @@ Failing and Slower than usual cards open with their details showing. Other cards
 
 A dash (–) means the tool does not report that value. For example, Grok Build does not report when a reply starts arriving.
 
+## Highlighting
+
+When something is wrong, the panel colours the exact words that explain it. The shared health engine decides which rows are highlighted, so the bar, the terminal view, and the Board agree.
+
+- **Red (Failing)** marks a provider, row, or note that is failing: the card's pill, its sentence, and the rows or note that show the failure.
+- **Amber (Slower than usual)** marks slower-than-usual rows and notes.
+
+The highlight is in addition to the words and the pill, so the state is never shown by colour alone. A row is only highlighted when its own verdict is not normal:
+
+- **Failed calls** is red at 25% or more failures and amber at 10% or more.
+- **Slow replies** and **Starts answering** are amber at 1.5 times normal and red at 2 times normal. They are never highlighted on fewer than 3 calls.
+- **Typical reply** and **Cost per call** are never highlighted.
+
+The summary line takes the worst colour of any card. The bar dot already uses the same state, so a red dot means a red summary.
+
+A provider's own status note takes the colour of its status page: a major outage or critical incident is red, and a minor incident or maintenance is amber. The note is only highlighted on a card that is Failing or Slower than usual.
+
+Amber and red are the theme's warning and urgent colours. If a theme's colour is too faint to read on the card, the panel uses the accent or the text colour instead, so every highlighted line still meets 4.5:1 contrast on its card.
+
 ## Extra lines on a Failing or Slower than usual card
 
 - **The provider's own status.** For example "OpenAI status: degraded since 8:05. It's them, not you." The line comes from the provider's public status page. It is left out if the status page cannot be reached.

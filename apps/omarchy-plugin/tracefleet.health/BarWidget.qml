@@ -24,6 +24,17 @@ BarWidget {
   property var switchCommand: ["tracefleet-health", "switch", "--show"]
   property var switchQueue: []
 
+  readonly property var inkPalette: ({
+    popup: Model.hexOf(Commons.Color.popups.background),
+    text: Model.hexOf(Commons.Color.popups.text),
+    good: root.themeGreen,
+    warning: Model.hexOf(Commons.Color.warning),
+    urgent: Model.hexOf(Commons.Color.urgent),
+    accent: Model.hexOf(Commons.Color.accent),
+    muted: Model.hexOf(Commons.Color.muted)
+  })
+  readonly property string cardHex: Model.cardSurface(root.inkPalette)
+
   function close() { root.popupOpen = false }
 
   onPopupOpenChanged: {
@@ -221,6 +232,8 @@ BarWidget {
         expanded: root.expanded
         confirming: root.confirming
         switchError: root.switchError
+        palette: root.inkPalette
+        cardHex: root.cardHex
         colorFor: function(role) { return root.roleColor(role, Commons.Color.popups.text) }
         strings: tr
         onWindowChosen: function(window) { root.chooseWindow(window) }

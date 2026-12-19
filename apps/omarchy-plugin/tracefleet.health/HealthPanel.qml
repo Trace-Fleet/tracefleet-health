@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "Model.js" as Model
 
 Column {
   id: root
@@ -14,6 +15,8 @@ Column {
   property var colorFor
   property var strings
   property string switchError: ""
+  property var palette
+  property string cardHex: ""
 
   signal windowChosen(string window)
   signal cardToggled(string id, bool open)
@@ -71,7 +74,10 @@ Column {
   PlainText {
     width: parent.width
     text: root.view.ok ? root.view.summary : root.strings.t("unavailable").arg(root.view.error)
-    color: root.view.ok ? Util.alpha(Commons.Color.popups.text, 0.75) : Commons.Color.urgent
+    color: !root.view.ok
+      ? Model.highlightInk(root.palette, "urgent", root.palette.popup)
+      : root.view.severity ? Model.highlightInk(root.palette, root.view.severity, root.palette.popup) : Util.alpha(Commons.Color.popups.text, 0.75)
+    font.bold: root.view.ok && Model.highlightRoles(root.view.severity) !== null
   }
 
   RowLayout {
@@ -100,7 +106,7 @@ Column {
     visible: root.switchError !== ""
     width: parent.width
     text: root.strings.t("switchFailed").arg(root.switchError)
-    color: Commons.Color.urgent
+    color: Model.highlightInk(root.palette, "urgent", root.palette.popup)
     font.pixelSize: Style.font.bodySmall
   }
 
@@ -114,6 +120,8 @@ Column {
       expanded: root.expanded[modelData.id] !== undefined ? root.expanded[modelData.id] : modelData.open
       colorFor: root.colorFor
       strings: root.strings
+      palette: root.palette
+      cardHex: root.cardHex
       confirming: root.confirming[modelData.id] === true
       onToggled: root.cardToggled(modelData.id, expanded)
       onSwitchRequested: root.switchRequested(modelData.id)

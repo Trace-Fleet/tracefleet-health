@@ -1,13 +1,12 @@
 # Todos
 
 ## Next
-1. [ ] Health panel: a single bar dot, provider cards, and each provider's own status note (build order step 5)
+1. [ ] Codex and Gemini polish, canary runs, and the flight recorder (build order step 9)
 
 ## Inbox
-1. [ ] Canary runs and the flight recorder (build order step 6)
-2. [ ] Live fleet map and replay scrubber, after the Fleet Health window (build order step 7)
-3. [ ] Provider switching: confirmed Switch writes the preferred-provider file (#7; implementation in this change, close after merge)
-4. [ ] Evaluate the prior art listed in HANDOFF.md and record the result in NOTICE.md
+1. [ ] Live fleet map and replay scrubber (build order step 10)
+2. [ ] Evaluate the prior art listed in HANDOFF.md and record the result in NOTICE.md
+3. [ ] Highlight the failing rows on the Fleet Health Board, as the bar panel does (follow-up to the panel highlight)
 
 ## Done
 - [x] Repository, rules, CI and merge gate
@@ -15,3 +14,5 @@
 - [x] Health engine, terminal view, Omarchy bar dot and installer (#5)
 - [x] Grok Build collector (#6)
 - [x] Language for the health engine and terminal app: Node, pinned in mise.toml
+- [x] Provider switching: confirmed Switch writes the preferred-provider file (#7, #47)
+- [x] Health panel: a single bar dot, provider cards, each provider's own status note, and failure highlighting in warning and urgent colours (build order step 8)

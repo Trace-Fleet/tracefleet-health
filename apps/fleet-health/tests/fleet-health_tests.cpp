@@ -233,8 +233,9 @@ QPair<QColor, QPoint> surfaceBehind(QQuickItem *text, QQuickWindow *window) {
             continue;
         const QColor own = parent->property("color").value<QColor>();
         if (own.isValid() && own.alpha() == 255) {
-            const QPointF local(parent->width() > 20 ? 12.0 : qMax(1.0, parent->width() / 2.0),
-                                parent->height() > 10 ? 6.0 : qMax(1.0, parent->height() / 2.0));
+            const qreal left = text->mapToItem(parent, QPointF(0, 0)).x();
+            const qreal x = left >= 2 ? left / 2 : parent->width() > 20 ? 12.0 : qMax(1.0, parent->width() / 2.0);
+            const QPointF local(x, parent->height() > 10 ? 6.0 : qMax(1.0, parent->height() / 2.0));
             return {own, parent->mapToScene(local).toPoint()};
         }
     }

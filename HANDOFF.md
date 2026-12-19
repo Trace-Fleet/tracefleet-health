@@ -18,7 +18,7 @@ Spot when an AI provider the fleet depends on degrades, explain each incident, a
 5. Fleet Health Usage view (cost, tokens, limits). Done (#21).
 6. Fleet Health Session list view (one row per agent session across vendors). Done (#26).
 7. Fleet Health Session timeline (click a session for its waterfall). In progress (#36).
-8. Health panel: a single bar dot, provider cards, and each provider's own status note.
+8. Health panel: a single bar dot, provider cards, and each provider's own status note. Done. Failing rows, cards, and status notes are highlighted in warning (amber) or urgent (red) colours. The shared engine (`packages/health/src/view.js`) decides the severity, and the Omarchy QML paints it with a contrast check (see `brain/codebase/failure-highlight.md`).
 9. Codex and Gemini polish, canary runs, and the flight recorder.
 10. Live fleet map and replay scrubber.
 
