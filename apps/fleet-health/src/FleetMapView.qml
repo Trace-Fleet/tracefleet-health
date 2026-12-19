@@ -54,6 +54,10 @@ ScrollView {
 
     clip: true
     contentWidth: availableWidth
+    // The vertical scroll bar draws over the content, so keep the content clear of it while it scrolls.
+    readonly property real scrollBarGutter: contentHeight > availableHeight ? effectiveScrollBarWidth : 0
+    leftPadding: rightToLeft ? scrollBarGutter : 0
+    rightPadding: rightToLeft ? 0 : scrollBarGutter
 
     ColumnLayout {
         id: column
@@ -181,6 +185,9 @@ ScrollView {
                     }
 
                     GridLayout {
+                        id: metricGrid
+                        // Equal columns from the card width, which every card shares, so the metrics line up across cards.
+                        readonly property real cellWidth: Math.floor((body.width - columnSpacing * (columns - 1)) / columns)
                         Layout.fillWidth: true
                         columns: body.width >= 560 ? 6 : 3
                         columnSpacing: 12
@@ -198,11 +205,15 @@ ScrollView {
 
                             delegate: ColumnLayout {
                                 required property var modelData
-                                Layout.fillWidth: true
+                                objectName: "fleetMetric"
+                                Layout.preferredWidth: metricGrid.cellWidth
+                                Layout.maximumWidth: metricGrid.cellWidth
                                 spacing: 0
 
                                 Label {
                                     objectName: "fleetMetricLabel"
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
                                     text: modelData.label
                                     color: theme.boardNote
                                     font.pixelSize: 12

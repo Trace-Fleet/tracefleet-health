@@ -15,7 +15,9 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <QtTest>
 
 #include "backend.h"
@@ -2748,6 +2750,146 @@ private slots:
         QTRY_VERIFY(effectivelyVisible(item(window->contentItem(), "replayError")));
         QCOMPARE(item(window->contentItem(), "replayError")->property("text").toString(), QString("The replay was not JSON."));
         QVERIFY(shown("fleetEmpty") == nullptr);
+    }
+
+    void fleetKeepsProviderOrderAcrossWindows() {
+        if (QStandardPaths::findExecutable("node").isEmpty())
+            QSKIP("node is not on PATH");
+        const QString cli = QFINDTESTDATA("../../../packages/health/src/main.js");
+        QVERIFY(!cli.isEmpty());
+        QTemporaryDir dir;
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        QByteArray store;
+        auto add = [&](const char *provider, const char *model, bool ok, qint64 agoMs) {
+            QJsonObject call{{"provider", provider}, {"model", model}, {"ok", ok},
+                             {"at", QDateTime::fromMSecsSinceEpoch(now - agoMs, QTimeZone::UTC).toString(Qt::ISODateWithMs)},
+                             {"durationMs", ok ? QJsonValue(1000) : QJsonValue()}, {"ttftMs", QJsonValue()},
+                             {"costUsd", 0.01}, {"sessionId", QJsonValue()}, {"canary", false}};
+            store += QJsonDocument(call).toJson(QJsonDocument::Compact) + "\n";
+        };
+        // Gemini fails half an hour ago, so it is failing at 1h and 1d and still learning at 15m. Sorted worst first
+        // it would lead the 1h map and follow Codex at 15m.
+        for (int i = 0; i < 5; ++i)
+            add("google", "gemini-4-neon", false, 30 * 60000 + i * 1000);
+        for (int i = 0; i < 5; ++i)
+            add("openai", "gpt-5.5", true, 2 * 60000 + i * 1000);
+        QVERIFY(write(dir.filePath("calls.jsonl"), store));
+        RestoreEnv bin("FLEET_HEALTH_BIN", cli.toUtf8());
+        RestoreEnv storePath("TRACEFLEET_HEALTH_STORE", dir.filePath("calls.jsonl").toUtf8());
+        RestoreEnv flight("TRACEFLEET_FLIGHT_DIR", dir.filePath("flight").toUtf8());
+
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", nullptr);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        backend.setPage("fleet");
+
+        auto shownNames = [&]() {
+            QStringList names;
+            for (auto *name : items(window->contentItem(), "fleetProviderName"))
+                if (effectivelyVisible(name))
+                    names << name->property("text").toString();
+            return names;
+        };
+        QStringList states;
+        for (const QString &span : {QString("15m"), QString("1h"), QString("1d"), QString("15m")}) {
+            backend.setMapWindow(span);
+            backend.reloadFleet();
+            QTRY_COMPARE_WITH_TIMEOUT(backend.property("fleet").toMap().value("window").toString(), span, 15000);
+            QTRY_COMPARE(shownNames(), QStringList({"Claude", "Grok", "Codex", "Gemini"}));
+            for (const auto &provider : backend.property("fleet").toMap().value("providers").toList())
+                if (provider.toMap().value("id").toString() == "google")
+                    states << provider.toMap().value("state").toString();
+        }
+        QCOMPARE(states, QStringList({"learning", "failing", "failing", "learning"}));
+    }
+
+    void fleetMetricsLineUpAndClearTheScrollBar() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", nullptr);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        backend.applyFleet(fleetPayload());
+        backend.setPage("fleet");
+
+        const auto left = [](QQuickItem *it) { return it->mapToScene(QPointF(0, 0)).x(); };
+        const auto shown = [&](const QString &name) {
+            QList<QQuickItem *> found;
+            for (auto *it : items(window->contentItem(), name))
+                if (effectivelyVisible(it))
+                    found << it;
+            return found;
+        };
+        for (const QSize size : {QSize(1280, 900), QSize(1920, 900), QSize(640, 900)}) {
+            window->resize(size);
+            QTRY_COMPARE(window->width(), qreal(size.width()));
+            QTRY_COMPARE(shown("fleetProvider").size(), 4);
+            QTRY_VERIFY(shown("fleetMetric").size() == 24 && shown("fleetProvider").first()->width() > size.width() / 2);
+            const auto cells = shown("fleetMetric");
+            const auto labels = shown("fleetMetricLabel");
+            const auto values = shown("fleetMetricValue");
+            QCOMPARE(cells.size(), 24);
+            QCOMPARE(labels.size(), 24);
+            QCOMPARE(values.size(), 24);
+            for (int i = 6; i < cells.size(); ++i) {
+                const QString where = QString("%1 metric %2 card %3").arg(size.width()).arg(i % 6).arg(i / 6);
+                QVERIFY2(left(cells.at(i)) == left(cells.at(i % 6)), qPrintable(where));
+                QVERIFY2(cells.at(i)->width() == cells.at(i % 6)->width(), qPrintable(where));
+                QVERIFY2(left(labels.at(i)) == left(labels.at(i % 6)), qPrintable(where));
+                QVERIFY2(left(values.at(i)) == left(values.at(i % 6)), qPrintable(where));
+            }
+            for (auto *label : labels)
+                QVERIFY2(label->implicitWidth() <= label->width(),
+                         qPrintable(label->property("text").toString() + " elided at " + QString::number(size.width())));
+        }
+
+        // With no scroll bar the fleet fills the same frame as the tab bar and the Board.
+        window->resize(1280, 2000);
+        QTRY_COMPARE(window->height(), qreal(2000));
+        auto *refresh = item(window->contentItem(), "refreshButton");
+        const qreal frameLeft = left(item(window->contentItem(), "boardTab"));
+        const qreal frameRight = left(refresh) + refresh->width();
+        QTRY_COMPARE(left(shown("fleetProvider").first()) + shown("fleetProvider").first()->width(), frameRight);
+        for (auto *card : shown("fleetProvider")) {
+            QCOMPARE(left(card), frameLeft);
+            QCOMPARE(left(card) + card->width(), frameRight);
+        }
+        for (auto *time : shown("fleetActivityTime"))
+            QCOMPARE(left(time), frameLeft);
+
+        // A short window scrolls, and the cards, pills and durations stop where the scroll bar starts.
+        window->resize(1280, 420);
+        QTRY_COMPARE(window->height(), qreal(420));
+        auto *map = item(window->contentItem(), "fleetMap");
+        QTRY_VERIFY(map->property("scrollBarGutter").toReal() > 0);
+        const qreal barLeft = left(map) + map->width() - map->property("scrollBarGutter").toReal();
+        QTRY_VERIFY(left(shown("fleetProvider").first()) + shown("fleetProvider").first()->width() <= barLeft);
+        for (const QString &name : {QString("fleetProvider"), QString("fleetPill"), QString("fleetActivityDuration"),
+                                    QString("fleetSessionCalls")})
+            for (auto *it : shown(name))
+                QVERIFY2(left(it) + it->width() <= barLeft, qPrintable(name));
+        for (auto *card : shown("fleetProvider"))
+            QCOMPARE(left(card), frameLeft);
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 
     void fleetAndReplayTextReadsOnEveryOmarchyTheme() {

@@ -15,6 +15,15 @@ function nameOf(provider) {
   return PROVIDERS.find((p) => p.id === provider)?.name ?? provider;
 }
 
+function placeOf(provider) {
+  const index = PROVIDERS.findIndex((p) => p.id === provider.id);
+  return index < 0 ? PROVIDERS.length : index;
+}
+
+function inFixedOrder(providers) {
+  return providers.toSorted((a, b) => placeOf(a) - placeOf(b) || a.id.localeCompare(b.id));
+}
+
 function sessionsAt(calls, nowMs) {
   const { sessions } = aggregateSessions(userCalls(calls), { range: SESSION_RANGE, nowMs });
   const counts = Object.fromEntries(SESSION_COUNTS.map((status) => [status, 0]));
@@ -87,7 +96,7 @@ export function fleetMap(calls, { nowMs, window = "15m", demo = false } = {}) {
     severity: view.severity,
     dot: view.dot,
     totals: totalsOf(healthReport),
-    providers: view.providers.map((provider) => ({
+    providers: inFixedOrder(view.providers).map((provider) => ({
       ...provider,
       activeSessions: sessions.perProvider.get(provider.id) ?? 0,
     })),
