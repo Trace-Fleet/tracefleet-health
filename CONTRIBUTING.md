@@ -39,7 +39,7 @@ The comment check fails first-party code under `apps`, `packages`, `tools`, `ada
 
 ### Dependency updates
 
-Mend Renovate opens dependency update PRs from [`renovate.json`](renovate.json). It extends `config:recommended`, waits 5 days after a release before proposing it (`minimumReleaseAge`), and keeps a Dependency Dashboard issue. It runs before 6am UTC on Mondays. Minor and patch updates for npm, GitHub Actions, and mise tools each arrive as one grouped PR. Major updates get their own PRs. Renovate commits use the `chore(deps)` prefix, not `fix(deps)`, so the regression-test check does not apply to them.
+Mend Renovate opens dependency update PRs from [`renovate.json`](renovate.json). It extends `config:recommended`, waits 5 days after a release before proposing it (`minimumReleaseAge`), and keeps a Dependency Dashboard issue. It runs before 6am UTC on Mondays. Minor and patch updates for npm, GitHub Actions, and mise tools each arrive as one grouped PR. Major updates get their own PRs. Toolchain pins move together instead. A "Node toolchain" PR updates Node in `mise.toml`, `engines.node`, and the workflow `node-version` inputs. A "pnpm toolchain" PR updates pnpm in `mise.toml`, `packageManager`, and the workflow `pnpm/action-setup` `version` inputs. A major Node or pnpm bump gets its own toolchain PR. Renovate commits use the `chore(deps)` prefix, not `fix(deps)`, so the regression-test check does not apply to them.
 
 Dependabot version updates are off, because `.github/dependabot.yml` was removed. GitHub's read-only Dependabot security alerts stay enabled. Dependabot security updates are a repository setting, not a file in this repository, and this change does not touch them.
 

@@ -47,6 +47,17 @@
       "matchUpdateTypes": ["major"]
     },
     {
+      "description": "Node pins in mise.toml, engines and workflow node-version move in one PR",
+      "matchDepNames": ["node"],
+      "groupName": "Node toolchain",
+      "rangeStrategy": "bump"
+    },
+    {
+      "description": "pnpm pins in mise.toml, packageManager and workflow pnpm version move in one PR",
+      "matchDepNames": ["pnpm"],
+      "groupName": "pnpm toolchain"
+    },
+    {
       "description": "Dependency updates are chore commits, never fix commits, so the regression-test check ignores them",
       "matchPackageNames": ["*"],
       "semanticCommitType": "chore"

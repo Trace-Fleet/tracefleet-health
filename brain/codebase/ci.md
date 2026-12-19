@@ -17,6 +17,7 @@ Aligned with `Trace-Fleet/tracefleet`. Contributor table of record: repository `
 
 - `renovate.json` extends `config:recommended`, with a Dependency Dashboard, `minimumReleaseAge` 5 days, a Monday schedule, and `prConcurrentLimit` 5
 - npm, GitHub Actions and mise minor/patch updates are one grouped PR each; major updates are separate PRs
+- Toolchain groups override those: `matchDepNames` `node` → "Node toolchain" (`mise.toml`, `engines.node` with `rangeStrategy` bump, workflow `node-version`), `pnpm` → "pnpm toolchain" (`mise.toml`, `packageManager`, workflow pnpm `version`). Renovate detects the workflow inputs natively (`github-actions` manager, depType `uses-with`), so no custom manager. Majors go to `renovate/major-<group>` branches
 - `.github/dependabot.yml` is removed, so Dependabot version updates are off. Dependabot security alerts (read-only) and Dependabot security updates stay repo settings and are unchanged
 
 ## Labels (Renovate / language)
