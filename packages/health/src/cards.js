@@ -23,8 +23,13 @@ function progress({ seen, needed, text }) {
   return `${text}  ${"█".repeat(filled)}${"░".repeat(PROGRESS_WIDTH - filled)}`;
 }
 
-function details(items) {
-  const words = items.map((d) => `${d.label} ${d.value}`);
+function detail({ label, value, severity }, color) {
+  const text = `${label} ${value}`;
+  return severity && color ? `\x1b[1;${COLORS[severity]}m${text}\x1b[0m` : text;
+}
+
+function details(items, color) {
+  const words = items.map((d) => detail(d, color));
   return [words.slice(0, 3).join(" · "), words.slice(3).join(" · ")];
 }
 
@@ -36,7 +41,7 @@ function card(c, color) {
     c.learning === null ? null : progress(c.learning),
     c.status,
     c.hint,
-    ...(c.open ? details(c.details) : []),
+    ...(c.open ? details(c.details, color) : []),
   ].filter((line) => line !== null);
   const dot = paint(c.dot.hollow ? "○" : "●", c.dot.color, color);
   return [`┌ ${dot} ${c.name}  ${subtitle}  ${paint(c.pill.toUpperCase(), c.dot.color, color)}`, ...body.map((line) => `│ ${line}`), "└"].join("\n");

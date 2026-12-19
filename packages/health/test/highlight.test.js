@@ -187,3 +187,62 @@ test("every severity on the status JSON is one of null, warning or urgent", () =
   assert.equal(card(result, "anthropic").statusSeverity, "urgent");
   assert.equal(card(result, "xai").statusSeverity, "warning");
 });
+
+test("starts answering alone is highlighted, and nothing else on the card is", () => {
+  const result = view([...baseline(30), ...current(5, { ttftMs: 1200 })]);
+  assert.equal(card(result, "anthropic").state, "failing");
+  assert.equal(severityOf(result, "anthropic", "Starts answering"), "urgent");
+  assert.equal(severityOf(result, "anthropic", "Slow replies"), null);
+  assert.equal(severityOf(result, "anthropic", "Failed calls"), null);
+  assert.equal(severityOf(result, "anthropic", "Typical reply"), null);
+  assert.equal(severityOf(result, "anthropic", "Cost per call"), null);
+});
+
+test("typical reply is never judged, even when it is well above normal while slow replies stay in range", () => {
+  const tail = [...baseline(27), ...baseline(3, { durationMs: 5000 })];
+  const result = view([...tail, ...current(5, { durationMs: 2500 })]);
+  assert.equal(card(result, "anthropic").state, "normal");
+  assert.equal(card(result, "anthropic").severity, null);
+  assert.equal(card(result, "anthropic").details.find((d) => d.label === "Typical reply").value, "2.5 s");
+  assert.equal(severityOf(result, "anthropic", "Typical reply"), null);
+  assert.equal(severityOf(result, "anthropic", "Slow replies"), null);
+});
+
+test("failures and slow replies at once each highlight their own row, with their own level", () => {
+  const result = view([
+    ...baseline(30),
+    ...current(6, { durationMs: 1600 }),
+    ...current(4, { ok: false, durationMs: null, ttftMs: null }),
+  ]);
+  const anthropic = card(result, "anthropic");
+  assert.equal(anthropic.state, "failing");
+  assert.equal(anthropic.severity, "urgent");
+  assert.equal(severityOf(result, "anthropic", "Failed calls"), "urgent");
+  assert.equal(severityOf(result, "anthropic", "Slow replies"), "warning");
+  assert.equal(severityOf(result, "anthropic", "Starts answering"), null);
+  assert.equal(severityOf(result, "anthropic", "Typical reply"), null);
+  assert.equal(severityOf(result, "anthropic", "Cost per call"), null);
+});
+
+test("metric severities carry the same verdicts to the Board and the fleet map, and only error rate and slow replies", () => {
+  const result = view([
+    ...baseline(30),
+    ...current(6, { durationMs: 1600 }),
+    ...current(4, { ok: false, durationMs: null, ttftMs: null }),
+    ...baseline(30, grok),
+    ...current(5, { ...grok, durationMs: 1000 }),
+  ]);
+  assert.deepEqual(card(result, "anthropic").metrics.severity, { errorRate: "urgent", slow: "warning" });
+  assert.deepEqual(card(result, "xai").metrics.severity, { errorRate: null, slow: null });
+  const learning = view([...baseline(3, grok), ...current(4, { ...grok, durationMs: 900 })]);
+  assert.deepEqual(card(learning, "xai").metrics.severity, { errorRate: null, slow: null });
+});
+
+test("a normal or still-learning provider highlights no row, on the card or in the metric severities", () => {
+  const normal = view([...baseline(30), ...current(5)]);
+  assert.deepEqual(card(normal, "anthropic").metrics.severity, { errorRate: null, slow: null });
+  assert.ok(card(normal, "anthropic").details.every((d) => d.severity === null));
+  const learning = view([...baseline(3, grok), ...current(4, { ...grok, durationMs: 900 })]);
+  assert.equal(card(learning, "xai").state, "learning");
+  assert.ok(card(learning, "xai").details.every((d) => d.severity === null));
+});

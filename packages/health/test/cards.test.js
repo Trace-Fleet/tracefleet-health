@@ -74,6 +74,21 @@ test("color paints each dot and pill in its state's colour", () => {
   assert.match(screen, /┌ \x1b\[90m●\x1b\[0m Gemini  Google  \x1b\[90mNOT REPORTING\x1b\[0m/);
 });
 
+test("color bolds only the open card's detail rows that carry a verdict, and the plain frame stays free of codes", () => {
+  const list = [...calls(25, 3_600_000), ...calls(4, 0, { durationMs: 1700 })];
+  const plain = renderCards(view(list));
+  const screen = renderCards(view(list), { color: true });
+  assert.equal(plain.includes("\x1b["), false);
+  assert.equal(screen.replace(/\x1b\[[0-9;]*m/g, ""), plain);
+  assert.match(screen, /│ Typical reply 1\.7 s · \x1b\[1;33mSlow replies 1\.7 s\x1b\[0m · Starts answering 0\.5 s/);
+  assert.match(screen, /│ Failed calls 0 of 4 · Cost per call ≈ 1\.0¢/);
+});
+
+test("color bolds a failing row in urgent red", () => {
+  const screen = renderCards(view([...calls(25, 3_600_000), ...calls(7, 0), ...calls(3, 0, { ok: false, durationMs: null, ttftMs: null })]), { color: true });
+  assert.match(screen, /\x1b\[1;31mFailed calls 3 of 10\x1b\[0m/);
+});
+
 test("the sparkline climbs with reply time and leaves gaps where there were no calls", () => {
   const list = [...calls(25, 3_600_000), ...calls(1, 14 * MINUTE), ...calls(1, 7 * MINUTE, { durationMs: 2000 }), ...calls(1, 0, { durationMs: 3000 })];
   const [claude] = renderCards(view(list)).split("\n").filter((line) => line.includes("Normal range"));

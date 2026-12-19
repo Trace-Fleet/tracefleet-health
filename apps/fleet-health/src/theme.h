@@ -38,6 +38,7 @@ public:
     QColor secondary() const;
     Q_INVOKABLE QColor ink(const QString &slot) const;
     Q_INVOKABLE QColor statusInk(const QString &state) const;
+    Q_INVOKABLE QColor severityInk(const QString &severity) const;
     Q_INVOKABLE QColor controlFill(bool selected) const;
     Q_INVOKABLE QColor controlInk(bool selected) const;
     QVariantMap colors() const;

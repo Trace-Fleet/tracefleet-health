@@ -323,8 +323,8 @@ QStringList boardContrastProblems(const QString &name, const QByteArray &toml) {
         "summary":"1 of 4 providers failing, 1 slower than usual",
         "preference":{"version":1,"provider":"anthropic","from":"openai","reason":"Codex is failing."},
         "providers":[
-            {"id":"openai","name":"Codex","state":"failing","pill":"Failing","maker":"OpenAI","model":"gpt-5.5","sentence":"All 3 calls failed.","hint":"Claude is working normally.","status":"OpenAI status: degraded since 8:05.","metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now"},"switchTo":[{"id":"anthropic","name":"Claude"}]},
-            {"id":"xai","name":"Grok","state":"slower","pill":"Slower than usual","sentence":"Slow replies take 2.1 s, normally 1.0 s.","metrics":{"calls":5,"errorRate":"0%","median":"2.1 s","slow":"2.1 s","lastSeen":"just now"},"switchTo":[{"id":"anthropic","name":"Claude"}]},
+            {"id":"openai","name":"Codex","state":"failing","pill":"Failing","maker":"OpenAI","model":"gpt-5.5","sentence":"All 3 calls failed.","hint":"Claude is working normally.","status":"OpenAI status: degraded since 8:05.","metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now","severity":{"errorRate":"urgent","slow":null}},"switchTo":[{"id":"anthropic","name":"Claude"}]},
+            {"id":"xai","name":"Grok","state":"slower","pill":"Slower than usual","sentence":"Slow replies take 2.1 s, normally 1.0 s.","metrics":{"calls":5,"errorRate":"0%","median":"2.1 s","slow":"2.1 s","lastSeen":"just now","severity":{"errorRate":null,"slow":"warning"}},"switchTo":[{"id":"anthropic","name":"Claude"}]},
             {"id":"google","name":"Gemini","state":"learning","pill":"Still learning","sentence":"Replies take 0.9 s.","learning":{"text":"Seen 4 of 20 successful calls"},"metrics":{"calls":4,"errorRate":"0%","median":"0.9 s","slow":"0.9 s","lastSeen":null}},
             {"id":"anthropic","name":"Claude","state":"normal","pill":"Normal","sentence":"Replies take 1.0 s, normally 1.0 s.","metrics":{"calls":10,"errorRate":"0%","median":"1.0 s","slow":"1.0 s","lastSeen":"just now"}}
         ]
@@ -433,11 +433,11 @@ QByteArray fleetPayload() {
             {"id":"openai","name":"Codex","maker":"OpenAI","model":"gpt-5.5","state":"failing","pill":"Failing",
              "dot":{"color":"urgent","hollow":false},"sentence":"All 3 calls failed.","hint":null,
              "status":"OpenAI status: degraded since 8:05.","learning":null,"activeSessions":1,
-             "metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now"}},
+             "metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now","severity":{"errorRate":"urgent","slow":null}}},
             {"id":"xai","name":"Grok","maker":"xAI","model":"grok-4","state":"slower","pill":"Slower than usual",
              "dot":{"color":"warning","hollow":false},"sentence":"Slow replies take 2.1 s, normally 1.0 s.",
              "status":null,"learning":null,"activeSessions":0,
-             "metrics":{"calls":5,"errorRate":"0%","median":"2.1 s","slow":"2.1 s","lastSeen":"just now"}},
+             "metrics":{"calls":5,"errorRate":"0%","median":"2.1 s","slow":"2.1 s","lastSeen":"just now","severity":{"errorRate":null,"slow":"warning"}}},
             {"id":"google","name":"Gemini","maker":"Google","model":"gemini-3","state":"learning","pill":"Still learning",
              "dot":{"color":"foreground","hollow":true},"sentence":"Replies take 0.9 s.","status":null,"learning":null,
              "activeSessions":0,
@@ -632,7 +632,7 @@ private slots:
                 "maker":"OpenAI","model":"gpt-5.5","sentence":"All 3 calls failed.",
                 "learning":{"text":"Seen 3 of 20 successful calls"},
                 "status":"OpenAI status: degraded since 8:05. It is them, not you.",
-                "metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now"}
+                "metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now","severity":{"errorRate":"urgent","slow":null}}
             },{
                 "id":"xai","name":"Grok","pill":"Still learning","sentence":"No calls in the last 15 minutes."
             }]
@@ -649,6 +649,22 @@ private slots:
         QCOMPARE(backend.providers().at(1).toMap().value("state").toString(), QString("learning"));
         QCOMPARE(backend.providers().at(1).toMap().value("iconId").toString(), QString("grok"));
         QVERIFY(backend.providers().at(1).toMap().value("metrics").toMap().isEmpty());
+    }
+
+    void statusKeepsOnlyKnownMetricSeverities() {
+        Backend backend;
+        backend.applyStatus(R"({
+            "summary":"1 of 1 providers failing",
+            "providers":[{
+                "id":"openai","name":"Codex","state":"failing","pill":"Failing",
+                "metrics":{"calls":3,"errorRate":"100%","median":"1.0 s","slow":"2.0 s","lastSeen":"just now",
+                           "severity":{"errorRate":"urgent","slow":"purple","median":"warning"}}
+            }]
+        })");
+        const QVariantMap severity = backend.providers().at(0).toMap().value("metrics").toMap().value("severity").toMap();
+        QCOMPARE(severity.value("errorRate").toString(), QString("urgent"));
+        QCOMPARE(severity.value("slow").toString(), QString());
+        QVERIFY(!severity.contains("median"));
     }
 
     void statusFromAnotherWindowDoesNotReplaceTheBoard() {
@@ -1191,6 +1207,10 @@ private slots:
         QCOMPARE(theme.statusInk("failing"), QColor("#f7768e"));
         QCOMPARE(theme.statusInk("learning"), theme.foreground());
         QCOMPARE(theme.statusInk("idle"), theme.foreground());
+        QCOMPARE(theme.severityInk("warning"), theme.statusInk("slower"));
+        QCOMPARE(theme.severityInk("urgent"), theme.statusInk("failing"));
+        QCOMPARE(theme.severityInk(""), theme.foreground());
+        QCOMPARE(theme.severityInk("purple"), theme.foreground());
         QVERIFY(contrastRatio(theme.boardNote(), theme.background()) >= 4.5);
         QVERIFY(contrastRatio(theme.statusInk("normal"), theme.background()) >= 4.5);
         QVERIFY(contrastRatio(theme.statusInk("failing"), theme.background()) >= 4.5);
@@ -1483,8 +1503,8 @@ private slots:
             "summary":"1 of 4 providers failing, 1 slower than usual, 1 still learning",
             "preference":{"version":1,"provider":"anthropic","from":"openai","setAt":"2026-12-17T20:10:00.000Z","source":"fleet-health-app","reason":"Codex is failing."},
             "providers":[
-                {"id":"openai","name":"Codex","state":"failing","pill":"Failing","maker":"OpenAI","model":"gpt-5.5","sentence":"All 3 calls failed.","hint":"Claude is working normally.","status":"OpenAI status: degraded since 8:05. It is them, not you.","metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now"},"switchTo":[{"id":"anthropic","name":"Claude"}]},
-                {"id":"xai","name":"Grok","state":"slower","pill":"Slower than usual","sentence":"Slow replies take 2.1 s, normally 1.0 s. No failures.","metrics":{"calls":5,"errorRate":"0%","median":"2.1 s","slow":"2.1 s","lastSeen":"just now"},"switchTo":[{"id":"anthropic","name":"Claude"}]},
+                {"id":"openai","name":"Codex","state":"failing","pill":"Failing","maker":"OpenAI","model":"gpt-5.5","sentence":"All 3 calls failed.","hint":"Claude is working normally.","status":"OpenAI status: degraded since 8:05. It is them, not you.","metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now","severity":{"errorRate":"urgent","slow":null}},"switchTo":[{"id":"anthropic","name":"Claude"}]},
+                {"id":"xai","name":"Grok","state":"slower","pill":"Slower than usual","sentence":"Slow replies take 2.1 s, normally 1.0 s. No failures.","metrics":{"calls":5,"errorRate":"0%","median":"2.1 s","slow":"2.1 s","lastSeen":"just now","severity":{"errorRate":null,"slow":"warning"}},"switchTo":[{"id":"anthropic","name":"Claude"}]},
                 {"id":"google","name":"Gemini","state":"learning","pill":"Still learning","sentence":"Replies take 0.9 s. No failures.","metrics":{"calls":4,"errorRate":"0%","median":"0.9 s","slow":"0.9 s","lastSeen":"just now"}},
                 {"id":"anthropic","name":"Claude","state":"normal","pill":"Normal","sentence":"Replies take 1.0 s, normally 1.0 s. No failures.","metrics":{"calls":10,"errorRate":"0%","median":"1.0 s","slow":"1.0 s","lastSeen":"just now"}}
             ]
@@ -1807,6 +1827,94 @@ private slots:
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
+    }
+
+    void boardHighlightsOnlyTheMetricsWithAVerdict() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        Backend backend;
+
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        backend.applyStatus(R"({
+            "summary":"1 of 2 providers failing",
+            "providers":[
+                {"id":"openai","name":"Codex","state":"failing","pill":"Failing","sentence":"4 of 10 calls failed.","metrics":{"calls":10,"errorRate":"40%","median":"1.2 s","slow":"2.1 s","lastSeen":"just now","severity":{"errorRate":"urgent","slow":"warning"}}},
+                {"id":"anthropic","name":"Claude","state":"normal","pill":"Normal","sentence":"Replies take 1.0 s, normally 1.0 s.","metrics":{"calls":10,"errorRate":"0%","median":"1.0 s","slow":"1.0 s","lastSeen":"just now","severity":{"errorRate":null,"slow":null}}}
+            ]
+        })");
+        QTRY_COMPARE(items(window->contentItem(), "providerCard").size(), 2);
+
+        const auto checkValue = [&](const QString &objectName, const QString &text, const QColor &ink, bool bold) {
+            QQuickItem *found = nullptr;
+            for (auto *candidate : items(window->contentItem(), objectName))
+                if (candidate->property("text").toString() == text)
+                    found = candidate;
+            QVERIFY2(found, qPrintable(objectName + " " + text));
+            QCOMPARE(found->property("color").value<QColor>(), ink);
+            QCOMPARE(found->property("font").value<QFont>().bold(), bold);
+            QVERIFY(contrastRatio(ink, theme.background()) >= 4.5);
+        };
+        checkValue("providerErrorRate", "40%", theme.severityInk("urgent"), true);
+        checkValue("providerSlow", "2.1 s", theme.severityInk("warning"), true);
+        checkValue("providerMedian", "1.2 s", theme.foreground(), false);
+        checkValue("providerErrorRate", "0%", theme.foreground(), false);
+        checkValue("providerSlow", "1.0 s", theme.foreground(), false);
+        QVERIFY(theme.severityInk("urgent") != theme.severityInk("warning"));
+    }
+
+    void fleetMapHighlightsOnlyTheMetricsWithAVerdict() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        backend.applyFleet(R"({
+            "at":"2026-12-18T10:00:00.000Z","window":"15m","title":"Fleet","summary":"1 of 1 providers failing",
+            "state":"failing","severity":"urgent","dot":{"color":"urgent","hollow":false},
+            "totals":{"calls":10,"errors":4},
+            "providers":[{"id":"openai","name":"Codex","maker":"OpenAI","model":"gpt-5.5","state":"failing","pill":"Failing",
+                "dot":{"color":"urgent","hollow":false},"sentence":"4 of 10 calls failed.","status":null,"learning":null,"activeSessions":0,
+                "metrics":{"calls":10,"errorRate":"40%","median":"1.2 s","slow":"2.1 s","lastSeen":"just now","severity":{"errorRate":"urgent","slow":"warning"}}}],
+            "sessions":{"counts":{"running":0,"stuck":0,"finished":0,"failed":0},"activeCount":0,"active":[]},
+            "activity":[]
+        })");
+        backend.setPage("fleet");
+        QTRY_COMPARE(items(window->contentItem(), "fleetProvider").size(), 1);
+
+        const auto checkValue = [&](const QString &text, const QColor &ink, bool bold) {
+            QQuickItem *found = nullptr;
+            for (auto *candidate : items(window->contentItem(), "fleetMetricValue"))
+                if (candidate->property("text").toString() == text)
+                    found = candidate;
+            QVERIFY2(found, qPrintable(text));
+            QCOMPARE(found->property("color").value<QColor>(), ink);
+            QCOMPARE(found->property("font").value<QFont>().bold(), bold);
+        };
+        checkValue("40%", theme.severityInk("urgent"), true);
+        checkValue("2.1 s", theme.severityInk("warning"), true);
+        checkValue("1.2 s", theme.foreground(), false);
+        checkValue("10", theme.foreground(), false);
     }
 
     void secondaryTextClearsContrast() {

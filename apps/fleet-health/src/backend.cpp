@@ -55,6 +55,11 @@ QString stateForPill(const QString &pill) {
 QString jsonText(const QJsonValue &value) {
     return value.isString() ? value.toString() : QString();
 }
+
+QString severityText(const QJsonValue &value) {
+    const QString level = jsonText(value);
+    return level == QLatin1String("warning") || level == QLatin1String("urgent") ? level : QString();
+}
 }
 
 Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) {
@@ -655,6 +660,10 @@ void Backend::applyStatus(const QByteArray &json) {
             metrics.insert(QStringLiteral("median"), jsonText(object.value("median")));
             metrics.insert(QStringLiteral("slow"), jsonText(object.value("slow")));
             metrics.insert(QStringLiteral("lastSeen"), jsonText(object.value("lastSeen")));
+            const QJsonObject levels = object.value("severity").toObject();
+            metrics.insert(QStringLiteral("severity"),
+                           QVariantMap{{"errorRate", severityText(levels.value("errorRate"))},
+                                       {"slow", severityText(levels.value("slow"))}});
         }
         QString learningText;
         if (provider.value("learning").isObject())

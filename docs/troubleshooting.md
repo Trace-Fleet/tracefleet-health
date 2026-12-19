@@ -53,6 +53,24 @@ The bar could not read `tracefleet-health status`, which it runs every 5 seconds
 tracefleet-health status
 ```
 
+## A highlight is missing from the panel
+
+The panel runs the plugin code that was loaded when the shell started. The shell watches its plugin folder for changes, but it does not see edits made inside a plugin that is a symlink to another folder, such as a checkout. After you update the checkout, the panel keeps the old code until the shell restarts.
+
+1. Check that the health data carries the highlight:
+
+	```sh
+	tracefleet-health status --window 1h
+	```
+
+	A row in a provider's `details` with `"severity":"warning"` or `"severity":"urgent"` should be highlighted on screen.
+
+2. Restart the shell so it loads the current panel code:
+
+	```sh
+	omarchy-restart-shell
+	```
+
 ## The collector rejects calls with status 415
 
 The collector accepts OTLP over HTTP with a JSON or protobuf body. It does not accept gRPC. Set the tool's exporter protocol to `http/json` or `http/protobuf`.
