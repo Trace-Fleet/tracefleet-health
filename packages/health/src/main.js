@@ -82,11 +82,11 @@ async function currentReport(window = "15m") {
   return { source, healthReport: report(await readCalls(source.storePath), Date.now(), WINDOWS[window].ms) };
 }
 
-async function withFeeds(view) {
+async function withFeeds(view, nowMs = Date.parse(view.at)) {
   const ids = new Set(alerting(view));
   const feeds = await providerStatuses(PROVIDERS.filter((p) => ids.has(p.id)), {
     dir: feedsDir(process.env, homedir()),
-    nowMs: Date.parse(view.at),
+    nowMs,
   });
   return withProviderStatus(view, feeds);
 }
@@ -255,10 +255,10 @@ function positionOption(args, replayer, incident) {
   const at = timeOption(args, "--at");
   const cursor = cursorOption(args);
   if (at !== null && cursor !== null) throw new Error("replay takes one of --at or --cursor.");
-  if (at !== null) return { atMs: at, cursor: replayer.cursorAt(at) };
-  if (cursor !== null) return { atMs: replayer.timeAt(cursor), cursor };
-  if (incident) return { atMs: incident.toMs, cursor: replayer.cursorAt(incident.toMs) };
-  return { atMs: replayer.timeAt(replayer.count), cursor: replayer.count };
+  if (at !== null) return { atMs: at, cursor: replayer.cursorAt(at), byTime: true };
+  if (cursor !== null) return { atMs: replayer.timeAt(cursor), cursor, byTime: false };
+  if (incident) return { atMs: incident.toMs, cursor: replayer.cursorAt(incident.toMs), byTime: false };
+  return { atMs: replayer.timeAt(replayer.count), cursor: replayer.count, byTime: false };
 }
 
 function isoOrNull(ms) {
@@ -281,7 +281,10 @@ async function replay(args) {
     : { fromMs: timeOption(args, "--from") ?? -Infinity, toMs: timeOption(args, "--to") ?? Infinity };
   const replayer = createReplay(history.calls, bounds);
   const position = positionOption(args, replayer, incident);
-  const fleetAt = position.atMs === null ? null : replayer.fleetAt(position.atMs, { window, demo: source.demo });
+  const options = { window, demo: source.demo };
+  const replayed = position.atMs === null ? null : position.byTime ? replayer.fleetAt(position.atMs, options) : replayer.fleetAtCursor(position.cursor, options);
+  const atLiveEnd = incident === null && bounds.toMs === Infinity && position.cursor === replayer.count;
+  const fleetAt = replayed === null || !atLiveEnd ? replayed : await withFeeds(replayed, Date.now());
   if (flagOption(args, "--text")) {
     const color = colorOutput();
     const heading = `Replay · cursor ${position.cursor} of ${replayer.count}`;

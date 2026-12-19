@@ -150,6 +150,16 @@ test("an empty history replays to no position and no map, and the live map is id
   assert.deepEqual(live.providers.map((p) => p.state), ["idle", "idle", "idle", "idle"]);
 });
 
+test("a range with no calls still shows the history before it, not an empty history", async () => {
+  const { env } = await setup(TIMELINE);
+  const replay = await json(["replay", "--from", String(T0 + 10 * MINUTE)], env);
+  assert.equal(replay.range.count, 0);
+  assert.equal(replay.at, new Date(T0 + 2 * MINUTE).toISOString());
+  assert.deepEqual(replay.fleet.totals, { calls: 3, errors: 1 });
+  const { stdout } = await cli(["replay", "--from", String(T0 + 10 * MINUTE), "--text"], env);
+  assert.doesNotMatch(stdout, /no recorded calls yet/);
+});
+
 test("a flight snapshot is an incident: its calls join the history, and --incident scrubs to its freeze", async () => {
   const lost = call({ at: new Date(T0 + 4 * MINUTE).toISOString(), sessionId: "s3", ok: false, durationMs: null, ttftMs: null });
   const { env, dir } = await setup(TIMELINE, [...TIMELINE, lost]);

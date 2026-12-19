@@ -2530,6 +2530,7 @@ private slots:
         backend.applyReplay("{");
         QTRY_VERIFY(effectivelyVisible(item(window->contentItem(), "replayError")));
         QCOMPARE(item(window->contentItem(), "replayError")->property("text").toString(), QString("The replay was not JSON."));
+        QVERIFY(shown("fleetEmpty") == nullptr);
     }
 
     void fleetAndReplayTextReadsOnEveryOmarchyTheme() {

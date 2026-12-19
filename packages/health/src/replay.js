@@ -15,20 +15,31 @@ function countAtOrBefore(sorted, atMs) {
 export function createReplay(calls, { fromMs = -Infinity, toMs = Infinity } = {}) {
   if (Number.isNaN(fromMs) || Number.isNaN(toMs)) throw new Error("replay range needs numeric bounds.");
   const events = orderCalls(calls);
-  const domain = events.filter((call) => call.atMs >= fromMs && call.atMs <= toMs);
-  const count = domain.length;
+  const domainEnds = [];
+  events.forEach((call, index) => {
+    if (call.atMs >= fromMs && call.atMs <= toMs) domainEnds.push(index);
+  });
+  const count = domainEnds.length;
+  const domain = domainEnds.map((index) => events[index]);
 
   function timeAt(cursor) {
     if (!Number.isInteger(cursor) || cursor < 0 || cursor > count) {
       throw new RangeError(`cursor takes a whole number from 0 to ${count}.`);
     }
-    if (count === 0) return null;
+    if (count === 0) return events.length === 0 ? null : Math.min(toMs, events.at(-1).atMs);
     return cursor === 0 ? domain[0].atMs - 1 : domain[cursor - 1].atMs;
   }
 
   function fleetAt(atMs, options = {}) {
     const prefix = events.slice(0, countAtOrBefore(events, atMs));
     return fleetMap(prefix, { ...options, nowMs: atMs });
+  }
+
+  function fleetAtCursor(cursor, options = {}) {
+    const atMs = timeAt(cursor);
+    if (atMs === null) return null;
+    const end = count === 0 ? countAtOrBefore(events, atMs) : cursor === 0 ? domainEnds[0] : domainEnds[cursor - 1] + 1;
+    return fleetMap(events.slice(0, end), { ...options, nowMs: atMs });
   }
 
   return {
@@ -38,9 +49,6 @@ export function createReplay(calls, { fromMs = -Infinity, toMs = Infinity } = {}
     cursorAt: (atMs) => countAtOrBefore(domain, atMs),
     timeAt,
     fleetAt,
-    fleetAtCursor(cursor, options = {}) {
-      const atMs = timeAt(cursor);
-      return atMs === null ? null : fleetAt(atMs, options);
-    },
+    fleetAtCursor,
   };
 }

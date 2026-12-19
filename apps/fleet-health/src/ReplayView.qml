@@ -136,5 +136,6 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         map: backend.replay.fleet || null
+        errorText: backend.replayError
     }
 }

@@ -99,11 +99,28 @@ test("a window narrows the scrub range, but the fleet still reads the history be
   assert.equal(replay.fleetAtCursor(0).totals.calls, 1);
 });
 
-test("a window with no events has nothing to scrub and no cursor position", () => {
+test("a window with no events has nothing to scrub, and its one position shows the history up to the window end", () => {
   const replay = createReplay(HISTORY, { fromMs: T0 + 10 * MINUTE, toMs: T0 + 20 * MINUTE });
   assert.equal(replay.count, 0);
-  assert.equal(replay.fleetAtCursor(0), null);
+  assert.equal(replay.timeAt(0), T0 + 2 * MINUTE);
+  assert.equal(replay.fleetAtCursor(0).totals.calls, 3);
   assert.equal(replay.fleetAt(T0 + 15 * MINUTE).totals.calls, 2);
+});
+
+test("a window with no events over an empty history has no position to read", () => {
+  const replay = createReplay([], { fromMs: T0, toMs: T0 + MINUTE });
+  assert.equal(replay.count, 0);
+  assert.equal(replay.fleetAtCursor(0), null);
+});
+
+test("cursors step through calls that share a timestamp one at a time", () => {
+  const tied = [call({ atMs: T0, sessionId: "x" }), call({ atMs: T0, sessionId: "y", ok: false, durationMs: null, ttftMs: null })];
+  const replay = createReplay(tied);
+  assert.equal(replay.fleetAtCursor(0).totals.calls, 0);
+  assert.equal(replay.fleetAtCursor(1).totals.calls, 1);
+  assert.equal(replay.fleetAtCursor(2).totals.calls, 2);
+  assert.equal(replay.fleetAtCursor(2).totals.errors, 1);
+  assert.equal(replay.fleetAt(T0).totals.calls, 2);
 });
 
 test("NaN bounds are refused", () => {
