@@ -12,6 +12,12 @@ Item {
     property bool lightSurface: false
     property string tableMode: "model"
 
+    Connections {
+        target: backend
+        function onUsageChanged() { picker.close() }
+        function onPageChanged() { picker.close() }
+    }
+
     readonly property var totals: usage.totals || {}
     readonly property var totalCost: usage.totalCost || {}
     readonly property var vendors: usage.vendors || []
@@ -21,6 +27,9 @@ Item {
     readonly property var limits: usage.limits || []
     readonly property int sessionCount: Number(usage.sessionCount || 0)
     readonly property bool wide: width >= 780
+    readonly property int columnGap: 2
+    readonly property color pickerHoverFill: theme.textReadsOn(theme.colors.selection)
+                                             ? theme.colors.selection : "transparent"
     readonly property color chartTipFill: theme.textReadsOn(theme.colors.selection)
                                            ? theme.colors.selection : theme.background
     readonly property var typeKeys: [
@@ -388,6 +397,105 @@ Item {
         return Number(row.value || 0) / seriesMax()
     }
 
+    function columnWidth() {
+        var count = Math.max(1, series.length)
+        return Math.max(3, (plotArea.width - Math.max(0, series.length - 1) * columnGap) / count)
+    }
+
+    function bucketAt(x) {
+        if (series.length < 1)
+            return -1
+        var index = Math.floor(x / (columnWidth() + columnGap))
+        return Math.max(0, Math.min(series.length - 1, index))
+    }
+
+    function barCenter(index) {
+        return plotArea.x + index * (columnWidth() + columnGap) + columnWidth() / 2
+    }
+
+    function barTop(index) {
+        if (index < 0 || index >= series.length)
+            return 0
+        return plotArea.y + plotArea.height * (1 - pointValue(series[index]) / seriesMax())
+    }
+
+    function bucketSessions(point) {
+        return (point && point.sessions) || []
+    }
+
+    function bucketClickable(index) {
+        return index >= 0 && index < series.length && bucketSessions(series[index]).length > 0
+    }
+
+    function sessionUsd(row) {
+        return row.costUsd == null ? -1 : Number(row.costUsd)
+    }
+
+    function sessionOrder(a, b) {
+        var tokensFirst = metric === "tokens"
+        var first = tokensFirst ? Number(b.tokens || 0) - Number(a.tokens || 0) : sessionUsd(b) - sessionUsd(a)
+        if (first !== 0)
+            return first
+        var second = tokensFirst ? sessionUsd(b) - sessionUsd(a) : Number(b.tokens || 0) - Number(a.tokens || 0)
+        if (second !== 0)
+            return second
+        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+    }
+
+    function sortedBucketSessions(index) {
+        if (!bucketClickable(index))
+            return []
+        return bucketSessions(series[index]).slice().sort(sessionOrder)
+    }
+
+    function sessionAmount(row) {
+        if (metric === "tokens")
+            return formatTokens(row.tokens)
+        return row.costUsd == null ? qsTr("unpriced") : formatUsd(row.costUsd)
+    }
+
+    function openSession(id) {
+        picker.close()
+        backend.openSessionFromUsage(id, usage.range, usage.providerFilter)
+    }
+
+    function activateBucket(index) {
+        if (!bucketClickable(index)) {
+            picker.close()
+            return
+        }
+        var sessions = bucketSessions(series[index])
+        if (sessions.length === 1) {
+            openSession(sessions[0].id)
+            return
+        }
+        picker.bucket = index
+        picker.highlighted = 0
+        picker.open()
+    }
+
+    function activateFocusedBucket() {
+        if (!picker.opened) {
+            activateBucket(chart.focusedBucket)
+            return
+        }
+        if (picker.highlighted < picker.rows.length)
+            openSession(picker.rows[picker.highlighted].id)
+    }
+
+    function stepBucket(delta) {
+        if (series.length < 1)
+            return
+        picker.close()
+        chart.focusedBucket = Math.max(0, Math.min(series.length - 1, Math.max(0, chart.focusedBucket) + delta))
+    }
+
+    function moveHighlight(delta) {
+        if (!picker.opened)
+            return
+        picker.highlighted = Math.max(0, Math.min(picker.rows.length - 1, picker.highlighted + delta))
+    }
+
     function resetLine(window) {
         if (!window)
             return qsTr("unknown")
@@ -608,11 +716,143 @@ Item {
 
                         property int focusedBucket: -1
 
-                        Keys.onLeftPressed: focusedBucket = Math.max(0, focusedBucket - 1)
-                        Keys.onRightPressed: focusedBucket = Math.min(root.series.length - 1, Math.max(0, focusedBucket) + 1)
+                        Keys.onLeftPressed: root.stepBucket(-1)
+                        Keys.onRightPressed: root.stepBucket(1)
+                        Keys.onUpPressed: root.moveHighlight(-1)
+                        Keys.onDownPressed: root.moveHighlight(1)
+                        Keys.onReturnPressed: root.activateFocusedBucket()
+                        Keys.onEnterPressed: root.activateFocusedBucket()
+                        Keys.onSpacePressed: root.activateFocusedBucket()
+                        Keys.onShortcutOverride: function(event) {
+                            if (event.key === Qt.Key_Space)
+                                event.accepted = true
+                        }
+                        Keys.onEscapePressed: picker.close()
                         onActiveFocusChanged: {
-                            if (activeFocus && focusedBucket < 0 && root.series.length > 0)
+                            if (!activeFocus) {
+                                picker.close()
+                                return
+                            }
+                            if (focusedBucket < 0 && root.series.length > 0)
                                 focusedBucket = 0
+                        }
+
+                        Popup {
+                            id: picker
+                            objectName: "usageSessionPicker"
+                            parent: chart
+                            property int bucket: -1
+                            property int highlighted: 0
+                            readonly property var rows: root.sortedBucketSessions(bucket)
+                            width: Math.min(300, chart.width)
+                            height: pickerColumn.implicitHeight + topPadding + bottomPadding
+                            padding: 8
+                            modal: false
+                            focus: false
+                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                            x: Math.max(0, Math.min(chart.width - width, root.barCenter(bucket) - width / 2))
+                            y: Math.max(0, root.barTop(bucket) - height - 8)
+                            background: Rectangle {
+                                color: theme.background
+                                border.width: 1
+                                border.color: theme.colors.selection || theme.secondary
+                                radius: theme.radius
+                            }
+                            contentItem: ColumnLayout {
+                                id: pickerColumn
+                                spacing: 6
+
+                                Label {
+                                    objectName: "usageSessionPickerTitle"
+                                    Layout.fillWidth: true
+                                    text: qsTr("%n sessions", "", picker.rows.length)
+                                    color: theme.secondary
+                                    font.pixelSize: 12
+                                }
+
+                                ListView {
+                                    id: pickerList
+                                    objectName: "usageSessionPickerList"
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Math.min(picker.rows.length, 6) * 44
+                                    clip: true
+                                    interactive: picker.rows.length > 6
+                                    model: picker.rows
+                                    delegate: ItemDelegate {
+                                        id: pickerRow
+                                        required property var modelData
+                                        required property int index
+                                        objectName: "usageSessionPickerRow"
+                                        width: ListView.view.width
+                                        height: 44
+                                        leftPadding: 10
+                                        rightPadding: 10
+                                        topPadding: 4
+                                        bottomPadding: 4
+                                        focusPolicy: Qt.NoFocus
+                                        hoverEnabled: true
+                                        highlighted: index === picker.highlighted
+                                        onHoveredChanged: if (hovered) picker.highlighted = index
+                                        onClicked: root.openSession(modelData.id || "")
+                                        background: Rectangle {
+                                            color: pickerRow.highlighted ? root.pickerHoverFill : "transparent"
+                                            Rectangle {
+                                                objectName: "usageSessionPickerMark"
+                                                visible: pickerRow.highlighted
+                                                width: 3
+                                                height: parent.height
+                                                color: theme.foreground
+                                            }
+                                        }
+                                        contentItem: RowLayout {
+                                            spacing: 10
+                                            Rectangle {
+                                                Layout.preferredWidth: 4
+                                                Layout.preferredHeight: 18
+                                                Layout.alignment: Qt.AlignVCenter
+                                                color: root.vendorColor(modelData.provider || "")
+                                            }
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 0
+                                                Label {
+                                                    objectName: "usageSessionPickerName"
+                                                    Layout.fillWidth: true
+                                                    text: backend.providerLabel(modelData.provider || "")
+                                                    color: theme.foreground
+                                                    elide: Text.ElideRight
+                                                }
+                                                Label {
+                                                    objectName: "usageSessionPickerModel"
+                                                    Layout.fillWidth: true
+                                                    text: (modelData.model || "") + "  ·  " + qsTr("%1 calls").arg(Number(modelData.calls || 0))
+                                                    color: theme.secondary
+                                                    font.pixelSize: 12
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+                                            ColumnLayout {
+                                                spacing: 0
+                                                Label {
+                                                    objectName: "usageSessionPickerAmount"
+                                                    Layout.alignment: Qt.AlignRight
+                                                    horizontalAlignment: Text.AlignRight
+                                                    text: root.sessionAmount(modelData)
+                                                    color: theme.foreground
+                                                }
+                                                Label {
+                                                    objectName: "usageSessionPickerTime"
+                                                    Layout.alignment: Qt.AlignRight
+                                                    horizontalAlignment: Text.AlignRight
+                                                    text: Qt.formatDateTime(new Date(Number(modelData.lastMs || 0)), Qt.DefaultLocaleShortDate)
+                                                    color: theme.secondary
+                                                    font.pixelSize: 12
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         Item {
@@ -656,30 +896,33 @@ Item {
                             anchors.bottom: xAxis.top
 
                             MouseArea {
+                                objectName: "usagePlot"
                                 anchors.fill: parent
                                 hoverEnabled: true
+                                cursorShape: root.bucketClickable(chart.focusedBucket) ? Qt.PointingHandCursor : Qt.ArrowCursor
                                 onPositionChanged: {
-                                    var count = root.series.length
-                                    if (count < 1)
-                                        return
-                                    var slot = width / count
-                                    var i = Math.floor(mouseX / Math.max(1, slot))
-                                    chart.focusedBucket = Math.max(0, Math.min(count - 1, i))
+                                    var i = root.bucketAt(mouseX)
+                                    if (i >= 0)
+                                        chart.focusedBucket = i
                                 }
                                 onExited: if (!chart.activeFocus) chart.focusedBucket = -1
-                                onClicked: chart.forceActiveFocus()
+                                onClicked: {
+                                    chart.forceActiveFocus()
+                                    root.activateBucket(root.bucketAt(mouseX))
+                                }
                             }
 
                             Row {
                                 anchors.fill: parent
-                                spacing: 2
+                                spacing: root.columnGap
 
                                 Repeater {
                                     model: root.series
                                     delegate: Item {
                                         required property var modelData
                                         required property int index
-                                        width: Math.max(3, (plotArea.width - Math.max(0, root.series.length - 1) * 2) / Math.max(1, root.series.length))
+                                        objectName: "usageBar"
+                                        width: root.columnWidth()
                                         height: plotArea.height
 
                                         Column {
