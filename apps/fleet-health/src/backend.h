@@ -41,6 +41,18 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantMap sessionDetail READ sessionDetail NOTIFY sessionDetailChanged)
     Q_PROPERTY(QString sessionDetailError READ sessionDetailError NOTIFY sessionDetailChanged)
     Q_PROPERTY(QString sessionDetailDetail READ sessionDetailDetail NOTIFY sessionDetailChanged)
+    Q_PROPERTY(QString mapWindow READ mapWindow WRITE setMapWindow NOTIFY mapChanged)
+    Q_PROPERTY(QStringList mapWindows READ mapWindows CONSTANT)
+    Q_PROPERTY(QVariantMap fleet READ fleet NOTIFY fleetChanged)
+    Q_PROPERTY(QString fleetError READ fleetError NOTIFY fleetChanged)
+    Q_PROPERTY(QString fleetDetail READ fleetDetail NOTIFY fleetChanged)
+    Q_PROPERTY(QVariantMap replay READ replay NOTIFY replayChanged)
+    Q_PROPERTY(QString replayError READ replayError NOTIFY replayChanged)
+    Q_PROPERTY(QString replayDetail READ replayDetail NOTIFY replayChanged)
+    Q_PROPERTY(QString replayIncident READ replayIncident WRITE setReplayIncident NOTIFY replayChanged)
+    Q_PROPERTY(QVariantList replayIncidents READ replayIncidents NOTIFY replayChanged)
+    Q_PROPERTY(int replayCount READ replayCount NOTIFY replayChanged)
+    Q_PROPERTY(int replayCursor READ replayCursor NOTIFY replayChanged)
     Q_PROPERTY(QString iconAssetsDir READ iconAssetsDir CONSTANT)
 
 public:
@@ -77,6 +89,18 @@ public:
     QVariantMap sessionDetail() const { return m_sessionDetail; }
     QString sessionDetailError() const { return m_sessionDetailError; }
     QString sessionDetailDetail() const { return m_sessionDetailDetail; }
+    QString mapWindow() const { return m_mapWindow; }
+    QStringList mapWindows() const { return {QStringLiteral("15m"), QStringLiteral("1h"), QStringLiteral("1d")}; }
+    QVariantMap fleet() const { return m_fleet; }
+    QString fleetError() const { return m_fleetError; }
+    QString fleetDetail() const { return m_fleetDetail; }
+    QVariantMap replay() const { return m_replay; }
+    QString replayError() const { return m_replayError; }
+    QString replayDetail() const { return m_replayDetail; }
+    QString replayIncident() const { return m_replayIncident; }
+    QVariantList replayIncidents() const { return m_replayIncidents; }
+    int replayCount() const { return m_replayCount; }
+    int replayCursor() const { return m_replayCursor; }
     QString iconAssetsDir() const;
 
     void setPage(const QString &page);
@@ -87,6 +111,8 @@ public:
     void setSessionsRange(const QString &range);
     void setSessionsProvider(const QString &provider);
     void setSessionsStatus(const QString &status);
+    void setMapWindow(const QString &window);
+    void setReplayIncident(const QString &name);
 
     Q_INVOKABLE void primaryAction();
     Q_INVOKABLE void reload();
@@ -97,10 +123,15 @@ public:
     Q_INVOKABLE void reloadSessionDetail();
     Q_INVOKABLE void openSession(const QString &id);
     Q_INVOKABLE void closeSession();
+    Q_INVOKABLE void reloadFleet();
+    Q_INVOKABLE void reloadReplay();
+    Q_INVOKABLE void setReplayCursor(int cursor);
     Q_INVOKABLE void applyStatus(const QByteArray &json);
     Q_INVOKABLE void applyUsage(const QByteArray &json);
     Q_INVOKABLE void applySessions(const QByteArray &json);
     Q_INVOKABLE void applySessionDetail(const QByteArray &json);
+    Q_INVOKABLE void applyFleet(const QByteArray &json);
+    Q_INVOKABLE void applyReplay(const QByteArray &json);
     Q_INVOKABLE QStringList iconCandidates(const QString &iconId, bool lightSurface) const;
     Q_INVOKABLE QString providerLabel(const QString &provider) const;
     Q_INVOKABLE QString sessionStatusLabel(const QString &status) const;
@@ -111,6 +142,9 @@ signals:
     void usageChanged();
     void sessionsChanged();
     void sessionDetailChanged();
+    void mapChanged();
+    void fleetChanged();
+    void replayChanged();
 
 private:
     void fail(const QString &error, const QString &detail);
@@ -121,6 +155,8 @@ private:
     void failUsage(const QString &error, const QString &detail);
     void failSessions(const QString &error, const QString &detail);
     void failSessionDetail(const QString &error, const QString &detail);
+    void failFleet(const QString &error, const QString &detail);
+    void failReplay(const QString &error, const QString &detail);
     void refreshUsageProviderChoices();
     void refreshSessionsChoices();
 
@@ -129,6 +165,8 @@ private:
     QProcess m_usageProcess;
     QProcess m_sessionsProcess;
     QProcess m_sessionDetailProcess;
+    QProcess m_fleetProcess;
+    QProcess m_replayProcess;
     bool m_failedToStart = false;
     bool m_reloadQueued = false;
     bool m_switchFailedToStart = false;
@@ -136,10 +174,16 @@ private:
     bool m_usageFailedToStart = false;
     bool m_sessionsFailedToStart = false;
     bool m_sessionDetailFailedToStart = false;
+    bool m_fleetFailedToStart = false;
+    bool m_replayFailedToStart = false;
     int m_sessionsEpoch = 0;
     int m_sessionsRunningEpoch = 0;
     int m_sessionDetailEpoch = 0;
     int m_sessionDetailRunningEpoch = 0;
+    int m_fleetEpoch = 0;
+    int m_fleetRunningEpoch = 0;
+    int m_replayEpoch = 0;
+    int m_replayRunningEpoch = 0;
     QString m_program;
     QString m_summary;
     QString m_error;
@@ -171,4 +215,16 @@ private:
     QString m_sessionDetailError;
     QString m_sessionDetailDetail;
     qint64 m_sessionsNowMs = 0;
+    QString m_mapWindow = QStringLiteral("15m");
+    QVariantMap m_fleet;
+    QString m_fleetError;
+    QString m_fleetDetail;
+    QVariantMap m_replay;
+    QString m_replayError;
+    QString m_replayDetail;
+    QString m_replayIncident;
+    QVariantList m_replayIncidents;
+    int m_replayCount = 0;
+    int m_replayCursor = 0;
+    int m_replayRequestedCursor = -1;
 };

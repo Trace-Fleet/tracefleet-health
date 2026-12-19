@@ -185,6 +185,54 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
         }
         applySessionDetail(out);
     });
+
+    connect(&m_fleetProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        if (m_fleetRunningEpoch != m_fleetEpoch)
+            return;
+        m_fleetFailedToStart = true;
+        failFleet(tr("Could not read the fleet."), m_fleetProcess.errorString());
+    });
+    connect(&m_fleetProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        if (m_fleetRunningEpoch != m_fleetEpoch)
+            return;
+        if (m_fleetFailedToStart) {
+            m_fleetFailedToStart = false;
+            return;
+        }
+        const QByteArray out = m_fleetProcess.readAllStandardOutput();
+        const QByteArray err = m_fleetProcess.readAllStandardError();
+        if (status != QProcess::NormalExit || code != 0) {
+            failFleet(tr("Could not read the fleet."), QString::fromUtf8(err.isEmpty() ? out : err).trimmed());
+            return;
+        }
+        applyFleet(out);
+    });
+
+    connect(&m_replayProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        if (m_replayRunningEpoch != m_replayEpoch)
+            return;
+        m_replayFailedToStart = true;
+        failReplay(tr("Could not replay the fleet."), m_replayProcess.errorString());
+    });
+    connect(&m_replayProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        if (m_replayRunningEpoch != m_replayEpoch)
+            return;
+        if (m_replayFailedToStart) {
+            m_replayFailedToStart = false;
+            return;
+        }
+        const QByteArray out = m_replayProcess.readAllStandardOutput();
+        const QByteArray err = m_replayProcess.readAllStandardError();
+        if (status != QProcess::NormalExit || code != 0) {
+            failReplay(tr("Could not replay the fleet."), QString::fromUtf8(err.isEmpty() ? out : err).trimmed());
+            return;
+        }
+        applyReplay(out);
+    });
 }
 
 Backend::~Backend() {
@@ -193,6 +241,16 @@ Backend::~Backend() {
     m_usageProcess.disconnect();
     m_sessionsProcess.disconnect();
     m_sessionDetailProcess.disconnect();
+    m_fleetProcess.disconnect();
+    m_replayProcess.disconnect();
+    if (m_fleetProcess.state() != QProcess::NotRunning) {
+        m_fleetProcess.kill();
+        m_fleetProcess.waitForFinished(1000);
+    }
+    if (m_replayProcess.state() != QProcess::NotRunning) {
+        m_replayProcess.kill();
+        m_replayProcess.waitForFinished(1000);
+    }
     if (m_process.state() != QProcess::NotRunning) {
         m_process.kill();
         m_process.waitForFinished(1000);
@@ -233,6 +291,10 @@ void Backend::setPage(const QString &page) {
         next = QStringLiteral("usage");
     else if (page == QLatin1String("sessions"))
         next = QStringLiteral("sessions");
+    else if (page == QLatin1String("fleet"))
+        next = QStringLiteral("fleet");
+    else if (page == QLatin1String("replay"))
+        next = QStringLiteral("replay");
     if (m_page == next)
         return;
     if (m_page == QLatin1String("sessions") && next != QLatin1String("sessions"))
@@ -306,7 +368,11 @@ void Backend::primaryAction() {
             reloadSessionDetail();
         else
             reloadSessions();
-    } else
+    } else if (m_page == QLatin1String("fleet"))
+        reloadFleet();
+    else if (m_page == QLatin1String("replay"))
+        reloadReplay();
+    else
         reload();
 }
 
@@ -674,4 +740,109 @@ void Backend::applySessionDetail(const QByteArray &json) {
     m_sessionDetailError.clear();
     m_sessionDetailDetail.clear();
     emit sessionDetailChanged();
+}
+
+void Backend::setMapWindow(const QString &window) {
+    if (!mapWindows().contains(window) || m_mapWindow == window)
+        return;
+    m_mapWindow = window;
+    emit mapChanged();
+    if (m_page == QLatin1String("fleet"))
+        reloadFleet();
+    else if (m_page == QLatin1String("replay"))
+        reloadReplay();
+}
+
+void Backend::setReplayIncident(const QString &name) {
+    if (m_replayIncident == name)
+        return;
+    m_replayIncident = name;
+    m_replayRequestedCursor = -1;
+    emit replayChanged();
+    reloadReplay();
+}
+
+void Backend::reloadFleet() {
+    const int epoch = ++m_fleetEpoch;
+    if (m_fleetProcess.state() != QProcess::NotRunning) {
+        m_fleetProcess.kill();
+        m_fleetProcess.waitForFinished(1000);
+    }
+    if (epoch != m_fleetEpoch)
+        return;
+    m_fleetFailedToStart = false;
+    m_fleetRunningEpoch = epoch;
+    m_fleetProcess.start(m_program, {"fleet", "--json", "--window", m_mapWindow});
+}
+
+void Backend::reloadReplay() {
+    const int epoch = ++m_replayEpoch;
+    if (m_replayProcess.state() != QProcess::NotRunning) {
+        m_replayProcess.kill();
+        m_replayProcess.waitForFinished(1000);
+    }
+    if (epoch != m_replayEpoch)
+        return;
+    m_replayFailedToStart = false;
+    m_replayRunningEpoch = epoch;
+    QStringList args{"replay", "--window", m_mapWindow};
+    if (!m_replayIncident.isEmpty())
+        args << "--incident" << m_replayIncident;
+    if (m_replayRequestedCursor >= 0)
+        args << "--cursor" << QString::number(m_replayRequestedCursor);
+    m_replayProcess.start(m_program, args);
+}
+
+void Backend::setReplayCursor(int cursor) {
+    const int requested = cursor < 0 ? 0 : cursor >= m_replayCount ? -1 : cursor;
+    if (requested == m_replayRequestedCursor)
+        return;
+    m_replayRequestedCursor = requested;
+    reloadReplay();
+}
+
+void Backend::applyFleet(const QByteArray &json) {
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(json, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+        failFleet(tr("The fleet was not JSON."), parseError.errorString());
+        return;
+    }
+    m_fleet = document.object().toVariantMap();
+    m_fleetError.clear();
+    m_fleetDetail.clear();
+    emit fleetChanged();
+}
+
+void Backend::applyReplay(const QByteArray &json) {
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(json, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+        failReplay(tr("The replay was not JSON."), parseError.errorString());
+        return;
+    }
+    const QJsonObject object = document.object();
+    m_replay = object.toVariantMap();
+    m_replayCount = object.value(QStringLiteral("range")).toObject().value(QStringLiteral("count")).toInt();
+    m_replayCursor = object.value(QStringLiteral("cursor")).toInt();
+    m_replayIncidents = object.value(QStringLiteral("incidents")).toArray().toVariantList();
+    m_replayError.clear();
+    m_replayDetail.clear();
+    emit replayChanged();
+}
+
+void Backend::failFleet(const QString &error, const QString &detail) {
+    m_fleetError = error;
+    m_fleetDetail = detail;
+    m_fleet.clear();
+    emit fleetChanged();
+}
+
+void Backend::failReplay(const QString &error, const QString &detail) {
+    m_replayError = error;
+    m_replayDetail = detail;
+    m_replay.clear();
+    m_replayCount = 0;
+    m_replayCursor = 0;
+    emit replayChanged();
 }

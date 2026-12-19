@@ -82,7 +82,20 @@ SOFTWARE.
 
 ## Prior art / inspiration (no code used)
 
-Listed in `HANDOFF.md` for evaluation. No file or code from any of them is in this tree. Record each one here, with the snapshot compared and its license, before borrowing anything.
+Evaluated for Build order step 10 (live fleet map and replay scrubber) from the list in `HANDOFF.md`. Each row names the repository, the license as published, the default-branch commit that was read, and the decision. No file, function or asset from any of them is in this tree. Every decision is "ideas only" or "not adopted", so nothing needs a copied-code attribution. The snapshots were read on 2026-12-18.
+
+| Project | Repository | License | Snapshot | Decision |
+| --- | --- | --- | --- | --- |
+| otel-tui | [ymtdzzz/otel-tui](https://github.com/ymtdzzz/otel-tui) | Apache-2.0 | `d237d45` | Ideas only. A terminal trace list is a different job from the fleet map, which reads the shared engine. |
+| otelite | [planetf1/otelite](https://github.com/planetf1/otelite) | Apache-2.0 text, not detected by GitHub (`NOASSERTION`) | `eda0a18` | Ideas only. One local page with a silent model rename is already in `brain/plans/one-app/overview.md`. The license is unclear to GitHub, so no code is taken. |
+| otel-desktop-viewer | [CtrlSpice/otel-desktop-viewer](https://github.com/CtrlSpice/otel-desktop-viewer) | Apache-2.0 | `f3af2b3` | Ideas only. The Qt window keeps its own palette and its own store. |
+| otel-viewer | [stivio00/otel-viewer](https://github.com/stivio00/otel-viewer) | Apache-2.0 | `778ea50` | Not adopted. A DuckDB store and a Tauri shell would be a second store and a second UI stack. The store stays `calls.jsonl`. |
+| ArgusLM | [bluet/arguslm](https://github.com/bluet/arguslm) | Apache-2.0 | `52bccf8` | Ideas only. Uptime and latency per provider are already in the health engine. Probes stay opt-in canaries (`docs/canary.md`). |
+| llmprobe | [Jwrede/llmprobe](https://github.com/Jwrede/llmprobe) | MIT | `3dc0a02` | Ideas only. A probe that runs only on an idle baseline is a canary idea, and canaries stay opt-in and budgeted. |
+| agent-observability | not located | not applicable | not applicable | Not located. No repository matching "record once, replay offline" turned up in GitHub search. The replay here is designed in `packages/health/src/replay.js` and cites no outside project. Ryan may name a repository to check. |
+| ai-usagebar | [akitaonrails/ai-usagebar](https://github.com/akitaonrails/ai-usagebar) | MIT | `2268d40` | Ideas only. Limits read from Omarchy first, as `usage` already does. |
+| clauchy | [jesusrobot0/clauchy](https://github.com/jesusrobot0/clauchy) | MIT | `8fe0d28` | Ideas only. The bar dot opens the app, as in `brain/plans/one-app/overview.md`. |
+| waybar-ai-usage | [NihilDigit/waybar-ai-usage](https://github.com/NihilDigit/waybar-ai-usage) | MIT | `864b18b` | Ideas only. The bar stays one Omarchy module, not one module per vendor. |
 
 ## Dependencies
 

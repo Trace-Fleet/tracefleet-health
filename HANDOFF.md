@@ -20,7 +20,7 @@ Spot when an AI provider the fleet depends on degrades, explain each incident, a
 7. Fleet Health Session timeline (click a session for its waterfall). In progress (#36).
 8. Health panel: a single bar dot, provider cards, and each provider's own status note. Done. Failing rows, cards, and status notes are highlighted in warning (amber) or urgent (red) colours. The shared engine (`packages/health/src/view.js`) decides the severity, and the Omarchy QML paints it with a contrast check (see `brain/codebase/failure-highlight.md`).
 9. Codex and Gemini polish, canary runs, and the flight recorder. Done. Gemini CLI telemetry is installed and normalised from documented event shapes (`brain/codebase/gemini-cli-otlp.md`). Codex treats `exporter = "none"` as absent, so the fanout exporter is installed. Canary runs are opt-in, budgeted and recorded as `canary` rows (`docs/canary.md`). The collector's flight recorder freezes scrubbed snapshots at mode `0600` (`docs/flight-recorder.md`). Open items: Gemini fixtures are documented, not captured from a live CLI; the local Codex is 0.179.0 and fixtures cover 0.175.0 and 0.177.4; `trace_exporter` is not in the Codex docs read for this step; canary spend is not in Usage.
-10. Live fleet map and replay scrubber.
+10. Live fleet map and replay scrubber. Done. `tracefleet-health fleet` (text, `--json`, `--watch`) and `tracefleet-health replay` (JSON, `--text`) read one engine, and the Fleet Health window has a Fleet tab and a Replay tab. Replay scrubs the store and the flight-recorder snapshots, by window or by incident. Prior art was evaluated in `NOTICE.md`. See `docs/fleet-map.md`.
 
 ## Health signals
 - Latency and time to first token per model.
@@ -58,7 +58,7 @@ Spot when an AI provider the fleet depends on degrades, explain each incident, a
 - Each CLI's telemetry format changes; pin a fixture test per version.
 
 ## Prior art to evaluate
-Record each one in `NOTICE.md` before borrowing anything.
+Evaluated for step 10 and recorded in the table in `NOTICE.md`. Every decision is ideas only or not adopted, and no code is copied.
 - otel-tui (terminal OpenTelemetry viewer), otelite and otel-desktop-viewer (single-binary receivers), otel-viewer (collector, DuckDB and UI in one Tauri window).
 - ArgusLM and llmprobe (synthetic provider probes).
 - agent-observability (record once, replay offline).

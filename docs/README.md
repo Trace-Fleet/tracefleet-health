@@ -7,5 +7,6 @@ tracefleet-health watches the AI tools you use and tells you when one of them ge
 - [Preferred provider](preferred-provider.md): the file Tracefleet's chief-of-staff reads after you confirm a switch.
 - [Canary runs](canary.md): optional scheduled test prompts per provider, with a daily budget.
 - [Flight recorder](flight-recorder.md): the recent calls frozen to disk on a crash, an error spike, a red provider, a token burn, or a signal.
+- [Fleet map and replay](fleet-map.md): the live map of every provider, its sessions and recent calls, and the replay that scrubs the history back to any time or incident.
 - [FAQ](faq.md): short answers to common questions.
 - [Troubleshooting](troubleshooting.md): fixes for a provider that does not report, a missing command, and other problems.

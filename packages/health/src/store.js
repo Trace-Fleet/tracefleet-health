@@ -15,6 +15,10 @@ export function parseCall(line) {
   } catch {
     return null;
   }
+  return parseCallRecord(raw);
+}
+
+export function parseCallRecord(raw) {
   if (raw === null || typeof raw !== "object") return null;
   const atMs = Date.parse(raw.at);
   const durationMs = finiteOrNull(raw.durationMs);

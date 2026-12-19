@@ -57,3 +57,31 @@ test("community docs exist", () => {
     assert.equal(read(path).length > 0, true, path);
   }
 });
+
+test("NOTICE records each prior-art project with its license and decision", () => {
+  const rows = [
+    ["otel-tui", "Apache-2.0", "Ideas only"],
+    ["otelite", "Apache-2.0 text", "Ideas only"],
+    ["otel-desktop-viewer", "Apache-2.0", "Ideas only"],
+    ["otel-viewer", "Apache-2.0", "Not adopted"],
+    ["ArgusLM", "Apache-2.0", "Ideas only"],
+    ["llmprobe", "MIT", "Ideas only"],
+    ["agent-observability", "Not located", "Not located"],
+    ["ai-usagebar", "MIT", "Ideas only"],
+    ["clauchy", "MIT", "Ideas only"],
+    ["waybar-ai-usage", "MIT", "Ideas only"],
+  ];
+  const table = read("NOTICE.md").split("\n").filter((line) => line.startsWith("| "));
+  for (const [name, license, decision] of rows) {
+    const row = table.find((line) => line.startsWith(`| ${name} |`));
+    assert.ok(row, `NOTICE.md has no prior-art row for ${name}`);
+    assert.ok(row.includes(license), `${name} row lacks its license ${license}`);
+    assert.ok(row.includes(decision), `${name} row lacks its decision ${decision}`);
+  }
+});
+
+test("HANDOFF marks build order step 10 done and points prior art at NOTICE", () => {
+  const text = read("HANDOFF.md");
+  assert.match(text, /^10\. Live fleet map and replay scrubber\. Done\./m);
+  assert.match(text, /## Prior art to evaluate\n[^#]*NOTICE\.md/);
+});
