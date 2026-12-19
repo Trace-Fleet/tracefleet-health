@@ -55,6 +55,8 @@ function providerConfig(id, value) {
 
 export function canaryConfigFrom(raw) {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) fail("canary.json must be a JSON object.");
+  const unknown = Object.keys(raw).filter((key) => !Object.hasOwn(CANARY_DEFAULTS, key));
+  if (unknown.length > 0) fail(`canary.json has unknown keys: ${unknown.join(", ")}.`);
   const config = { ...CANARY_DEFAULTS, ...raw };
   if (typeof config.enabled !== "boolean") fail("canary.json enabled must be true or false.");
   for (const [key, [min, max]] of Object.entries(LIMITS)) {

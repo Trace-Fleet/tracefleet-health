@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
-import { mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -149,6 +149,40 @@ test("a provider turning red freezes on the transition, not on every red call", 
   at(12_000, { ok: false });
   snapshots = await snapshotsIn(dir);
   assert.deepEqual(snapshots.map((s) => s.body.reason), ["red_provider", "red_provider"]);
+});
+
+test("a red episode that starts during the cooldown is frozen once the cooldown ends", async () => {
+  const { at, dir } = await recorderIn({ ...POLICY, spikeErrors: 999, cooldownMs: 10_000 });
+  at(0, { ok: false });
+  at(1000, { ok: false });
+  at(2000, { ok: false });
+  for (let i = 0; i < 3; i++) at(3000 + i * 1000, { ok: true });
+  at(6000, { ok: false });
+  at(7000, { ok: false });
+  at(8000, { ok: false });
+  assert.deepEqual((await snapshotsIn(dir)).map((s) => s.body.frozenAt), [new Date(T0 + 2000).toISOString()]);
+  at(12_000, { ok: false });
+  const snapshots = await snapshotsIn(dir);
+  assert.deepEqual(snapshots.map((s) => s.body.frozenAt), [new Date(T0 + 2000).toISOString(), new Date(T0 + 12_000).toISOString()]);
+  assert.deepEqual(snapshots.map((s) => s.body.reason), ["red_provider", "red_provider"]);
+});
+
+test("a failed snapshot does not start the cooldown, so the next trigger writes", async () => {
+  const dir = join(await mkdtemp(join(tmpdir(), "tfh-flight-retry-")), "flight");
+  await writeFile(dir, "");
+  const reports = [];
+  const recorder = createFlightRecorder({
+    dir,
+    policy: { ...POLICY, redMinCalls: 999 },
+    now: () => T0,
+    report: (message) => reports.push(message),
+  });
+  recorder.record(call({ ok: false }));
+  recorder.record(call({ ok: false }));
+  assert.match(reports.at(-1), /could not write a error_spike snapshot/);
+  await rm(dir);
+  recorder.record(call({ ok: false }));
+  assert.deepEqual((await snapshotsIn(dir)).map((s) => s.body.reason), ["error_spike"]);
 });
 
 test("a red provider on another provider's calls does not count against this one", async () => {

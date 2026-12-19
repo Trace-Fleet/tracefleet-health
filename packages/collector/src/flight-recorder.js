@@ -85,7 +85,7 @@ export function createFlightRecorder({
 }) {
   const slots = new Array(policy.capacity);
   const lastFrozenMs = new Map();
-  const redProviders = new Set();
+  const redCaptured = new Set();
   let next = 0;
   let size = 0;
 
@@ -119,13 +119,18 @@ export function createFlightRecorder({
     if (tokens >= policy.tokenBurnTokens) {
       fired.push(["token_burn", { tokens, windowMs: policy.tokenBurnWindowMs }]);
     }
-    const health = providerRed(calls, call.provider);
-    if (!health.red) redProviders.delete(call.provider);
-    else if (!redProviders.has(call.provider)) {
-      redProviders.add(call.provider);
-      fired.push(["red_provider", { provider: call.provider, errorRate: health.errorRate, calls: health.calls }]);
-    }
     return fired;
+  }
+
+  function watchRed(call, calls) {
+    const health = providerRed(calls, call.provider);
+    if (!health.red) {
+      redCaptured.delete(call.provider);
+      return;
+    }
+    if (redCaptured.has(call.provider)) return;
+    const details = { provider: call.provider, errorRate: health.errorRate, calls: health.calls };
+    if (freezeAutomatically("red_provider", details) !== null) redCaptured.add(call.provider);
   }
 
   function freeze(reason, details = {}) {
@@ -155,8 +160,9 @@ export function createFlightRecorder({
     const last = lastFrozenMs.get(reason);
     const nowMs = now();
     if (last !== undefined && nowMs - last < policy.cooldownMs) return null;
-    lastFrozenMs.set(reason, nowMs);
-    return freeze(reason, details);
+    const path = freeze(reason, details);
+    if (path !== null) lastFrozenMs.set(reason, nowMs);
+    return path;
   }
 
   function record(call) {
@@ -164,7 +170,9 @@ export function createFlightRecorder({
     slots[next] = entry;
     next = (next + 1) % policy.capacity;
     size = Math.min(size + 1, policy.capacity);
-    for (const [reason, details] of automaticTriggers(entry, recent())) freezeAutomatically(reason, details);
+    const calls = recent();
+    for (const [reason, details] of automaticTriggers(entry, calls)) freezeAutomatically(reason, details);
+    watchRed(entry, calls);
   }
 
   return { record, freeze, recent };

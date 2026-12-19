@@ -12,7 +12,7 @@ The flight recorder keeps the last 500 calls the collector received, in memory. 
 | `token_burn` | At least 20 million input and output tokens land within 10 minutes. |
 | `manual` | You send `SIGUSR2` to the collector process. |
 
-The three automatic triggers wait 10 minutes after each freeze before they can fire again. The `crash` and `manual` triggers never wait.
+The three automatic triggers wait 10 minutes after each successful freeze before they can fire again. The `crash` and `manual` triggers never wait. A provider that is still red after its cooldown has ended is frozen on the next call that shows it red. If a snapshot cannot be written, the recorder reports the error and tries again on the next matching call.
 
 To freeze one now:
 

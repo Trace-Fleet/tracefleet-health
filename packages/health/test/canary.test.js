@@ -95,6 +95,7 @@ test("canary is off by default: a missing canary.json sends nothing even when ke
 test("canary.json validation names the field that is wrong", () => {
   const rejects = (raw, pattern) => assert.throws(() => canaryConfigFrom(raw), (error) => error instanceof InvalidCanaryConfig && pattern.test(error.message), pattern.source);
   rejects({ enabled: "yes" }, /enabled must be true or false/);
+  rejects({ enabled: true, maxCa: 2 }, /unknown keys: maxCa/);
   rejects({ maxTokens: 0 }, /maxTokens must be a whole number from 1 to 64/);
   rejects({ intervalMinutes: 1 }, /intervalMinutes must be/);
   rejects({ timeoutMs: 10 }, /timeoutMs must be/);
