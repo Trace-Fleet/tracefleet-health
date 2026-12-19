@@ -331,10 +331,12 @@ QStringList boardContrastProblems(const QString &name, const QByteArray &toml) {
             {"id":"openai","name":"Codex","state":"failing","pill":"Failing","maker":"OpenAI","model":"gpt-5.5","sentence":"All 3 calls failed.","hint":"Claude is working normally.","status":"OpenAI status: degraded since 8:05.","metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now","severity":{"errorRate":"urgent","slow":null}},"switchTo":[{"id":"anthropic","name":"Claude"}]},
             {"id":"xai","name":"Grok","state":"slower","pill":"Slower than usual","sentence":"Slow replies take 2.1 s, normally 1.0 s.","metrics":{"calls":5,"errorRate":"0%","median":"2.1 s","slow":"2.1 s","lastSeen":"just now","severity":{"errorRate":null,"slow":"warning"}},"switchTo":[{"id":"anthropic","name":"Claude"}]},
             {"id":"google","name":"Gemini","state":"learning","pill":"Still learning","sentence":"Replies take 0.9 s.","learning":{"text":"Seen 4 of 20 successful calls"},"metrics":{"calls":4,"errorRate":"0%","median":"0.9 s","slow":"0.9 s","lastSeen":null}},
-            {"id":"anthropic","name":"Claude","state":"normal","pill":"Normal","sentence":"Replies take 1.0 s, normally 1.0 s.","metrics":{"calls":10,"errorRate":"0%","median":"1.0 s","slow":"1.0 s","lastSeen":"just now"}}
+            {"id":"anthropic","name":"Claude","state":"normal","pill":"Normal","sentence":"Replies take 1.0 s, normally 1.0 s.","metrics":{"calls":10,"errorRate":"0%","median":"1.0 s","slow":"1.0 s","lastSeen":"just now"}},
+            {"id":"mistral","name":"Mistral","maker":"Mistral","state":"idle","pill":"Idle","sentence":"No calls in the last 15 minutes.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":"2 d ago"}},
+            {"id":"cohere","name":"Cohere","maker":"Cohere","state":"notReporting","pill":"Not reporting","sentence":"No calls in the last 7 days.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":null}}
         ]
     })");
-    for (int i = 0; i < 40 && items(window->contentItem(), "providerCard").size() < 4; ++i)
+    for (int i = 0; i < 40 && items(window->contentItem(), "providerCard").size() < 6; ++i)
         QTest::qWait(25);
     check({"summary", "preference", "window15m", "window1h", "window1d", "boardTab", "usageTab", "sessionsTab",
            "refreshButton", "clearPreference", "providerName", "providerSubtitle", "providerPill", "providerSentence",
@@ -349,7 +351,8 @@ QStringList boardContrastProblems(const QString &name, const QByteArray &toml) {
         if (!found)
             problems << name + " missing metric " + label;
     }
-    for (const QString &pill : {QString("Failing"), QString("Slower than usual"), QString("Still learning"), QString("Normal")}) {
+    for (const QString &pill : {QString("Failing"), QString("Slower than usual"), QString("Still learning"), QString("Normal"),
+                                QString("Idle"), QString("Not reporting")}) {
         bool found = false;
         for (auto *badge : items(window->contentItem(), "providerPill"))
             if (badge->isVisible() && badge->property("text").toString() == pill)
@@ -467,6 +470,38 @@ QByteArray fleetPayload() {
     })";
 }
 
+// Codex has calls in the last 7 days but none in the window, so it is Idle. Gemini has none in 7 days, so it is Not reporting.
+QByteArray idleStatusPayload() {
+    return R"({
+        "summary":"0 of 2 providers normal, 1 idle, 1 not reporting",
+        "providers":[
+            {"id":"openai","name":"Codex","maker":"OpenAI","model":"gpt-5.5","state":"idle","pill":"Idle","sentence":"No calls in the last 15 minutes.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":"2 d ago"}},
+            {"id":"google","name":"Gemini","maker":"Google","state":"notReporting","pill":"Not reporting","sentence":"No calls in the last 7 days.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":null}}
+        ]
+    })";
+}
+
+QByteArray fleetIdlePayload() {
+    return R"({
+        "at":"2026-12-18T10:00:00.000Z","window":"15m","demo":false,
+        "title":"Fleet","summary":"0 of 2 providers normal, 1 idle, 1 not reporting",
+        "state":"idle","severity":null,"dot":{"color":"muted","hollow":false},
+        "totals":{"calls":0,"errors":0},
+        "providers":[
+            {"id":"openai","name":"Codex","maker":"OpenAI","model":"gpt-5.5","state":"idle","pill":"Idle",
+             "dot":{"color":"muted","hollow":false},"sentence":"No calls in the last 15 minutes.","hint":null,
+             "status":null,"learning":null,"activeSessions":0,
+             "metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":"2 d ago"}},
+            {"id":"google","name":"Gemini","maker":"Google","model":"","state":"notReporting","pill":"Not reporting",
+             "dot":{"color":"muted","hollow":false},"sentence":"No calls in the last 7 days.","hint":null,
+             "status":null,"learning":null,"activeSessions":0,
+             "metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":null}}
+        ],
+        "sessions":{"counts":{"running":0,"stuck":0,"finished":0,"failed":0},"activeCount":0,"active":[]},
+        "activity":[]
+    })";
+}
+
 // A replay as `tracefleet-health replay` answers it, around the given fleet map.
 QByteArray replayPayload(const QByteArray &fleet, int count, int cursor) {
     QJsonObject range;
@@ -565,6 +600,19 @@ QStringList fleetContrastProblems(const QString &name, const QByteArray &toml) {
             problems << name + " fleet rail " + id + " is under 3:1";
     }
     for (const QString &pill : {QString("Failing"), QString("Slower than usual"), QString("Still learning"), QString("Normal")}) {
+        bool found = false;
+        for (auto *badge : items(window->contentItem(), "fleetPill"))
+            if (effectivelyVisible(badge) && badge->property("text").toString() == pill)
+                found = true;
+        if (!found)
+            problems << name + " missing fleet pill " + pill;
+    }
+
+    backend.applyFleet(fleetIdlePayload());
+    for (int i = 0; i < 40 && items(window->contentItem(), "fleetProvider").size() < 2; ++i)
+        QTest::qWait(25);
+    check({"fleetSummary", "fleetProviderName", "fleetPill", "fleetSentence", "fleetMetricLabel", "fleetMetricValue"});
+    for (const QString &pill : {QString("Idle"), QString("Not reporting")}) {
         bool found = false;
         for (auto *badge : items(window->contentItem(), "fleetPill"))
             if (effectivelyVisible(badge) && badge->property("text").toString() == pill)
@@ -944,6 +992,8 @@ private slots:
         QCOMPARE(backend.providers().at(0).toMap().value("name").toString(), QString("Claude"));
         backend.applyStatus(R"({"summary":"next","providers":[{"name":"Gemini","pill":"Not reporting","sentence":"None."}]})");
         QCOMPARE(backend.summary(), QString("next"));
+        QCOMPARE(backend.providers().at(0).toMap().value("state").toString(), QString("notReporting"));
+        backend.applyStatus(R"({"summary":"idle","providers":[{"name":"Codex","pill":"Idle","sentence":"None."}]})");
         QCOMPARE(backend.providers().at(0).toMap().value("state").toString(), QString("idle"));
     }
 
@@ -1475,6 +1525,7 @@ private slots:
         QCOMPARE(theme.statusInk("failing"), QColor("#f7768e"));
         QCOMPARE(theme.statusInk("learning"), theme.foreground());
         QCOMPARE(theme.statusInk("idle"), theme.foreground());
+        QCOMPARE(theme.statusInk("notReporting"), theme.foreground());
         QCOMPARE(theme.severityInk("warning"), theme.statusInk("slower"));
         QCOMPARE(theme.severityInk("urgent"), theme.statusInk("failing"));
         QCOMPARE(theme.severityInk(""), theme.foreground());
@@ -1737,8 +1788,8 @@ private slots:
             "providers":[
                 {"id":"anthropic","name":"Claude","state":"learning","pill":"Still learning","sentence":"No calls in the last 15 minutes.","learning":{"text":"Seen 4 of 20 successful calls"},"metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":null}},
                 {"id":"xai","name":"Grok","state":"learning","pill":"Still learning","sentence":"No calls in the last 15 minutes.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":"2 d ago"}},
-                {"id":"openai","name":"Codex","state":"idle","pill":"Not reporting","sentence":"No calls in the last 15 minutes.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":null}},
-                {"id":"google","name":"Gemini","state":"idle","pill":"Not reporting","sentence":"No calls in the last 15 minutes.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":null}}
+                {"id":"openai","name":"Codex","state":"idle","pill":"Idle","sentence":"No calls in the last 15 minutes.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":null}},
+                {"id":"google","name":"Gemini","state":"notReporting","pill":"Not reporting","sentence":"No calls in the last 7 days.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":null}}
             ]
         })");
         QTRY_COMPARE(items(window->contentItem(), "providerCard").size(), 4);
@@ -1845,6 +1896,71 @@ private slots:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
         qunsetenv("FLEET_HEALTH_BIN");
+    }
+
+    void idleAndNotReportingCardsSayWhichTheyAre() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/language", "en\n"));
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+
+        backend.applyStatus(idleStatusPayload());
+        QTRY_COMPARE(items(window->contentItem(), "providerCard").size(), 2);
+        QHash<QString, QColor> inkByPill;
+        for (auto *pill : items(window->contentItem(), "providerPill"))
+            if (effectivelyVisible(pill))
+                inkByPill.insert(pill->property("text").toString(), pill->property("color").value<QColor>());
+        QCOMPARE(inkByPill.size(), 2);
+        QCOMPARE(inkByPill.value("Idle"), theme.statusInk("idle"));
+        QCOMPARE(inkByPill.value("Not reporting"), theme.statusInk("notReporting"));
+        QStringList sentences;
+        for (auto *sentence : items(window->contentItem(), "providerSentence"))
+            sentences << sentence->property("text").toString();
+        QCOMPARE(sentences, QStringList({"No calls in the last 15 minutes.", "No calls in the last 7 days."}));
+
+        backend.setPage("fleet");
+        backend.applyFleet(fleetIdlePayload());
+        QTRY_COMPARE(items(window->contentItem(), "fleetProvider").size(), 2);
+        QStringList fleetPills;
+        for (auto *pill : items(window->contentItem(), "fleetPill"))
+            if (effectivelyVisible(pill))
+                fleetPills << pill->property("text").toString();
+        QCOMPARE(fleetPills, QStringList({"Idle", "Not reporting"}));
+    }
+
+    void idleAndNotReportingPillsAreTranslated() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/language", "da\n"));
+        Translator translator(dir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+
+        backend.applyStatus(idleStatusPayload());
+        QTRY_COMPARE(items(window->contentItem(), "providerCard").size(), 2);
+        QStringList pills;
+        for (auto *pill : items(window->contentItem(), "providerPill"))
+            if (effectivelyVisible(pill))
+                pills << pill->property("text").toString();
+        QCOMPARE(pills, QStringList({"Inaktiv", "Rapporterer ikke"}));
+
+        backend.setPage("fleet");
+        backend.applyFleet(fleetIdlePayload());
+        QTRY_COMPARE(items(window->contentItem(), "fleetProvider").size(), 2);
+        QStringList fleetPills;
+        for (auto *pill : items(window->contentItem(), "fleetPill"))
+            if (effectivelyVisible(pill))
+                fleetPills << pill->property("text").toString();
+        QCOMPARE(fleetPills, QStringList({"Inaktiv", "Rapporterer ikke"}));
     }
 
     void boardRailFollowsTheLeadingEdge() {
@@ -3033,8 +3149,8 @@ private slots:
                              {"costUsd", 0.01}, {"sessionId", QJsonValue()}, {"canary", false}};
             store += QJsonDocument(call).toJson(QJsonDocument::Compact) + "\n";
         };
-        // Gemini fails half an hour ago, so it is failing at 1h and 1d and still learning at 15m. Sorted worst first
-        // it would lead the 1h map and follow Codex at 15m.
+        // Gemini fails half an hour ago, so it is failing at 1h and 1d. At 15m it has calls in the last 7 days but none
+        // in the window, so it is idle. Its order does not change with the state.
         for (int i = 0; i < 5; ++i)
             add("google", "gemini-4-neon", false, 30 * 60000 + i * 1000);
         for (int i = 0; i < 5; ++i)
@@ -3073,7 +3189,7 @@ private slots:
                 if (provider.toMap().value("id").toString() == "google")
                     states << provider.toMap().value("state").toString();
         }
-        QCOMPARE(states, QStringList({"learning", "failing", "failing", "learning"}));
+        QCOMPARE(states, QStringList({"idle", "failing", "failing", "idle"}));
     }
 
     void fleetMetricsLineUpAndClearTheScrollBar() {

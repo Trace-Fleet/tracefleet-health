@@ -4,9 +4,13 @@
 
 At least one provider is still learning. tracefleet-health needs 20 successful calls from a provider in the last 7 days before it can say what normal looks like. Until then it shows a hollow ring, never green, so it does not claim that everything is fine before it knows. Keep using your tools. The ring turns into a coloured dot on its own.
 
+## Why is a card grey and marked "Idle"?
+
+That tool has sent calls in the last 7 days, but none in the window the panel shows. Its telemetry works, and the tool is just quiet. Switch the window to 1h or 1d to see older calls. Idle never triggers an alert.
+
 ## Why is a card grey and marked "Not reporting"?
 
-That tool has sent no calls to the collector. Either you have not used it yet, or its telemetry does not point at the collector. See [A provider shows "Not reporting"](troubleshooting.md#a-provider-shows-not-reporting).
+That tool has sent no calls to the collector in the last 7 days. Either you have not used it yet, or its telemetry does not point at the collector. See [A provider shows "Not reporting"](troubleshooting.md#a-provider-shows-not-reporting).
 
 ## Does it store my prompts or replies?
 
@@ -66,4 +70,4 @@ Omarchy's usage files under `~/.local/state/omarchy/agents/usage/` are primary. 
 
 ## Will it switch to a healthy provider for me?
 
-Only after you confirm. On a Failing or Slower than usual card, **Switch** asks you to confirm, then records a preferred provider for Tracefleet's chief-of-staff. It never switches on its own, it never switches to a provider that is amber, red, still learning, or not reporting in the window the panel is showing, and it never writes a preference from demo data. **Clear** removes the preference. A preference older than 24 hours is ignored.
+Only after you confirm. On a Failing or Slower than usual card, **Switch** asks you to confirm, then records a preferred provider for Tracefleet's chief-of-staff. It never switches on its own, it never switches to a provider that is amber, red, still learning, idle, or not reporting in the window the panel is showing, and it never writes a preference from demo data. **Clear** removes the preference. A preference older than 24 hours is ignored.

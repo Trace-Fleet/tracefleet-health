@@ -53,15 +53,15 @@ test("providers keep one fixed order in every window, whatever their state", () 
   }
 });
 
-test("every known provider is listed, idle ones are not reporting, and the map is stamped with nowMs", () => {
+test("every known provider is listed, providers with no calls in 7 days are not reporting, and the map is stamped with nowMs", () => {
   const map = fleetMap([...baseline(30), ...recent(5)], { nowMs: NOW });
   assert.deepEqual(
     map.providers.map((p) => [p.id, p.state]),
     [
       ["anthropic", "normal"],
-      ["xai", "idle"],
-      ["openai", "idle"],
-      ["google", "idle"],
+      ["xai", "notReporting"],
+      ["openai", "notReporting"],
+      ["google", "notReporting"],
     ],
   );
   assert.equal(map.at, "2026-12-18T12:00:00.000Z");

@@ -12,7 +12,8 @@ The bar shows one dot for all your AI providers. Its colour is the worst state o
 | Amber, filled | Slower than usual | At least one provider is slower than usual or fails more than usual. |
 | Hollow ring | Still learning | At least one provider does not have enough history yet to say what normal is. |
 | Green, filled | Normal | Every provider that reports is within its normal range. |
-| Grey, filled | Not reporting | No provider has sent any calls. |
+| Grey, filled | Idle | No provider is normal, failing or still learning, and at least one has calls in the last 7 days but none in the window. |
+| Grey, filled | Not reporting | No provider has sent any calls in the last 7 days. |
 
 A red hollow ring is not a state. It means the bar could not read `tracefleet-health status`. See [The dot is a red hollow ring](troubleshooting.md#the-dot-is-a-red-hollow-ring).
 
@@ -22,14 +23,14 @@ Click the dot to open the panel. The panel has three parts, from top to bottom:
 
 1. **AI providers.** The title, with a **15m**, **1h**, and **1d** toggle. The toggle changes the window that the cards compare with the 7 days before it. The bar dot keeps using 15 minutes.
 2. **The summary line.** One sentence that answers "is anything wrong?", for example "1 of 4 providers slower than usual".
-3. **One card per provider.** Cards are sorted worst first: Failing, Slower than usual, Still learning, Normal, then Not reporting.
+3. **One card per provider.** Cards are sorted worst first: Failing, Slower than usual, Still learning, Normal, Idle, then Not reporting.
 
 ## A provider card
 
 Each card shows:
 
 - The provider's dot, its name, its maker, and the model it used most. If you used more than one model, the card shows the worst one and adds "+1 model" or "+N models".
-- A pill with the card's state: **Failing**, **Slower than usual**, **Still learning**, **Normal**, or **Not reporting**.
+- A pill with the card's state: **Failing**, **Slower than usual**, **Still learning**, **Normal**, **Idle**, or **Not reporting**.
 - A plain sentence, for example "Replies take 2.1 s, normally 0.8 s. No failures."
 - A small chart of reply times across the window. The shaded band is the **Normal range**: the usual spread of reply times over the last 7 days. The chart has no band while the provider is still learning.
 - While the provider is still learning, a progress bar instead of the chart, for example "Seen 3 of 20 successful calls".
@@ -88,7 +89,11 @@ After that, a card turns:
 | Slower than usual | 10% or more of calls fail, or slow replies or the time to start answering reach 1.5 times their normal value. |
 | Failing | 25% or more of calls fail, or slow replies or the time to start answering reach 2 times their normal value. |
 
-Speed counts only when the window has at least 3 calls. Failures always count, even with one call. A provider with no calls in the window shows **Still learning** if it has some history but not enough. Otherwise it shows **Not reporting**.
+Speed counts only when the window has at least 3 calls. Failures always count, even with one call.
+
+A model with no calls in the window is **Idle**, even if it is still learning. A card is **Idle** when its provider has calls in the last 7 days but none in the window. It is **Not reporting** only when the provider has no calls in the last 7 days. Idle is quiet, not an alert: the tool's telemetry works, the tool was just not used in this window.
+
+When a provider has several models, the card shows the worst one. A model that is still learning does not hide a normal model on the same provider. A provider with only still-learning models shows **Still learning**. Failing and slower models outrank both.
 
 ## The Fleet Health window
 

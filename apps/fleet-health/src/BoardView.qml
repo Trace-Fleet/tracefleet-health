@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "ProviderState.js" as ProviderState
 
 Item {
     id: board
@@ -302,7 +303,7 @@ Item {
                                         id: pillLabel
                                         objectName: "providerPill"
                                         anchors.centerIn: parent
-                                        text: modelData.pill || ""
+                                        text: ProviderState.pill(card.badgeState, modelData.pill || "")
                                         color: card.badgeColor
                                         font.pixelSize: 12
                                         font.bold: true

@@ -36,7 +36,7 @@ test("empty history has no range, no cursor positions to read, and no fleet to d
   assert.equal(replay.timeAt(0), null);
   assert.equal(replay.fleetAtCursor(0), null);
   assert.equal(replay.cursorAt(T0), 0);
-  assert.deepEqual(replay.fleetAt(T0).providers.map((p) => p.state), ["idle", "idle", "idle", "idle"]);
+  assert.deepEqual(replay.fleetAt(T0).providers.map((p) => p.state), ["notReporting", "notReporting", "notReporting", "notReporting"]);
   assert.equal(replay.fleetAt(T0).totals.calls, 0);
 });
 

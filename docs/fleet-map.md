@@ -24,7 +24,8 @@ The map has four parts: a summary line, one row per provider, the active session
 | Slower than usual | Replies take longer than the provider's own usual range. Warning (amber). |
 | Still learning | Too few successful calls to know the usual range yet. Hollow dot. |
 | Normal | Replies are within the usual range. |
-| Not reporting | No calls in the window. Muted. |
+| Idle | Calls in the last 7 days, none in the window. Muted. |
+| Not reporting | No calls in the last 7 days. Muted. |
 
 ### Sessions and activity
 

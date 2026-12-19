@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "ProviderState.js" as ProviderState
 
 // Draws one fleet map (the JSON from `tracefleet-health fleet --json` or the
 // `fleet` field of a replay). It only lays out what the engine already
@@ -206,7 +207,7 @@ PageScrollView {
 
                         Label {
                             objectName: "fleetPill"
-                            text: card.modelData.pill || ""
+                            text: ProviderState.pill(card.modelData.state || "", card.modelData.pill || "")
                             font.bold: true
                             color: theme.statusInk(card.modelData.state || "")
                         }

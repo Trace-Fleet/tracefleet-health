@@ -78,7 +78,7 @@ test("only successful baseline calls count toward the minimum", () => {
   assert.equal(onlyModel(noSuccesses).state, "learning");
   assert.equal(onlyModel(tooFew).state, "learning");
   assert.equal(onlyModel(enough).state, "normal");
-  assert.equal(onlyModel(baseline(25, failedCall)).state, "learning");
+  assert.equal(onlyModel(baseline(25, failedCall)).state, "idle");
   const failing = onlyModel([...baseline(25, failedCall), ...current(2, failedCall)]);
   assert.equal(failing.state, "failing");
   assert.deepEqual(failing.verdicts, [{ metric: "errorRate", level: "red", value: 1, limit: null }]);
@@ -89,9 +89,28 @@ test("a new model with a few calls and no baseline is learning, not normal", () 
   assert.equal(onlyModel(current(5)).state, "learning");
 });
 
-test("a learning model with no calls in the window is still learning, and idle needs a full baseline", () => {
-  assert.equal(onlyModel(baseline(5)).state, "learning");
+test("a model with no calls in the window is idle, never learning, whatever its 7-day baseline", () => {
+  assert.equal(onlyModel(baseline(2)).state, "idle");
+  assert.equal(onlyModel(baseline(5)).state, "idle");
+  assert.equal(onlyModel(baseline(5)).learning, true);
   assert.equal(onlyModel(baseline(25)).state, "idle");
+});
+
+test("report counts each provider's calls in the last 7 days, whatever the window", () => {
+  const calls = [
+    call({ atMs: NOW - MINUTE }),
+    call({ provider: "xai", model: "grok-4.7", atMs: NOW - 3 * 24 * 60 * MINUTE }),
+    call({ provider: "xai", model: "grok-4.7", atMs: NOW - 8 * 24 * 60 * MINUTE }),
+    call({ provider: "openai", model: "gpt-5.5-codex", atMs: NOW - 8 * 24 * 60 * MINUTE }),
+  ];
+  assert.deepEqual(
+    report(calls, NOW, WINDOW).providers.map((p) => [p.provider, p.weekCalls]),
+    [
+      ["anthropic", 1],
+      ["openai", 0],
+      ["xai", 1],
+    ],
+  );
 });
 
 test("fewer than three current calls are judged on failures, never on speed", () => {

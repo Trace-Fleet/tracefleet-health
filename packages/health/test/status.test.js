@@ -62,8 +62,8 @@ test("status prints the panel: worst state, summary and a card per provider", as
     [
       ["Claude", "failing"],
       ["Grok", "learning"],
-      ["Codex", "idle"],
-      ["Gemini", "idle"],
+      ["Codex", "notReporting"],
+      ["Gemini", "notReporting"],
     ],
   );
   assert.equal(result.providers[0].sentence, "Slow replies take 2.0 s, normally 0.9 s. No failures.");
@@ -150,9 +150,20 @@ test("a baseline without enough successful calls is still learning, never normal
 test("status with no store reports every provider as not reporting", async () => {
   const dir = await mkdtemp(join(tmpdir(), "tfh-status-"));
   const result = await status(join(dir, "missing.jsonl"));
-  assert.equal(result.state, "idle");
+  assert.equal(result.state, "notReporting");
   assert.equal(result.summary, "No provider is reporting");
-  assert.deepEqual(result.providers.map((p) => p.state), ["idle", "idle", "idle", "idle"]);
+  assert.deepEqual(result.providers.map((p) => p.state), ["notReporting", "notReporting", "notReporting", "notReporting"]);
+});
+
+test("a provider with calls in the last 7 days but none in the window shows Idle, not Not reporting", async () => {
+  const lastWeek = Array.from({ length: 25 }, (_, i) => apiCall(2 * 86_400 + i * 60));
+  const result = await status(await storeWith(lastWeek));
+  const byName = Object.fromEntries(result.providers.map((p) => [p.name, p]));
+
+  assert.deepEqual([byName.Claude.state, byName.Claude.pill, byName.Claude.sentence], ["idle", "Idle", "No calls in the last 15 minutes."]);
+  assert.deepEqual([byName.Grok.state, byName.Grok.pill, byName.Grok.sentence], ["notReporting", "Not reporting", "No calls in the last 7 days."]);
+  assert.equal(result.summary, "0 of 4 providers normal, 1 idle, 3 not reporting");
+  assert.deepEqual(result.dot, { color: "muted", hollow: false });
 });
 
 test("an unknown command prints usage and exits 2", async () => {

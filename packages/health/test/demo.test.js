@@ -30,7 +30,7 @@ test("demo walks haiku from green to amber to red through the collector, then ha
   await assert.rejects(access(join(dir, "calls.jsonl")));
 
   const { stdout: after } = await run(process.execPath, [MAIN, "status"], { env });
-  assert.equal(JSON.parse(after).state, "idle");
+  assert.equal(JSON.parse(after).state, "notReporting");
   assert.equal(JSON.parse(after).demo, false);
 });
 

@@ -4,12 +4,15 @@ import { PROVIDERS } from "./providers.js";
 const MINUTE = 60_000;
 
 export const STATES = {
-  failing: { rank: 4, alert: true, severity: "urgent", pill: "Failing", phrase: "failing", dot: { color: "urgent", hollow: false } },
-  slower: { rank: 3, alert: true, severity: "warning", pill: "Slower than usual", phrase: "slower than usual", dot: { color: "warning", hollow: false } },
-  learning: { rank: 2, alert: false, severity: null, pill: "Still learning", phrase: "still learning", dot: { color: "foreground", hollow: true } },
-  normal: { rank: 1, alert: false, severity: null, pill: "Normal", phrase: "normal", dot: { color: "good", hollow: false } },
-  idle: { rank: 0, alert: false, severity: null, pill: "Not reporting", phrase: "not reporting", dot: { color: "muted", hollow: false } },
+  failing: { rank: 5, alert: true, severity: "urgent", pill: "Failing", phrase: "failing", dot: { color: "urgent", hollow: false } },
+  slower: { rank: 4, alert: true, severity: "warning", pill: "Slower than usual", phrase: "slower than usual", dot: { color: "warning", hollow: false } },
+  learning: { rank: 3, alert: false, severity: null, pill: "Still learning", phrase: "still learning", dot: { color: "foreground", hollow: true } },
+  normal: { rank: 2, alert: false, severity: null, pill: "Normal", phrase: "normal", dot: { color: "good", hollow: false } },
+  idle: { rank: 1, alert: false, severity: null, pill: "Idle", phrase: "idle", dot: { color: "muted", hollow: false } },
+  notReporting: { rank: 0, alert: false, severity: null, pill: "Not reporting", phrase: "not reporting", dot: { color: "muted", hollow: false } },
 };
+
+const LEAD_ORDER = ["failing", "slower", "normal", "learning", "idle"];
 
 const LEVEL_SEVERITY = { red: "urgent", amber: "warning" };
 const FEED_SEVERITY = { minor: "warning", maintenance: "warning", major: "urgent", critical: "urgent" };
@@ -100,8 +103,8 @@ function metricsFor(lead, models, nowMs) {
   };
 }
 
-function sentence(model, windowWords) {
-  if (model === null || model.current.calls + model.baseline.calls === 0) return "No calls in the last 7 days.";
+function sentence(model, weekCalls, windowWords) {
+  if (weekCalls === 0) return "No calls in the last 7 days.";
   if (model.current.calls === 0) return `No calls in ${windowWords}.`;
   const { current, baseline } = model;
   const latency = model.verdicts.find((v) => v.metric in LATENCY_SENTENCES);
@@ -116,13 +119,10 @@ function sentence(model, windowWords) {
 }
 
 function leadModel(models) {
+  const order = (m) => LEAD_ORDER.indexOf(m.state);
   return models.reduce(
     (lead, m) =>
-      lead === null ||
-      STATES[m.state].rank > STATES[lead.state].rank ||
-      (STATES[m.state].rank === STATES[lead.state].rank && m.current.calls > lead.current.calls)
-        ? m
-        : lead,
+      lead === null || order(m) < order(lead) || (order(m) === order(lead) && m.current.calls > lead.current.calls) ? m : lead,
     null,
   );
 }
@@ -133,9 +133,9 @@ function detailSeverity(lead, metric) {
   return verdict ? LEVEL_SEVERITY[verdict.level] : null;
 }
 
-function card(provider, models, windowWords, nowMs) {
+function card(provider, { weekCalls, models }, windowWords, nowMs) {
   const lead = leadModel(models);
-  const state = lead === null ? "idle" : lead.state;
+  const state = weekCalls === 0 ? "notReporting" : lead.state;
   const others = models.filter((m) => m !== lead && m.current.calls + m.baseline.calls > 0).length;
   const hasPoints = lead !== null && lead.spark.some((point) => point !== null);
   return {
@@ -149,7 +149,7 @@ function card(provider, models, windowWords, nowMs) {
     dot: STATES[state].dot,
     severity: STATES[state].severity,
     open: STATES[state].alert,
-    sentence: sentence(lead, windowWords),
+    sentence: sentence(lead, weekCalls, windowWords),
     spark:
       state === "learning" || !hasPoints
         ? null
@@ -196,8 +196,9 @@ function summary(cards) {
   }
   const normal = count("normal");
   if (normal === total) return `All ${plural(total, "provider", "providers")} normal`;
-  if (normal === 0) return "No provider is reporting";
-  return `${normal} of ${plural(total, "provider", "providers")} normal, ${total - normal} not reporting`;
+  if (count("notReporting") === total) return "No provider is reporting";
+  const rest = ["idle", "notReporting"].filter((s) => count(s) > 0).map((s) => `${count(s)} ${STATES[s].phrase}`);
+  return [`${normal} of ${plural(total, "provider", "providers")} normal`, ...rest].join(", ");
 }
 
 function since(sinceMs, nowMs) {
@@ -239,14 +240,14 @@ export function withProviderStatus(view, feeds) {
 }
 
 export function panel(healthReport, { window, demo = false }) {
-  const byId = new Map(healthReport.providers.map((p) => [p.provider, p.models]));
+  const byId = new Map(healthReport.providers.map((p) => [p.provider, p]));
   const known = new Set(PROVIDERS.map((p) => p.id));
   const unknown = [...byId.keys()].filter((id) => !known.has(id)).map((id) => ({ id, name: id, maker: id }));
   const windowWords = WINDOWS[window].words;
   const nowMs = Date.parse(healthReport.at);
-  const unsorted = [...PROVIDERS, ...unknown].map((p) => card(p, byId.get(p.id) ?? [], windowWords, nowMs));
+  const unsorted = [...PROVIDERS, ...unknown].map((p) => card(p, byId.get(p.id) ?? { weekCalls: 0, models: [] }, windowWords, nowMs));
   const cards = unsorted.toSorted((a, b) => STATES[b.state].rank - STATES[a.state].rank);
-  const state = cards.reduce((worst, c) => (STATES[c.state].rank > STATES[worst].rank ? c.state : worst), "idle");
+  const state = cards.reduce((worst, c) => (STATES[c.state].rank > STATES[worst].rank ? c.state : worst), "notReporting");
   const line = summary(cards);
   return {
     at: healthReport.at,

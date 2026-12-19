@@ -107,7 +107,7 @@ export async function runSwitch(args, { env, home, nowMs = Date.now(), loadPanel
   if (view.demo === true) throw new Error("Cannot switch while demo data is showing.");
   const target = view.providers.find((card) => card.id === to);
   if (!target || target.state !== "normal") {
-    const pill = target ? STATES[target.state].pill : "Not reporting";
+    const pill = target ? STATES[target.state].pill : STATES.notReporting.pill;
     throw new Error(`Cannot switch to ${providerName(to)}: it is ${pill.toLowerCase()}.`);
   }
 

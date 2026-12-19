@@ -2,6 +2,8 @@
 
 ## A provider shows "Not reporting"
 
+**Not reporting** means no calls in the last 7 days. If the provider has calls in the last 7 days but none in the window you are looking at, it shows **Idle** instead. Idle is not a fault: widen the window to 1h or 1d, or use the tool. The steps below are for **Not reporting**.
+
 1. Make one call with that tool.
 2. Check that the collector runs:
 
