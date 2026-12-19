@@ -99,12 +99,19 @@ test("a window narrows the scrub range, but the fleet still reads the history be
   assert.equal(replay.fleetAtCursor(0).totals.calls, 1);
 });
 
-test("a window with no events has nothing to scrub, and its one position shows the history up to the window end", () => {
+test("a closed window with no events has nothing to scrub, and its one position is the window end", () => {
   const replay = createReplay(HISTORY, { fromMs: T0 + 10 * MINUTE, toMs: T0 + 20 * MINUTE });
+  assert.equal(replay.count, 0);
+  assert.equal(replay.timeAt(0), T0 + 20 * MINUTE);
+  assert.equal(replay.fleetAtCursor(0).at, new Date(T0 + 20 * MINUTE).toISOString());
+  assert.equal(replay.fleetAt(T0 + 15 * MINUTE).totals.calls, 2);
+});
+
+test("an open window with no events ends at the last recorded call", () => {
+  const replay = createReplay(HISTORY, { fromMs: T0 + 10 * MINUTE });
   assert.equal(replay.count, 0);
   assert.equal(replay.timeAt(0), T0 + 2 * MINUTE);
   assert.equal(replay.fleetAtCursor(0).totals.calls, 3);
-  assert.equal(replay.fleetAt(T0 + 15 * MINUTE).totals.calls, 2);
 });
 
 test("a window with no events over an empty history has no position to read", () => {

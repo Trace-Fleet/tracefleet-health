@@ -26,7 +26,10 @@ export function createReplay(calls, { fromMs = -Infinity, toMs = Infinity } = {}
     if (!Number.isInteger(cursor) || cursor < 0 || cursor > count) {
       throw new RangeError(`cursor takes a whole number from 0 to ${count}.`);
     }
-    if (count === 0) return events.length === 0 ? null : Math.min(toMs, events.at(-1).atMs);
+    if (count === 0) {
+      if (events.length === 0) return null;
+      return Number.isFinite(toMs) ? toMs : events.at(-1).atMs;
+    }
     return cursor === 0 ? domain[0].atMs - 1 : domain[cursor - 1].atMs;
   }
 

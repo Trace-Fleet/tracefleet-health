@@ -283,7 +283,7 @@ async function replay(args) {
   const position = positionOption(args, replayer, incident);
   const options = { window, demo: source.demo };
   const replayed = position.atMs === null ? null : position.byTime ? replayer.fleetAt(position.atMs, options) : replayer.fleetAtCursor(position.cursor, options);
-  const atLiveEnd = incident === null && bounds.toMs === Infinity && position.cursor === replayer.count;
+  const atLiveEnd = incident === null && bounds.toMs === Infinity && !position.byTime && position.cursor === replayer.count;
   const fleetAt = replayed === null || !atLiveEnd ? replayed : await withFeeds(replayed, Date.now());
   if (flagOption(args, "--text")) {
     const color = colorOutput();

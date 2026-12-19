@@ -49,11 +49,11 @@ The cursor runs from `0` to the number of events in the range. Cursor `0` is bef
 
 A cursor's map reads the events up to that cursor's position in the sorted order, so calls that share a timestamp appear one at a time. `--at` reads every event at or before its time, including tied events. Both include events from before the range. The range only changes which cursors you can step through.
 
-If the range holds no calls, replay has one position: the map at the end of the range, or at the last recorded call when the range is open-ended. A range that ends before the first call shows an empty map.
+If the range holds no calls, replay has one position: the map at `--to` when it is set, or at the last recorded call when the range is open-ended. A `--to` before the first call shows an empty map.
 
 Events that appear in both the store and a snapshot are counted once. Events from a snapshot that the store no longer has are added back, so an incident still replays after the store was trimmed. The events are sorted by time, then by content, so the same history gives the same map in any order.
 
-Provider status notes come from the live feeds, so replay adds them only at the live end: no `--incident`, no `--to`, and the cursor on the last event. Earlier positions show the map without notes.
+Provider status notes come from the live feeds, so replay adds them only when it is at the live end: no `--incident`, no `--to`, no `--at`, and the cursor at the end of the range. Every other position shows the map without notes.
 
 Replay with no calls at all prints `Replay: no recorded calls yet.` in text mode, and a `null` `fleet` in JSON.
 

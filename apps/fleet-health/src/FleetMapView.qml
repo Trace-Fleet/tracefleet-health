@@ -10,6 +10,7 @@ ScrollView {
 
     property var map: null
     property string errorText: ""
+    property bool failed: errorText !== ""
     property string detailText: ""
     readonly property bool loaded: map !== null && map !== undefined && Object.keys(map).length > 0
     readonly property var providers: loaded && map.providers ? map.providers : []
@@ -86,7 +87,7 @@ ScrollView {
         Label {
             objectName: "fleetEmpty"
             Layout.fillWidth: true
-            visible: !root.loaded && root.errorText === ""
+            visible: !root.loaded && !root.failed
             text: qsTr("No recorded calls yet.")
             color: theme.foreground
             wrapMode: Text.Wrap
