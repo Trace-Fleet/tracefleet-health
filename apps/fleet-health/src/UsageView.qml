@@ -30,6 +30,11 @@ Item {
     readonly property int columnGap: 2
     readonly property color pickerHoverFill: theme.textReadsOn(theme.colors.selection)
                                              ? theme.colors.selection : "transparent"
+    // Each provider column is as wide as its widest text, so the rows line up and nothing elides while there is room.
+    readonly property real vendorNameWidth: widestOf(vendorNameProbes)
+    readonly property real vendorSessionsWidth: widestOf(vendorSessionsProbes)
+    readonly property real vendorTokensWidth: widestOf(vendorTokensProbes)
+    readonly property real vendorCostWidth: widestOf(vendorCostProbes)
     readonly property color chartTipFill: theme.textReadsOn(theme.colors.selection)
                                            ? theme.colors.selection : theme.background
     readonly property var typeKeys: [
@@ -170,6 +175,21 @@ Item {
         if (metric === "cost" && row.costShare != null)
             return row.costShare
         return row.share
+    }
+
+    function vendorSessionsText(row) {
+        return qsTr("%n sessions", "", Number(row.sessions || 0))
+    }
+
+    function vendorTokensText(row) {
+        return formatTokens(row.tokens ? row.tokens.processed : 0)
+    }
+
+    function widestOf(probes) {
+        var widest = 0
+        for (var i = 0; i < probes.count; i++)
+            widest = Math.max(widest, probes.itemAt(i).implicitWidth)
+        return Math.ceil(widest)
     }
 
     function shareText(share) {
@@ -569,10 +589,47 @@ Item {
         }
     }
 
-    ScrollView {
+    // Hidden copies of the provider row texts. Their widths size the shared columns above.
+    Item {
+        visible: false
+        Repeater {
+            id: vendorNameProbes
+            model: root.vendors
+            Label {
+                required property var modelData
+                text: backend.providerLabel(modelData.provider || "")
+            }
+        }
+        Repeater {
+            id: vendorSessionsProbes
+            model: root.vendors
+            Label {
+                required property var modelData
+                text: root.vendorSessionsText(modelData)
+            }
+        }
+        Repeater {
+            id: vendorTokensProbes
+            model: root.vendors
+            Label {
+                required property var modelData
+                text: root.vendorTokensText(modelData)
+            }
+        }
+        Repeater {
+            id: vendorCostProbes
+            model: root.vendors
+            Label {
+                required property var modelData
+                text: root.vendorAmount(modelData)
+            }
+        }
+    }
+
+    PageScrollView {
         id: scroll
+        objectName: "usageScroll"
         anchors.fill: parent
-        clip: true
         contentWidth: availableWidth
 
         ColumnLayout {
@@ -655,14 +712,18 @@ Item {
                                     fallback: (backend.providerLabel(modelData.provider || "") || "?").charAt(0)
                                 }
                                 Label {
+                                    objectName: "usageVendorName"
                                     text: backend.providerLabel(modelData.provider || "")
                                     elide: Text.ElideRight
-                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: root.vendorNameWidth
                                 }
                                 Label {
-                                    text: qsTr("%n sessions", "", Number(modelData.sessions || 0))
+                                    objectName: "usageVendorSessions"
+                                    text: root.vendorSessionsText(modelData)
                                     color: theme.secondary
                                     elide: Text.ElideRight
+                                    Layout.preferredWidth: root.vendorSessionsWidth
+                                    horizontalAlignment: Text.AlignRight
                                 }
                                 Label {
                                     objectName: "usageVendorShare"
@@ -674,16 +735,17 @@ Item {
                                 Label {
                                     objectName: "usageVendorTokens"
                                     visible: root.metric === "cost"
-                                    text: root.formatTokens(modelData.tokens ? modelData.tokens.processed : 0)
+                                    text: root.vendorTokensText(modelData)
                                     color: theme.secondary
-                                    Layout.preferredWidth: 88
+                                    Layout.preferredWidth: root.vendorTokensWidth
                                     horizontalAlignment: Text.AlignRight
                                 }
                                 Label {
                                     objectName: "usageVendorCost"
                                     text: root.vendorAmount(modelData)
-                                    Layout.preferredWidth: root.metric === "cost" ? 88 : 120
-                                    horizontalAlignment: Text.AlignRight
+                                    Layout.fillWidth: root.metric !== "tokens"
+                                    Layout.preferredWidth: root.vendorCostWidth
+                                    horizontalAlignment: root.metric === "tokens" ? Text.AlignRight : Text.AlignLeft
                                     elide: Text.ElideRight
                                     color: theme.foreground
                                 }

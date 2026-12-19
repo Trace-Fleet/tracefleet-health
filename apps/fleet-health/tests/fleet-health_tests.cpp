@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QImage>
 #include <cmath>
+#include <functional>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -16,7 +17,9 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <QtTest>
 
 #include "backend.h"
@@ -2336,6 +2339,115 @@ private slots:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 
+    void usageProviderSummaryFitsItsColumns() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", nullptr);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        backend.setPage("usage");
+        backend.setUsageMetric("cost");
+        const QByteArray usage = R"({
+            "range":"90d","providerFilter":"all","sessionCount":240,
+            "totals":{"uncachedInput":40000000,"cachedInput":60000000,"cacheCreation":4000000,"output":6000000,"processed":110000000},
+            "totalCost":{"kind":"priced","usd":50.71},
+            "costPresentation":{"headlineKind":"mixed","usd":50.71,"partial":false,"unpricedTokens":0},
+            "unpricedTokens":0,"cacheSavingsUsd":3.4,
+            "vendors":[
+                {"provider":"google","iconId":"gemini","sessions":11,"tokens":{"processed":97755608},"cost":{"kind":"priced","usd":32.06},"costPresentation":{"primaryKind":"api","usd":32.06},"share":0.63,"costShare":0.63},
+                {"provider":"xai","iconId":"grok","sessions":8,"tokens":{"processed":11491506},"cost":{"kind":"priced","usd":8.11},"costPresentation":{"primaryKind":"plan","primaryLabel":"SuperGrok"},"share":0.16,"costShare":0.16},
+                {"provider":"anthropic","iconId":"claude","sessions":26,"tokens":{"processed":10332024},"cost":{"kind":"priced","usd":7.60},"costPresentation":{"primaryKind":"plan","primaryLabel":"Pro","apiEquivalentUsd":7.60},"share":0.15,"costShare":0.15},
+                {"provider":"openai","iconId":"codex","sessions":195,"tokens":{"processed":2793600},"cost":{"kind":"priced","usd":2.94},"costPresentation":{"primaryKind":"plan","primaryLabel":"Plus","apiEquivalentUsd":2.94},"share":0.06,"costShare":0.06}
+            ],
+            "series":[{"startMs":1765992000000,"byProvider":{"google":{"tokens":97755608,"costUsd":32.06},"xai":{"tokens":11491506,"costUsd":8.11}}}],
+            "byType":{"input":{"tokens":40000000,"costUsd":20.0},"cacheRead":{"tokens":60000000,"costUsd":10.0},"cacheWrite":{"tokens":4000000,"costUsd":10.0},"output":{"tokens":6000000,"costUsd":10.71}},
+            "breakdown":[
+                {"model":"claude-opus-5-5","provider":"anthropic","tokens":{"processed":3200000},"cost":{"kind":"priced","usd":3.40},"sessions":3},
+                {"model":"experimental-next","provider":"google","tokens":{"processed":84000},"cost":{"kind":"unpriced"},"unpricedTokens":84000,"sessions":1}
+            ],
+            "limits":[]
+        })";
+        backend.applyUsage(usage);
+        QTRY_VERIFY(item(window->contentItem(), "usageHero")->isVisible());
+
+        // A label elides only when its natural text width is wider than its box.
+        auto fits = [](QQuickItem *label) { return label->implicitWidth() <= label->width(); };
+        auto settle = [&](int width) {
+            window->resize(width, 900);
+            QTRY_COMPARE(window->width(), qreal(width));
+            QTest::qWait(60);
+        };
+        // Every row's cell starts at the same x and has the same width, so the numbers line up across rows.
+        auto columnsAlign = [](const QList<QQuickItem *> &column) {
+            for (auto *cell : column) {
+                if (cell->width() != column.first()->width()
+                    || cell->mapToScene(QPointF(0, 0)).x() != column.first()->mapToScene(QPointF(0, 0)).x())
+                    return false;
+            }
+            return true;
+        };
+
+        // Desktop widths keep every name, sessions, tokens and plan/cost label whole. The 1024 and 640 windows
+        // may elide, but the columns still line up.
+        for (const int width : {1280, 1920, 1024, 640}) {
+            settle(width);
+            const auto costs = items(window->contentItem(), "usageVendorCost");
+            const auto sessions = items(window->contentItem(), "usageVendorSessions");
+            const auto shares = items(window->contentItem(), "usageVendorShare");
+            const auto tokens = items(window->contentItem(), "usageVendorTokens");
+            QCOMPARE(costs.size(), 4);
+            QCOMPARE(sessions.size(), 4);
+            QCOMPARE(shares.size(), 4);
+            QCOMPARE(tokens.size(), 4);
+            QVERIFY2(columnsAlign(sessions), qPrintable(QString("sessions misaligned at %1").arg(width)));
+            QVERIFY2(columnsAlign(shares), qPrintable(QString("share misaligned at %1").arg(width)));
+            QVERIFY2(columnsAlign(tokens), qPrintable(QString("tokens misaligned at %1").arg(width)));
+            QVERIFY2(columnsAlign(costs), qPrintable(QString("plan/cost misaligned at %1").arg(width)));
+            if (width >= 1280) {
+                for (auto *name : items(window->contentItem(), "usageVendorName"))
+                    QVERIFY2(fits(name), qPrintable(QString("name elided at %1").arg(width)));
+                for (auto *cost : costs)
+                    QVERIFY2(fits(cost), qPrintable(QString("%1 elided at %2").arg(cost->property("text").toString()).arg(width)));
+                for (auto *cell : sessions)
+                    QVERIFY2(fits(cell), qPrintable(QString("%1 elided at %2").arg(cell->property("text").toString()).arg(width)));
+                for (auto *model : items(window->contentItem(), "usageModelCost"))
+                    QVERIFY2(fits(model), qPrintable(QString("model cost elided at %1").arg(width)));
+            }
+        }
+        // The widths follow new data: a wider session count moves every row's share column in step.
+        backend.applyUsage(QByteArray(usage).replace("\"sessions\":195", "\"sessions\":19500000"));
+        settle(1280);
+        const auto shares = items(window->contentItem(), "usageVendorShare");
+        QCOMPARE(shares.size(), 4);
+        QVERIFY(columnsAlign(shares));
+        QVERIFY(columnsAlign(items(window->contentItem(), "usageVendorSessions")));
+        QVERIFY(columnsAlign(items(window->contentItem(), "usageVendorCost")));
+        QVERIFY(items(window->contentItem(), "usageVendorSessions").first()->width() > 120);
+
+        backend.setUsageMetric("tokens");
+        settle(1280);
+        const auto tokensCosts = items(window->contentItem(), "usageVendorCost");
+        QCOMPARE(tokensCosts.size(), 4);
+        QVERIFY(columnsAlign(tokensCosts));
+        for (auto *cost : tokensCosts)
+            QVERIFY(fits(cost));
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
     void usageLabelsFollowALightTheme() {
         QTemporaryDir dir;
         QVERIFY(QDir(dir.path()).mkpath("theme"));
@@ -2808,6 +2920,448 @@ private slots:
         QTRY_VERIFY(effectivelyVisible(item(window->contentItem(), "replayError")));
         QCOMPARE(item(window->contentItem(), "replayError")->property("text").toString(), QString("The replay was not JSON."));
         QVERIFY(shown("fleetEmpty") == nullptr);
+    }
+
+    void fleetKeepsProviderOrderAcrossWindows() {
+        if (QStandardPaths::findExecutable("node").isEmpty())
+            QSKIP("node is not on PATH");
+        const QString cli = QFINDTESTDATA("../../../packages/health/src/main.js");
+        QVERIFY(!cli.isEmpty());
+        QTemporaryDir dir;
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        QByteArray store;
+        auto add = [&](const char *provider, const char *model, bool ok, qint64 agoMs) {
+            QJsonObject call{{"provider", provider}, {"model", model}, {"ok", ok},
+                             {"at", QDateTime::fromMSecsSinceEpoch(now - agoMs, QTimeZone::UTC).toString(Qt::ISODateWithMs)},
+                             {"durationMs", ok ? QJsonValue(1000) : QJsonValue()}, {"ttftMs", QJsonValue()},
+                             {"costUsd", 0.01}, {"sessionId", QJsonValue()}, {"canary", false}};
+            store += QJsonDocument(call).toJson(QJsonDocument::Compact) + "\n";
+        };
+        // Gemini fails half an hour ago, so it is failing at 1h and 1d and still learning at 15m. Sorted worst first
+        // it would lead the 1h map and follow Codex at 15m.
+        for (int i = 0; i < 5; ++i)
+            add("google", "gemini-4-neon", false, 30 * 60000 + i * 1000);
+        for (int i = 0; i < 5; ++i)
+            add("openai", "gpt-5.5", true, 2 * 60000 + i * 1000);
+        QVERIFY(write(dir.filePath("calls.jsonl"), store));
+        RestoreEnv bin("FLEET_HEALTH_BIN", cli.toUtf8());
+        RestoreEnv storePath("TRACEFLEET_HEALTH_STORE", dir.filePath("calls.jsonl").toUtf8());
+        RestoreEnv flight("TRACEFLEET_FLIGHT_DIR", dir.filePath("flight").toUtf8());
+
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", nullptr);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        backend.setPage("fleet");
+
+        auto shownNames = [&]() {
+            QStringList names;
+            for (auto *name : items(window->contentItem(), "fleetProviderName"))
+                if (effectivelyVisible(name))
+                    names << name->property("text").toString();
+            return names;
+        };
+        QStringList states;
+        for (const QString &span : {QString("15m"), QString("1h"), QString("1d"), QString("15m")}) {
+            backend.setMapWindow(span);
+            backend.reloadFleet();
+            QTRY_COMPARE_WITH_TIMEOUT(backend.property("fleet").toMap().value("window").toString(), span, 15000);
+            QTRY_COMPARE(shownNames(), QStringList({"Claude", "Grok", "Codex", "Gemini"}));
+            for (const auto &provider : backend.property("fleet").toMap().value("providers").toList())
+                if (provider.toMap().value("id").toString() == "google")
+                    states << provider.toMap().value("state").toString();
+        }
+        QCOMPARE(states, QStringList({"learning", "failing", "failing", "learning"}));
+    }
+
+    void fleetMetricsLineUpAndClearTheScrollBar() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", nullptr);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        backend.applyFleet(fleetPayload());
+        backend.setPage("fleet");
+
+        const auto left = [](QQuickItem *it) { return it->mapToScene(QPointF(0, 0)).x(); };
+        const auto shown = [&](const QString &name) {
+            QList<QQuickItem *> found;
+            for (auto *it : items(window->contentItem(), name))
+                if (effectivelyVisible(it))
+                    found << it;
+            return found;
+        };
+        for (const QSize size : {QSize(1280, 900), QSize(1920, 900), QSize(640, 900)}) {
+            window->resize(size);
+            QTRY_COMPARE(window->width(), qreal(size.width()));
+            QTRY_COMPARE(shown("fleetProvider").size(), 4);
+            QTRY_VERIFY(shown("fleetMetric").size() == 24 && shown("fleetProvider").first()->width() > size.width() / 2);
+            const auto cells = shown("fleetMetric");
+            const auto labels = shown("fleetMetricLabel");
+            const auto values = shown("fleetMetricValue");
+            QCOMPARE(cells.size(), 24);
+            QCOMPARE(labels.size(), 24);
+            QCOMPARE(values.size(), 24);
+            for (int i = 6; i < cells.size(); ++i) {
+                const QString where = QString("%1 metric %2 card %3").arg(size.width()).arg(i % 6).arg(i / 6);
+                QVERIFY2(left(cells.at(i)) == left(cells.at(i % 6)), qPrintable(where));
+                QVERIFY2(cells.at(i)->width() == cells.at(i % 6)->width(), qPrintable(where));
+                QVERIFY2(left(labels.at(i)) == left(labels.at(i % 6)), qPrintable(where));
+                QVERIFY2(left(values.at(i)) == left(values.at(i % 6)), qPrintable(where));
+            }
+            for (auto *label : labels)
+                QVERIFY2(label->implicitWidth() <= label->width(),
+                         qPrintable(label->property("text").toString() + " elided at " + QString::number(size.width())));
+        }
+
+        // With no scroll bar the fleet fills the same frame as the tab bar and the Board.
+        window->resize(1280, 2000);
+        QTRY_COMPARE(window->height(), qreal(2000));
+        auto *refresh = item(window->contentItem(), "refreshButton");
+        const qreal frameLeft = left(item(window->contentItem(), "boardTab"));
+        const qreal frameRight = left(refresh) + refresh->width();
+        QTRY_COMPARE(left(shown("fleetProvider").first()) + shown("fleetProvider").first()->width(), frameRight);
+        for (auto *card : shown("fleetProvider")) {
+            QCOMPARE(left(card), frameLeft);
+            QCOMPARE(left(card) + card->width(), frameRight);
+        }
+        for (auto *time : shown("fleetActivityTime"))
+            QCOMPARE(left(time), frameLeft);
+
+        // A short window scrolls, and the cards, pills and durations stop where the scroll bar starts.
+        window->resize(1280, 420);
+        QTRY_COMPARE(window->height(), qreal(420));
+        auto *map = item(window->contentItem(), "fleetMap");
+        QTRY_VERIFY(map->property("scrollBarGutter").toReal() > 0);
+        const qreal barLeft = left(map) + map->width() - map->property("scrollBarGutter").toReal();
+        QTRY_VERIFY(left(shown("fleetProvider").first()) + shown("fleetProvider").first()->width() <= barLeft);
+        for (const QString &name : {QString("fleetProvider"), QString("fleetPill"), QString("fleetActivityDuration"),
+                                    QString("fleetSessionCalls")})
+            for (auto *it : shown(name))
+                QVERIFY2(left(it) + it->width() <= barLeft, qPrintable(name));
+        for (auto *card : shown("fleetProvider"))
+            QCOMPARE(left(card), frameLeft);
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void everyPageSharesTheNavFrameAndClearsItsScrollBar() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", nullptr);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        QJsonArray cards;
+        for (const char *id : {"anthropic", "xai", "openai", "google"})
+            cards.append(QJsonObject{{"id", id}, {"name", id}, {"state", "normal"}, {"pill", "Normal"}, {"sentence", "Replies take 1.0 s."},
+                                     {"metrics", QJsonObject{{"present", true}, {"calls", 1}, {"errorRate", "0%"}, {"median", "1.0 s"},
+                                                             {"slow", "1.0 s"}, {"lastSeen", "just now"}}}});
+        backend.applyStatus(QJsonDocument(QJsonObject{{"summary", "All 4 providers normal"}, {"providers", cards}}).toJson());
+        QJsonArray models;
+        for (int i = 0; i < 12; ++i)
+            models.append(QJsonObject{{"model", QString("model-%1").arg(i)}, {"provider", "anthropic"},
+                                      {"tokens", QJsonObject{{"processed", 4}}}, {"cost", QJsonObject{{"kind", "priced"}, {"usd", 1.5}}}});
+        backend.applyUsage(QJsonDocument(QJsonObject{
+            {"range", "7d"}, {"sessionCount", 2}, {"totals", QJsonObject{{"processed", 4}}},
+            {"totalCost", QJsonObject{{"kind", "priced"}, {"usd", 1.5}}},
+            {"costPresentation", QJsonObject{{"headlineKind", "api"}, {"usd", 1.5}}},
+            {"vendors", QJsonArray{QJsonObject{{"provider", "anthropic"}, {"sessions", 2}, {"tokens", QJsonObject{{"processed", 4}}},
+                                               {"cost", QJsonObject{{"kind", "priced"}, {"usd", 1.5}}},
+                                               {"costPresentation", QJsonObject{{"primaryKind", "api"}, {"usd", 1.5}}},
+                                               {"share", 1}, {"costShare", 1}}}},
+            {"series", QJsonArray{QJsonObject{{"startMs", 1765900000000.0},
+                                              {"byProvider", QJsonObject{{"anthropic", QJsonObject{{"tokens", 4}, {"costUsd", 1.5}}}}}}}},
+            {"byType", QJsonObject{}}, {"breakdown", models}, {"limits", QJsonArray{}}}).toJson());
+        QJsonArray rows;
+        for (int i = 0; i < 12; ++i)
+            rows.append(QJsonObject{{"id", QString("xai:s%1").arg(i)}, {"provider", "xai"}, {"iconId", "grok"}, {"model", "grok-4.7"},
+                                    {"status", "finished"}, {"startMs", 1765976340000.0}, {"durationMs", 1000}, {"errorCount", 0},
+                                    {"tokens", QJsonObject{{"processed", 14362}}}, {"cost", QJsonObject{{"kind", "priced"}, {"usd", 0.04}}}});
+        backend.applySessions(QJsonDocument(QJsonObject{{"range", "24h"}, {"sessionCount", 12}, {"nowMs", 1765976400000.0},
+                                                        {"sessions", rows}}).toJson());
+        backend.applyFleet(fleetPayload());
+        backend.applyReplay(replayPayload(fleetPayload(), 5, 3));
+
+        auto *refresh = item(window->contentItem(), "refreshButton");
+        const auto left = [](QQuickItem *it) { return it->mapToScene(QPointF(0, 0)).x(); };
+        const QList<QPair<QString, QString>> pages{{"board", "boardScroll"}, {"usage", "usageScroll"}, {"sessions", "sessionScroll"},
+                                                   {"fleet", "fleetMap"}, {"replay", "replayMap"}};
+
+        window->resize(1280, 2400);
+        QTRY_COMPARE(window->height(), qreal(2400));
+        QTRY_COMPARE(left(refresh) + refresh->width(), qreal(1256));
+        const qreal navLeft = left(item(window->contentItem(), "boardTab"));
+        const qreal navRight = left(refresh) + refresh->width();
+        for (const auto &page : pages) {
+            backend.setPage(page.first);
+            auto *pageItem = item(window->contentItem(), page.first + "Page");
+            QTRY_VERIFY(pageItem->isVisible());
+            QTRY_COMPARE(left(pageItem), navLeft);
+            QTRY_COMPARE(left(pageItem) + pageItem->width(), navRight);
+            auto *scroll = item(pageItem, page.second);
+            QVERIFY2(scroll, qPrintable(page.second));
+            QTRY_COMPARE(scroll->property("scrollBarGutter").toReal(), 0.0);
+            QTRY_COMPARE(left(scroll) + scroll->width(), navRight);
+        }
+
+        // A short window scrolls every page, and no row text or box runs under the scroll bar.
+        window->resize(1280, 420);
+        QTRY_COMPARE(window->height(), qreal(420));
+        for (const auto &page : pages) {
+            backend.setPage(page.first);
+            auto *pageItem = item(window->contentItem(), page.first + "Page");
+            QTRY_VERIFY(pageItem->isVisible());
+            QQuickItem *scroll = item(pageItem, page.second);
+            QVERIFY2(scroll, qPrintable(page.second));
+            QTRY_VERIFY2(scroll->property("scrollBarGutter").toReal() > 0, qPrintable(page.first));
+            QTest::qWait(60);
+            const qreal barLeft = left(scroll) + scroll->width() - scroll->property("scrollBarGutter").toReal();
+            QCOMPARE(left(scroll), navLeft);
+            auto *content = scroll->property("contentItem").value<QQuickItem *>();
+            QVERIFY(content);
+            int checked = 0;
+            std::function<void(QQuickItem *)> walk = [&](QQuickItem *it) {
+                if (!it->isVisible())
+                    return;
+                const QString type = it->metaObject()->className();
+                if ((type.contains("Text") || type.contains("Label") || type.contains("Rectangle")) && it->width() > 0) {
+                    ++checked;
+                    QVERIFY2(left(it) + it->width() <= barLeft + 0.5,
+                             qPrintable(QString("%1 %2 '%3' ends at %4, bar at %5").arg(page.first, type, it->property("text").toString())
+                                            .arg(left(it) + it->width()).arg(barLeft)));
+                }
+                for (auto *child : it->childItems())
+                    walk(child);
+            };
+            walk(content);
+            QVERIFY2(checked > 10, qPrintable(page.first));
+        }
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void recentActivityAndSessionColumnsLineUp() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", nullptr);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->resize(1280, 1200);
+
+        QByteArray fleet = fleetPayload();
+        fleet.replace("\"callCount\":2,", "\"callCount\":9,");
+        fleet.replace("\"callCount\":3,", "\"callCount\":23,");
+        fleet.replace("\"durationMs\":1200,", "\"durationMs\":25900,");
+        fleet.replace("\"durationMs\":null,\"ttftMs\":null,\"canary\":true", "\"durationMs\":9600,\"ttftMs\":null,\"canary\":true");
+        backend.applyFleet(fleet);
+        backend.applyReplay(replayPayload(fleet, 5, 3));
+
+        const auto left = [](QQuickItem *it) { return it->mapToScene(QPointF(0, 0)).x(); };
+        const auto shown = [&](const QString &name) {
+            QList<QQuickItem *> found;
+            for (auto *it : items(window->contentItem(), name))
+                if (effectivelyVisible(it))
+                    found << it;
+            return found;
+        };
+        const auto aligned = [&](const QString &name, int count) {
+            const auto cells = shown(name);
+            if (cells.size() != count)
+                return QString("%1: %2 shown").arg(name).arg(cells.size());
+            for (auto *cell : cells) {
+                if (left(cell) != left(cells.first()) || cell->width() != cells.first()->width())
+                    return QString("%1 '%2' at %3 wide %4, first at %5 wide %6").arg(name, cell->property("text").toString())
+                        .arg(left(cell)).arg(cell->width()).arg(left(cells.first())).arg(cells.first()->width());
+                if (cell->implicitWidth() > cell->width())
+                    return QString("%1 '%2' elided").arg(name, cell->property("text").toString());
+            }
+            return QString();
+        };
+        const QFont::Tag tnum("tnum");
+        for (const QString &page : {QString("fleet"), QString("replay")}) {
+            backend.setPage(page);
+            QTRY_COMPARE(shown("fleetActivity").size(), 2);
+            QTRY_VERIFY(shown("fleetProvider").first()->width() > 640);
+            QStringList durations;
+            for (auto *duration : shown("fleetActivityDuration"))
+                durations << duration->property("text").toString();
+            QCOMPARE(durations, QStringList({"25.9 s", "9.6 s"}));
+            QStringList calls;
+            for (auto *count : shown("fleetSessionCalls"))
+                calls << count->property("text").toString();
+            QCOMPARE(calls, QStringList({"9 calls", "23 calls"}));
+            for (const QString &column : {QString("fleetActivityTime"), QString("fleetActivityOutcome"), QString("fleetActivityDuration"),
+                                          QString("fleetSessionStarted"), QString("fleetSessionCalls")}) {
+                const QString problem = aligned(column, 2);
+                QVERIFY2(problem.isEmpty(), qPrintable(page + " " + problem));
+            }
+            for (const QString &column : {QString("fleetActivityTime"), QString("fleetActivityDuration"), QString("fleetSessionStarted"),
+                                          QString("fleetSessionCalls")})
+                QCOMPARE(shown(column).first()->property("font").value<QFont>().featureValue(tnum), quint32(1));
+            QCOMPARE(shown("fleetActivityCanary").size(), 1);
+        }
+    }
+
+    void fleetRowColumnsHoldOutsizedValuesAndALanguageSwitch() {
+        struct RestoreLocale {
+            QLocale saved;
+            ~RestoreLocale() { QLocale::setDefault(saved); }
+        } restoreLocale;
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/language", "en\n"));
+        RestoreEnv omarchy("OMARCHY_PATH", dir.path().toUtf8());
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->resize(1280, 1200);
+
+        QByteArray fleet = fleetPayload();
+        fleet.replace("\"callCount\":2,", "\"callCount\":12345,");
+        fleet.replace("\"durationMs\":1200,", "\"durationMs\":12345678,");
+        backend.applyFleet(fleet);
+        backend.setPage("fleet");
+
+        const auto left = [](QQuickItem *it) { return it->mapToScene(QPointF(0, 0)).x(); };
+        const auto shown = [&](const QString &name) {
+            QList<QQuickItem *> found;
+            for (auto *it : items(window->contentItem(), name))
+                if (effectivelyVisible(it))
+                    found << it;
+            return found;
+        };
+        const auto problems = [&] {
+            QStringList found;
+            for (const QString &column : {QString("fleetActivityTime"), QString("fleetActivityDuration"), QString("fleetSessionStarted"),
+                                          QString("fleetSessionCalls")}) {
+                const auto cells = shown(column);
+                if (cells.size() < 2)
+                    found << QString("%1: %2 shown").arg(column).arg(cells.size());
+                for (auto *cell : cells) {
+                    if (left(cell) != left(cells.first()) || cell->width() != cells.first()->width())
+                        found << QString("%1 '%2' off its column").arg(column, cell->property("text").toString());
+                    if (cell->implicitWidth() > cell->width())
+                        found << QString("%1 '%2' elided").arg(column, cell->property("text").toString());
+                }
+            }
+            return found.join('\n');
+        };
+        const auto texts = [&](const QString &name) {
+            QStringList found;
+            for (auto *it : shown(name))
+                found << it->property("text").toString();
+            return found;
+        };
+        QTRY_VERIFY(shown("fleetProvider").size() == 4 && shown("fleetProvider").first()->width() > 640);
+        QVERIFY(texts("fleetSessionCalls").contains("12345 calls"));
+        QVERIFY(texts("fleetActivityDuration").contains("12345.7 s"));
+        QVERIFY2(problems().isEmpty(), qPrintable(problems()));
+
+        const QStringList englishStamps = texts("fleetActivityTime");
+        QVERIFY(write(dir.path() + "/language", "hu\n"));
+        QTRY_COMPARE(translator.language(), QString("hu"));
+        backend.applyFleet(fleet);
+        QTRY_VERIFY(texts("fleetActivityTime") != englishStamps);
+        QTRY_VERIFY2(problems().isEmpty(), qPrintable(problems()));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void sessionsClearTheVerticalBarWhileScrollingSideways() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", nullptr);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        QJsonArray rows;
+        for (int i = 0; i < 12; ++i)
+            rows.append(QJsonObject{{"id", QString("xai:s%1").arg(i)}, {"provider", "xai"}, {"iconId", "grok"}, {"model", "grok-4.7"},
+                                    {"status", "finished"}, {"startMs", 1765976340000.0}, {"durationMs", 1000}, {"errorCount", 0},
+                                    {"tokens", QJsonObject{{"processed", 14362}}}, {"cost", QJsonObject{{"kind", "priced"}, {"usd", 0.04}}}});
+        backend.applySessions(QJsonDocument(QJsonObject{{"range", "24h"}, {"sessionCount", 12}, {"nowMs", 1765976400000.0},
+                                                        {"sessions", rows}}).toJson());
+        backend.setPage("sessions");
+        auto *scroll = item(window->contentItem(), "sessionScroll");
+        QVERIFY(scroll);
+
+        // Narrow enough that the table scrolls sideways, and tall enough that it fits down to the last few pixels.
+        window->resize(640, 2400);
+        QTRY_VERIFY(scroll->property("bottomScrollBarGutter").toReal() > 0);
+        QTRY_COMPARE(scroll->property("scrollBarGutter").toReal(), 0.0);
+        const qreal contentHeight = scroll->property("contentHeight").toReal();
+        const qreal bottomBar = scroll->property("bottomScrollBarGutter").toReal();
+        const int chrome = window->height() - int(scroll->height());
+        window->resize(640, chrome + int(std::ceil(contentHeight + bottomBar / 2)));
+        QTRY_VERIFY(scroll->height() > contentHeight && scroll->height() < contentHeight + bottomBar);
+
+        QTRY_VERIFY(scroll->property("scrollBarGutter").toReal() > 0);
+        QVERIFY(scroll->property("availableHeight").toReal() < contentHeight);
+        auto *view = scroll->property("contentItem").value<QQuickItem *>();
+        const qreal barLeft = scroll->mapToScene(QPointF(scroll->width() - scroll->property("scrollBarGutter").toReal(), 0)).x();
+        QVERIFY(view->mapToScene(QPointF(view->width(), 0)).x() <= barLeft + 0.5);
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 
     void fleetAndReplayTextReadsOnEveryOmarchyTheme() {

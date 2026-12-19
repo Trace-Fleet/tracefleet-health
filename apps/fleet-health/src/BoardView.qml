@@ -198,11 +198,11 @@ Item {
             color: theme.boardNote
         }
 
-        ScrollView {
+        PageScrollView {
             id: boardScroll
+            objectName: "boardScroll"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
             contentWidth: availableWidth
             visible: backend.providers.length > 0
 
