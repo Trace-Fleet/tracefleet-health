@@ -18,6 +18,7 @@
 - [[codebase/omarchy-plugin]]
 - [[codebase/otlp-fanout]]
 - [[codebase/preferred-provider]]
+- [[codebase/provider-card-states]]
 - [[codebase/replay-scrubber]]
 - [[codebase/session-list]]
 - [[codebase/session-timeline]]

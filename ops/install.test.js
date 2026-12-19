@@ -131,7 +131,7 @@ test("install writes launcher, unit, env and plugin link, then a second run chan
     text: `#!/bin/sh\nexec ${bin}/mise exec -C ${REPO} -- node ${REPO}/packages/health/src/main.js "$@"\n`,
   });
   const { stdout: status } = await run(launcher, ["status"], { env });
-  assert.equal(JSON.parse(status).state, "idle");
+  assert.equal(JSON.parse(status).state, "notReporting");
 
   const settingsPath = join(home, ".claude/settings.json");
   const settings = await modeAndText(settingsPath);

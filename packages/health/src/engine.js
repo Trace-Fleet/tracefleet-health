@@ -92,7 +92,7 @@ function modelHealth(model, calls, nowMs, windowMs, policy) {
     spark: spark(inWindow, windowStart, windowMs, policy.sparkBuckets),
     lastSeenMs: latestAt(calls.filter((call) => !call.canary)),
   };
-  if (current.calls === 0) return { ...health, state: learning && baseline.calls > 0 ? "learning" : "idle" };
+  if (current.calls === 0) return { ...health, state: "idle" };
   const unjudged = learning ? "learning" : "normal";
   const enoughCalls = current.calls >= policy.minCurrentCalls;
   const verdicts = policy.rules
@@ -113,8 +113,10 @@ function groupBy(items, key) {
 }
 
 export function report(calls, nowMs, windowMs, policy = POLICY) {
+  const weekStart = nowMs - policy.baselineMs;
   const providers = groupBy(calls, "provider").map(([provider, providerCalls]) => ({
     provider,
+    weekCalls: providerCalls.filter((call) => call.atMs > weekStart && call.atMs <= nowMs).length,
     models: groupBy(providerCalls, "model").map(([model, modelCalls]) => modelHealth(model, modelCalls, nowMs, windowMs, policy)),
   }));
   return { at: new Date(nowMs).toISOString(), windowMs, baselineMs: policy.baselineMs, providers };

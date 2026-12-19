@@ -147,7 +147,7 @@ test("an empty history replays to no position and no map, and the live map is id
   const { stdout } = await cli(["replay", "--text"], env);
   assert.equal(stdout.trim(), "Replay: no recorded calls yet.");
   const live = await json(["fleet", "--json"], env);
-  assert.deepEqual(live.providers.map((p) => p.state), ["idle", "idle", "idle", "idle"]);
+  assert.deepEqual(live.providers.map((p) => p.state), ["notReporting", "notReporting", "notReporting", "notReporting"]);
 });
 
 test("a range with no calls still shows the history before it, not an empty history", async () => {

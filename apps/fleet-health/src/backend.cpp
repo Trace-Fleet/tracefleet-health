@@ -45,8 +45,10 @@ QString stateForPill(const QString &pill) {
         return QStringLiteral("failing");
     if (pill == QLatin1String("Still learning"))
         return QStringLiteral("learning");
-    if (pill == QLatin1String("Not reporting"))
+    if (pill == QLatin1String("Idle"))
         return QStringLiteral("idle");
+    if (pill == QLatin1String("Not reporting"))
+        return QStringLiteral("notReporting");
     if (pill == QLatin1String("Slower than usual") || pill == QLatin1String("Degraded"))
         return QStringLiteral("slower");
     return QString();

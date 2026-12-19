@@ -354,3 +354,55 @@ test("the bar and cards paint their highlights through the model, so the contras
   assert.match(bar, /Model\.hexOf\(Commons\.Color\.urgent\)/);
   assert.match(bar, /Model\.cardSurface\(root\.inkPalette\)/);
 });
+
+const idle = {
+  ...grok,
+  id: "openai",
+  name: "Codex",
+  maker: "OpenAI",
+  model: "gpt-5.5-codex",
+  moreModels: null,
+  state: "idle",
+  pill: "Idle",
+  dot: { color: "muted", hollow: false },
+  severity: null,
+  open: false,
+  spark: null,
+  learning: null,
+  sentence: "No calls in the last 15 minutes.",
+  details: [],
+  hint: null,
+  switchTo: [],
+};
+
+const notReporting = {
+  ...idle,
+  id: "google",
+  name: "Gemini",
+  model: "",
+  state: "notReporting",
+  pill: "Not reporting",
+  sentence: "No calls in the last 7 days.",
+};
+
+test("Idle and Not reporting cards keep their own pill text and the muted dot", () => {
+  const result = plainObject(Model.parseStatus(status({ providers: [idle, notReporting] })));
+  assert.deepEqual(result.providers.map((p) => [p.state, p.pill, p.dot]), [
+    ["idle", "Idle", { color: "muted", hollow: false }],
+    ["notReporting", "Not reporting", { color: "muted", hollow: false }],
+  ]);
+  assert.equal(result.providers[1].sentence, "No calls in the last 7 days.");
+});
+
+test("the Idle and Not reporting pills clear 4.5:1 on their tinted pill on Matte Black and every official Omarchy theme", () => {
+  const failures = [];
+  for (const theme of THEMES) {
+    const palette = paletteOf(theme);
+    const card = Model.cardSurface(palette);
+    const pill = Model.pillSurface(palette.muted, card);
+    const ink = Model.ink(palette, Model.inkRoles("muted"), pill);
+    if (Model.contrast(ink, pill) < 4.5) failures.push(`${theme.name} ${ink} on ${pill}`);
+  }
+  assert.deepEqual(failures, []);
+  assert.equal(THEMES.some((theme) => theme.name === "matte-black"), true);
+});
