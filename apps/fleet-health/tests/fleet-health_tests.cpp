@@ -2167,6 +2167,115 @@ private slots:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 
+    void usageProviderSummaryFitsItsColumns() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", nullptr);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        backend.setPage("usage");
+        backend.setUsageMetric("cost");
+        const QByteArray usage = R"({
+            "range":"90d","providerFilter":"all","sessionCount":240,
+            "totals":{"uncachedInput":40000000,"cachedInput":60000000,"cacheCreation":4000000,"output":6000000,"processed":110000000},
+            "totalCost":{"kind":"priced","usd":50.71},
+            "costPresentation":{"headlineKind":"mixed","usd":50.71,"partial":false,"unpricedTokens":0},
+            "unpricedTokens":0,"cacheSavingsUsd":3.4,
+            "vendors":[
+                {"provider":"google","iconId":"gemini","sessions":11,"tokens":{"processed":97755608},"cost":{"kind":"priced","usd":32.06},"costPresentation":{"primaryKind":"api","usd":32.06},"share":0.63,"costShare":0.63},
+                {"provider":"xai","iconId":"grok","sessions":8,"tokens":{"processed":11491506},"cost":{"kind":"priced","usd":8.11},"costPresentation":{"primaryKind":"plan","primaryLabel":"SuperGrok"},"share":0.16,"costShare":0.16},
+                {"provider":"anthropic","iconId":"claude","sessions":26,"tokens":{"processed":10332024},"cost":{"kind":"priced","usd":7.60},"costPresentation":{"primaryKind":"plan","primaryLabel":"Pro","apiEquivalentUsd":7.60},"share":0.15,"costShare":0.15},
+                {"provider":"openai","iconId":"codex","sessions":195,"tokens":{"processed":2793600},"cost":{"kind":"priced","usd":2.94},"costPresentation":{"primaryKind":"plan","primaryLabel":"Plus","apiEquivalentUsd":2.94},"share":0.06,"costShare":0.06}
+            ],
+            "series":[{"startMs":1765992000000,"byProvider":{"google":{"tokens":97755608,"costUsd":32.06},"xai":{"tokens":11491506,"costUsd":8.11}}}],
+            "byType":{"input":{"tokens":40000000,"costUsd":20.0},"cacheRead":{"tokens":60000000,"costUsd":10.0},"cacheWrite":{"tokens":4000000,"costUsd":10.0},"output":{"tokens":6000000,"costUsd":10.71}},
+            "breakdown":[
+                {"model":"claude-opus-5-5","provider":"anthropic","tokens":{"processed":3200000},"cost":{"kind":"priced","usd":3.40},"sessions":3},
+                {"model":"experimental-next","provider":"google","tokens":{"processed":84000},"cost":{"kind":"unpriced"},"unpricedTokens":84000,"sessions":1}
+            ],
+            "limits":[]
+        })";
+        backend.applyUsage(usage);
+        QTRY_VERIFY(item(window->contentItem(), "usageHero")->isVisible());
+
+        // A label elides only when its natural text width is wider than its box.
+        auto fits = [](QQuickItem *label) { return label->implicitWidth() <= label->width(); };
+        auto settle = [&](int width) {
+            window->resize(width, 900);
+            QTRY_COMPARE(window->width(), qreal(width));
+            QTest::qWait(60);
+        };
+        // Every row's cell starts at the same x and has the same width, so the numbers line up across rows.
+        auto columnsAlign = [](const QList<QQuickItem *> &column) {
+            for (auto *cell : column) {
+                if (cell->width() != column.first()->width()
+                    || cell->mapToScene(QPointF(0, 0)).x() != column.first()->mapToScene(QPointF(0, 0)).x())
+                    return false;
+            }
+            return true;
+        };
+
+        // Desktop widths keep every name, sessions, tokens and plan/cost label whole. The 1024 and 640 windows
+        // may elide, but the columns still line up.
+        for (const int width : {1280, 1920, 1024, 640}) {
+            settle(width);
+            const auto costs = items(window->contentItem(), "usageVendorCost");
+            const auto sessions = items(window->contentItem(), "usageVendorSessions");
+            const auto shares = items(window->contentItem(), "usageVendorShare");
+            const auto tokens = items(window->contentItem(), "usageVendorTokens");
+            QCOMPARE(costs.size(), 4);
+            QCOMPARE(sessions.size(), 4);
+            QCOMPARE(shares.size(), 4);
+            QCOMPARE(tokens.size(), 4);
+            QVERIFY2(columnsAlign(sessions), qPrintable(QString("sessions misaligned at %1").arg(width)));
+            QVERIFY2(columnsAlign(shares), qPrintable(QString("share misaligned at %1").arg(width)));
+            QVERIFY2(columnsAlign(tokens), qPrintable(QString("tokens misaligned at %1").arg(width)));
+            QVERIFY2(columnsAlign(costs), qPrintable(QString("plan/cost misaligned at %1").arg(width)));
+            if (width >= 1280) {
+                for (auto *name : items(window->contentItem(), "usageVendorName"))
+                    QVERIFY2(fits(name), qPrintable(QString("name elided at %1").arg(width)));
+                for (auto *cost : costs)
+                    QVERIFY2(fits(cost), qPrintable(QString("%1 elided at %2").arg(cost->property("text").toString()).arg(width)));
+                for (auto *cell : sessions)
+                    QVERIFY2(fits(cell), qPrintable(QString("%1 elided at %2").arg(cell->property("text").toString()).arg(width)));
+                for (auto *model : items(window->contentItem(), "usageModelCost"))
+                    QVERIFY2(fits(model), qPrintable(QString("model cost elided at %1").arg(width)));
+            }
+        }
+        // The widths follow new data: a wider session count moves every row's share column in step.
+        backend.applyUsage(QByteArray(usage).replace("\"sessions\":195", "\"sessions\":19500000"));
+        settle(1280);
+        const auto shares = items(window->contentItem(), "usageVendorShare");
+        QCOMPARE(shares.size(), 4);
+        QVERIFY(columnsAlign(shares));
+        QVERIFY(columnsAlign(items(window->contentItem(), "usageVendorSessions")));
+        QVERIFY(columnsAlign(items(window->contentItem(), "usageVendorCost")));
+        QVERIFY(items(window->contentItem(), "usageVendorSessions").first()->width() > 120);
+
+        backend.setUsageMetric("tokens");
+        settle(1280);
+        const auto tokensCosts = items(window->contentItem(), "usageVendorCost");
+        QCOMPARE(tokensCosts.size(), 4);
+        QVERIFY(columnsAlign(tokensCosts));
+        for (auto *cost : tokensCosts)
+            QVERIFY(fits(cost));
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
     void usageLabelsFollowALightTheme() {
         QTemporaryDir dir;
         QVERIFY(QDir(dir.path()).mkpath("theme"));

@@ -43,4 +43,5 @@ There are no release tags. Everything below is unreleased.
 
 ### Fixed
 
+- Usage provider summary: the plan/cost column is now as wide as its widest label instead of a fixed 88 px, so `Pro · API-equivalent $X` and `Plus · API-equivalent $X` no longer elide at desktop widths. The name, sessions, share and tokens columns use one width across all rows, so the numbers line up, and the empty gap between the provider name and the sessions column is gone. Below about a 1,090 px window the longest plan label still ends in an ellipsis, since the half-width column cannot hold it. The wide layout itself is unchanged.
 - `verify-collector doctor` posts an empty traces request (`{"resourceSpans":[]}`) to check the traces route. The old `{}` body is not a valid traces request, so the check failed on every run.
