@@ -17,13 +17,25 @@ PageScrollView {
     readonly property var sessions: loaded && map.sessions && map.sessions.active ? map.sessions.active : []
     readonly property var activity: loaded && map.activity ? map.activity : []
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
-    // Row columns are sized from the widest value they can show, so every row lines up and a refresh never moves them.
+    readonly property string language: translator ? translator.language : ""
+    // Row columns take the wider of a template value and the rows on screen, so every row lines up, a typical refresh
+    // never moves them, and an outsized value widens the whole column instead of eliding.
     readonly property var tabular: ({ "tnum": 1 })
-    readonly property int stampWidth: Math.ceil(stampProbe.implicitWidth)
-    readonly property int callsWidth: Math.ceil(callsProbe.implicitWidth)
-    readonly property int outcomeWidth: Math.ceil(Math.max(okProbe.implicitWidth, failedProbe.implicitWidth))
-    readonly property int durationWidth: Math.ceil(durationProbe.implicitWidth)
-    readonly property int canaryWidth: Math.ceil(canaryProbe.implicitWidth)
+    readonly property int stampWidth: widestOf([stampProbe], [sessionStampProbes, activityStampProbes])
+    readonly property int callsWidth: widestOf([callsProbe], [callsProbes])
+    readonly property int outcomeWidth: widestOf([okProbe, failedProbe], [])
+    readonly property int durationWidth: widestOf([durationProbe], [durationProbes])
+    readonly property int canaryWidth: widestOf([canaryProbe], [])
+
+    function widestOf(labels, repeaters) {
+        var widest = 0
+        for (var i = 0; i < labels.length; i++)
+            widest = Math.max(widest, labels[i].implicitWidth)
+        for (var r = 0; r < repeaters.length; r++)
+            for (var j = 0; j < repeaters[r].count; j++)
+                widest = Math.max(widest, repeaters[r].itemAt(j).implicitWidth)
+        return Math.ceil(widest)
+    }
 
     function orDash(value) {
         return value === null || value === undefined || value === "" ? "\u2013" : "" + value
@@ -36,6 +48,8 @@ PageScrollView {
     function stamp(ms) {
         if (ms === null || ms === undefined || !Number.isFinite(Number(ms)))
             return qsTr("unknown")
+        // The default QLocale follows the language but notifies no binding, so reading the language re-runs callers.
+        root.language
         return Qt.formatDateTime(new Date(Number(ms)), Qt.DefaultLocaleShortDate)
     }
 
@@ -74,6 +88,26 @@ PageScrollView {
             Label { id: failedProbe; font.bold: true; text: qsTr("Failed") }
             Label { id: durationProbe; font.features: root.tabular; text: root.seconds(9999900) }
             Label { id: canaryProbe; text: qsTr("canary") }
+            Repeater {
+                id: sessionStampProbes
+                model: root.sessions
+                Label { required property var modelData; font.features: root.tabular; text: root.stamp(modelData.startMs) }
+            }
+            Repeater {
+                id: activityStampProbes
+                model: root.activity
+                Label { required property var modelData; font.features: root.tabular; text: root.stamp(modelData.atMs) }
+            }
+            Repeater {
+                id: callsProbes
+                model: root.sessions
+                Label { required property var modelData; font.features: root.tabular; text: root.callsText(modelData.callCount) }
+            }
+            Repeater {
+                id: durationProbes
+                model: root.activity
+                Label { required property var modelData; font.features: root.tabular; text: root.seconds(modelData.durationMs) }
+            }
         }
 
         Label {
