@@ -101,6 +101,57 @@ function shareOf(part, total) {
   return total > 0 ? part / total : 0;
 }
 
+function hasSessionId(call) {
+  return typeof call.sessionId === "string" && call.sessionId !== "";
+}
+
+function callStartMs(call) {
+  const duration = call.durationMs;
+  return typeof duration === "number" && Number.isFinite(duration) && duration >= 0 ? call.atMs - duration : call.atMs;
+}
+
+function addBucketSession(sessions, call, tokens, callCostUsd) {
+  const id = `${call.provider}:${call.sessionId}`;
+  let session = sessions.get(id);
+  if (!session) {
+    session = {
+      id,
+      provider: call.provider,
+      model: call.model,
+      calls: 0,
+      tokens: 0,
+      costUsd: 0,
+      hasPriced: false,
+      startMs: Infinity,
+      lastMs: -Infinity,
+    };
+    sessions.set(id, session);
+  }
+  session.calls += 1;
+  session.tokens += tokens.processed;
+  if (callCostUsd !== null) {
+    session.costUsd += callCostUsd;
+    session.hasPriced = true;
+  }
+  session.startMs = Math.min(session.startMs, callStartMs(call));
+  if (call.atMs >= session.lastMs) {
+    session.lastMs = call.atMs;
+    session.model = call.model;
+  }
+}
+
+export function sortSessionsByUsage(sessions, metric = "cost") {
+  const primary = metric === "tokens" ? "tokens" : "costUsd";
+  const secondary = primary === "tokens" ? "costUsd" : "tokens";
+  const value = (session, key) => session[key] ?? -1;
+  return [...sessions].sort(
+    (a, b) =>
+      value(b, primary) - value(a, primary) ||
+      value(b, secondary) - value(a, secondary) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+}
+
 function emptyGroup(provider) {
   return {
     provider,
@@ -199,7 +250,7 @@ export function aggregateUsage(
     const bucketStart = bucketStartMs(call.atMs, bucket);
     let point = seriesMap.get(bucketStart);
     if (!point) {
-      point = { startMs: bucketStart, byProvider: {} };
+      point = { startMs: bucketStart, byProvider: {}, sessions: new Map() };
       seriesMap.set(bucketStart, point);
     }
     const slot = point.byProvider[call.provider] ?? { tokens: 0, costUsd: 0, hasPriced: false };
@@ -209,6 +260,7 @@ export function aggregateUsage(
       slot.hasPriced = true;
     }
     point.byProvider[call.provider] = slot;
+    if (hasSessionId(call)) addBucketSession(point.sessions, call, tokens, callCostUsd);
   }
 
   const totalCost = costLine(pricedUsd, unpricedTokens, unknownCalls > 0);
@@ -248,6 +300,19 @@ export function aggregateUsage(
           id,
           { tokens: slot.tokens, costUsd: slot.hasPriced ? slot.costUsd : null },
         ]),
+      ),
+      sessions: sortSessionsByUsage(
+        [...point.sessions.values()].map((session) => ({
+          id: session.id,
+          provider: session.provider,
+          model: session.model,
+          costUsd: session.hasPriced ? session.costUsd : null,
+          tokens: session.tokens,
+          calls: session.calls,
+          startMs: session.startMs,
+          lastMs: session.lastMs,
+        })),
+        "cost",
       ),
     }));
 

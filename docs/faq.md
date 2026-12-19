@@ -56,6 +56,10 @@ It multiplies stored token counts by the rates in `packages/health/src/pricing.j
 
 Override a provider's billing mode in `~/.config/tracefleet-health/billing.json` (or `$XDG_CONFIG_HOME/tracefleet-health/billing.json`), for example `{ "providers": { "anthropic": "plan", "openai": "plan" } }`.
 
+## Can I jump from a Usage bar to its sessions?
+
+Yes. Click a bar on the Usage chart, or focus it and press Enter or Space. A bar with one session opens that session's timeline. A bar with several opens a short list sorted by the active metric (cost or tokens), and you pick one with a click or Enter. Bars with no sessions do nothing. Escape, a click elsewhere, or changing the range, provider, metric, or tab closes the list.
+
 ## Where do Usage limits come from?
 
 Omarchy's usage files under `~/.local/state/omarchy/agents/usage/` are primary. If a file is missing, empty, stale, or stuck on "Waiting for auth", TraceFleet reads limits itself without writing credentials: Codex from local session rollouts, Claude and Grok from their usage/billing HTTP APIs, and Grok Bot from Cursor's `GetSandUsageStatus` using the OS keyring. The Limits panel shows the source.

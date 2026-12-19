@@ -1,6 +1,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <algorithm>
 #include <QHash>
 #include <QImage>
 #include <cmath>
@@ -597,6 +598,174 @@ QStringList fleetContrastProblems(const QString &name, const QByteArray &toml) {
     for (int i = 0; i < 40 && (!item(window->contentItem(), "replayError") || !effectivelyVisible(item(window->contentItem(), "replayError"))); ++i)
         QTest::qWait(25);
     check({"replayError", "replayDetail"});
+
+    if (!warnings.isEmpty())
+        problems << name + " qml: " + warnings.join(" | ");
+    if (!problems.isEmpty())
+        problems.prepend(name);
+    return problems;
+}
+
+// A stand-in tracefleet-health that logs its arguments and never answers, so no
+// reload lands and the usage on screen stays where the test put it.
+QString stallingHealth(const QString &directory) {
+    const QString script = directory + "/tracefleet-health";
+    write(script, "#!/bin/bash\necho \"$*\" >> '" + directory.toUtf8() + "/calls'\nexec sleep 30\n");
+    QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    return script;
+}
+
+// The usage answer behind the picker tests. Bar one holds a single session.
+// Bar two holds three sessions whose cost order differs from their token
+// order. Bar three has calls but no session, so it covers no session.
+QByteArray sessionUsage(const QString &range = "24h", const QString &provider = "all") {
+    return QString(R"({
+        "range":"%1","providerFilter":"%2","sessionCount":4,
+        "totals":{"uncachedInput":21,"cachedInput":0,"cacheCreation":0,"output":0,"processed":21},
+        "totalCost":{"kind":"priced","usd":1.06},
+        "unpricedTokens":0,"cacheSavingsUsd":0,
+        "vendors":[
+            {"provider":"anthropic","iconId":"claude","sessions":3,"tokens":{"processed":12},"cost":{"kind":"priced","usd":1.01},"costPresentation":{"primaryKind":"api","usd":1.01},"share":0.57,"costShare":0.95},
+            {"provider":"google","iconId":"gemini","sessions":1,"tokens":{"processed":9},"cost":{"kind":"priced","usd":0.05},"costPresentation":{"primaryKind":"api","usd":0.05},"share":0.43,"costShare":0.05}
+        ],
+        "series":[
+            {"startMs":1765992000000,"byProvider":{"anthropic":{"tokens":2,"costUsd":0.2}},
+             "sessions":[{"id":"anthropic:solo","provider":"anthropic","model":"model-solo","costUsd":0.2,"tokens":2,"calls":1,"startMs":1765992000000,"lastMs":1765992300000}]},
+            {"startMs":1765995600000,"byProvider":{"anthropic":{"tokens":7,"costUsd":0.8},"google":{"tokens":9,"costUsd":0.05}},
+             "sessions":[
+                {"id":"anthropic:pricey","provider":"anthropic","model":"model-pricey","costUsd":0.5,"tokens":2,"calls":1,"startMs":1765995600000,"lastMs":1765995700000},
+                {"id":"anthropic:mid","provider":"anthropic","model":"model-mid","costUsd":0.3,"tokens":5,"calls":2,"startMs":1765995800000,"lastMs":1765996000000},
+                {"id":"google:cheap","provider":"google","model":"model-cheap","costUsd":0.05,"tokens":9,"calls":3,"startMs":1765995900000,"lastMs":1765996100000}]},
+            {"startMs":1765998000000,"byProvider":{"anthropic":{"tokens":3,"costUsd":0.01}},"sessions":[]}
+        ],
+        "byType":{"input":{"tokens":21,"costUsd":1.06},"cacheRead":{"tokens":0,"costUsd":0},"cacheWrite":{"tokens":0,"costUsd":0},"output":{"tokens":0,"costUsd":0}},
+        "breakdown":[],"limits":[]
+    })")
+        .arg(range, provider)
+        .toUtf8();
+}
+
+// The real Main.qml, shown and active. QML warnings land in `warnings`.
+QQuickWindow *showMain(QQmlApplicationEngine *engine, Translator *translator, Theme *theme, Backend *backend,
+                       QStringList *warnings) {
+    QObject::connect(engine, &QQmlEngine::warnings, engine, [warnings](const QList<QQmlError> &errors) {
+        for (const auto &error : errors)
+            warnings->append(error.toString());
+    });
+    engine->rootContext()->setContextProperty("translator", translator);
+    engine->rootContext()->setContextProperty("theme", theme);
+    engine->rootContext()->setContextProperty("backend", backend);
+    engine->load(QUrl("qrc:/Main.qml"));
+    auto *window = engine->rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine->rootObjects().first());
+    if (!window || !QTest::qWaitForWindowExposed(window))
+        return nullptr;
+    window->requestActivate();
+    QTest::qWaitForWindowActive(window);
+    return window;
+}
+
+QPoint centerOf(QQuickItem *item) {
+    return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+}
+
+// The picker is a Popup, so it is found by name rather than as an item.
+QObject *usagePicker(QQuickWindow *window) {
+    return window->findChild<QObject *>("usageSessionPicker");
+}
+
+// `visible` flips as soon as the popup opens, while `opened` waits for the enter transition.
+bool pickerOpen(QQuickWindow *window) {
+    QObject *picker = usagePicker(window);
+    return picker && picker->property("visible").toBool();
+}
+
+// The picker's rows from the top down, as the user reads them.
+QList<QQuickItem *> pickerRows(QQuickWindow *window) {
+    QList<QQuickItem *> rows = items(window->contentItem(), "usageSessionPickerRow");
+    std::sort(rows.begin(), rows.end(), [](QQuickItem *a, QQuickItem *b) {
+        return a->mapToScene(QPointF()).y() < b->mapToScene(QPointF()).y();
+    });
+    return rows;
+}
+
+// The model text of each row, which names the session in the fixture.
+QStringList pickerModels(QQuickWindow *window) {
+    QStringList models;
+    for (auto *row : pickerRows(window))
+        models << item(row, "usageSessionPickerModel")->property("text").toString();
+    return models;
+}
+
+void settlePopup(QObject *popup) {
+    for (int i = 0; i < 40 && popup && popup->property("opacity").toDouble() < 0.99; ++i)
+        QTest::qWait(25);
+}
+
+// The chart's bars, once the usage page has laid them out.
+QList<QQuickItem *> usageBars(QQuickWindow *window) {
+    return items(window->contentItem(), "usageBar");
+}
+
+// The usage page starts at a stale height and the plot widens once the layout
+// settles, so clicks must wait for the settled width.
+bool usagePlotSettled(QQuickWindow *window) {
+    const auto plots = items(window->contentItem(), "usagePlot");
+    return !plots.isEmpty() && plots.first()->width() > 100 && usageBars(window).size() == 3;
+}
+
+// Every picker text, and the highlighted row, must clear 4.5:1 on what it paints on.
+QStringList usagePickerContrastProblems(const QString &name, const QByteArray &toml) {
+    QStringList problems;
+    QTemporaryDir dir;
+    if (!dir.isValid())
+        return {"theme dir"};
+    if (!toml.isEmpty()) {
+        if (!QDir(dir.path()).mkpath("theme") || !write(dir.path() + "/theme/colors.toml", toml))
+            return {name + " theme file"};
+    }
+    Translator translator(dir.path() + "/language");
+    Theme theme(dir.path());
+    Backend backend;
+    QQmlApplicationEngine engine;
+    QStringList warnings;
+    auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+    if (!window)
+        return {name + " window"};
+    window->resize(960, 1500);
+    if (!QTest::qWaitForWindowExposed(window))
+        return {name + " not exposed"};
+
+    backend.setPage("usage");
+    backend.applyUsage(sessionUsage());
+    for (int i = 0; i < 40 && !usagePlotSettled(window); ++i)
+        QTest::qWait(25);
+    QTest::qWait(100);
+    auto bars = usageBars(window);
+    if (bars.size() < 3)
+        return {name + " no bars"};
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(bars.at(1)));
+    QObject *picker = usagePicker(window);
+    if (!picker || !pickerOpen(window))
+        return {name + " picker did not open"};
+    settlePopup(picker);
+
+    const auto check = [&](const QStringList &required) {
+        QTest::qWait(30);
+        const QImage grab = window->grabWindow();
+        QHash<QString, int> roles;
+        collectBoardText(picker->property("contentItem").value<QQuickItem *>(), window, grab, &roles, &problems);
+        requireRoles(roles, required, &problems);
+    };
+    const QStringList required{"usageSessionPickerTitle", "usageSessionPickerName", "usageSessionPickerModel",
+                               "usageSessionPickerAmount", "usageSessionPickerTime"};
+    check(required);
+    QTest::keyClick(window, Qt::Key_Down);
+    check(required);
+    QTest::keyClick(window, Qt::Key_Escape);
+    for (int i = 0; i < 40 && pickerOpen(window); ++i)
+        QTest::qWait(25);
+    if (pickerOpen(window))
+        problems << name + " picker stayed open on Escape";
 
     if (!warnings.isEmpty())
         problems << name + " qml: " + warnings.join(" | ");
@@ -3285,6 +3454,387 @@ private slots:
         QVERIFY(idlePen);
         QTRY_COMPARE(idlePen->property("width").toInt(), 0);
         QVERIFY(Theme::contrast(theme.secondary(), theme.background()) >= 4.5);
+    }
+    void usageBarJumpsStraightToASingleSession() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("usage");
+        backend.applyUsage(sessionUsage("7d", "xai"));
+        QTRY_VERIFY(usageBars(window).size() == 3);
+        QTRY_VERIFY(usagePlotSettled(window));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(usageBars(window).at(0)));
+
+        QCOMPARE(backend.page(), QString("sessions"));
+        QCOMPARE(backend.selectedSessionId(), QString("anthropic:solo"));
+        QCOMPARE(backend.sessionsRange(), QString("7d"));
+        QCOMPARE(backend.sessionsProvider(), QString("xai"));
+        QCOMPARE(backend.sessionsStatus(), QString("all"));
+        QTRY_VERIFY(!pickerOpen(window));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void usageBarOpensAPickerSortedByTheActiveMetric() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("usage");
+        backend.applyUsage(sessionUsage());
+        QTRY_VERIFY(usageBars(window).size() == 3);
+        QTRY_VERIFY(usagePlotSettled(window));
+
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(usageBars(window).at(1)));
+        QVERIFY(pickerOpen(window));
+        QTRY_VERIFY(pickerRows(window).size() == 3);
+        QStringList byCost = pickerModels(window);
+        QVERIFY(byCost.at(0).startsWith("model-pricey"));
+        QVERIFY(byCost.at(1).startsWith("model-mid"));
+        QVERIFY(byCost.at(2).startsWith("model-cheap"));
+
+        backend.setUsageMetric("tokens");
+        QTRY_VERIFY(!pickerOpen(window));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(usageBars(window).at(1)));
+        QTRY_VERIFY(pickerRows(window).size() == 3);
+        QStringList byTokens = pickerModels(window);
+        QVERIFY(byTokens.at(0).startsWith("model-cheap"));
+        QVERIFY(byTokens.at(1).startsWith("model-mid"));
+        QVERIFY(byTokens.at(2).startsWith("model-pricey"));
+
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(pickerRows(window).at(0)));
+        QCOMPARE(backend.page(), QString("sessions"));
+        QCOMPARE(backend.selectedSessionId(), QString("google:cheap"));
+        QCOMPARE(backend.sessionsProvider(), QString("all"));
+        QTRY_VERIFY(!pickerOpen(window));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void usageSessionPickerDismissesOnEscapeOutsideClickAndChanges() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("usage");
+        backend.applyUsage(sessionUsage());
+        QTRY_VERIFY(usageBars(window).size() == 3);
+        QTRY_VERIFY(usagePlotSettled(window));
+        const auto openPicker = [&] {
+            QTRY_VERIFY(!pickerOpen(window));
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(usageBars(window).at(1)));
+            QVERIFY(pickerOpen(window));
+            QTRY_VERIFY(usagePicker(window)->property("opened").toBool());
+        };
+
+        openPicker();
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!pickerOpen(window));
+        QCOMPARE(backend.page(), QString("usage"));
+
+        openPicker();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(4, 4));
+        QTRY_VERIFY(!pickerOpen(window));
+
+        openPicker();
+        backend.setUsageRange("7d");
+        QTRY_VERIFY(!pickerOpen(window));
+
+        openPicker();
+        backend.setUsageProvider("xai");
+        QTRY_VERIFY(!pickerOpen(window));
+
+        openPicker();
+        backend.setUsageMetric("tokens");
+        QTRY_VERIFY(!pickerOpen(window));
+
+        openPicker();
+        backend.setPage("board");
+        QTRY_VERIFY(!pickerOpen(window));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void emptyUsageBarsAreNotClickable() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("usage");
+        backend.applyUsage(sessionUsage());
+        QTRY_VERIFY(usageBars(window).size() == 3);
+        QTRY_VERIFY(usagePlotSettled(window));
+        auto *chart = item(window->contentItem(), "usageChart");
+        auto *plot = item(window->contentItem(), "usagePlot");
+        QVERIFY(chart && plot);
+
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(usageBars(window).at(2)));
+        QTRY_VERIFY(!pickerOpen(window));
+        QCOMPARE(backend.page(), QString("usage"));
+        QCOMPARE(backend.selectedSessionId(), QString());
+
+        QTest::mouseMove(window, centerOf(usageBars(window).at(2)));
+        QTRY_COMPARE(plot->property("hoveredBucket").toInt(), 2);
+        QCOMPARE(plot->property("cursorShape").toInt(), static_cast<int>(Qt::ArrowCursor));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!pickerOpen(window));
+        QCOMPARE(backend.page(), QString("usage"));
+
+        // Moving keyboard focus to a clickable bar must not change the hovered cursor over the empty bar.
+        chart->forceActiveFocus();
+        QTRY_VERIFY(chart->hasActiveFocus());
+        chart->setProperty("focusedBucket", 0);
+        QCOMPARE(plot->property("hoveredBucket").toInt(), 2);
+        QCOMPARE(plot->property("cursorShape").toInt(), static_cast<int>(Qt::ArrowCursor));
+
+        // Hovering a clickable bar shows the pointing hand, even if keyboard focus moves to an empty bar.
+        QTest::mouseMove(window, centerOf(usageBars(window).at(0)));
+        QTRY_COMPARE(plot->property("hoveredBucket").toInt(), 0);
+        QCOMPARE(plot->property("cursorShape").toInt(), static_cast<int>(Qt::PointingHandCursor));
+        chart->setProperty("focusedBucket", 2);
+        QCOMPARE(plot->property("hoveredBucket").toInt(), 0);
+        QCOMPARE(plot->property("cursorShape").toInt(), static_cast<int>(Qt::PointingHandCursor));
+
+        // Leaving the plot resets hoveredBucket and restores the default cursor.
+        QTest::mouseMove(window, QPoint(4, 4));
+        QTRY_COMPARE(plot->property("hoveredBucket").toInt(), -1);
+        QCOMPARE(plot->property("cursorShape").toInt(), static_cast<int>(Qt::ArrowCursor));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void usageBarsRespondToTheKeyboard() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("usage");
+        backend.applyUsage(sessionUsage());
+        QTRY_VERIFY(usageBars(window).size() == 3);
+        auto *chart = item(window->contentItem(), "usageChart");
+        QVERIFY(chart);
+        chart->forceActiveFocus();
+        QTRY_VERIFY(chart->hasActiveFocus());
+        QTRY_COMPARE(chart->property("focusedBucket").toInt(), 0);
+
+        QTest::keyClick(window, Qt::Key_Right);
+        QCOMPARE(chart->property("focusedBucket").toInt(), 1);
+        QTest::keyClick(window, Qt::Key_Space);
+        QVERIFY(pickerOpen(window));
+        QTest::qWait(300);
+        QVERIFY2(!QFile::exists(bin.filePath("calls")), "Space refreshed usage while the chart had focus");
+        QTest::keyClick(window, Qt::Key_Down);
+        QCOMPARE(usagePicker(window)->property("highlighted").toInt(), 1);
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.selectedSessionId(), QString("anthropic:mid"));
+        QCOMPARE(backend.page(), QString("sessions"));
+        QTRY_VERIFY(!pickerOpen(window));
+
+        backend.setPage("usage");
+        chart->forceActiveFocus();
+        QTRY_VERIFY(chart->hasActiveFocus());
+        chart->setProperty("focusedBucket", 1);
+        QTest::keyClick(window, Qt::Key_Right);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!pickerOpen(window));
+        QCOMPARE(backend.page(), QString("usage"));
+
+        QTest::keyClick(window, Qt::Key_Left);
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(pickerOpen(window));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!pickerOpen(window));
+        QCOMPARE(backend.page(), QString("usage"));
+
+        QTest::keyClick(window, Qt::Key_Left);
+        QTest::keyClick(window, Qt::Key_Space);
+        QCOMPARE(backend.selectedSessionId(), QString("anthropic:solo"));
+        QCOMPARE(backend.page(), QString("sessions"));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void usageSessionJumpClearsTheSessionFilters() {
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        Backend backend;
+        backend.setSessionsStatus("failed");
+        backend.openSessionFromUsage("openai:s9", "90d", "openai");
+        QCOMPARE(backend.page(), QString("sessions"));
+        QCOMPARE(backend.selectedSessionId(), QString("openai:s9"));
+        QCOMPARE(backend.sessionsRange(), QString("90d"));
+        QCOMPARE(backend.sessionsProvider(), QString("openai"));
+        QCOMPARE(backend.sessionsStatus(), QString("all"));
+    }
+
+    void usageSessionJumpIgnoresAnUnknownRange() {
+        Backend backend;
+        backend.openSessionFromUsage("anthropic:s1", "1y", "all");
+        backend.openSessionFromUsage("", "24h", "all");
+        backend.openSessionFromUsage("anthropic:s1", "24h", "");
+        QCOMPARE(backend.page(), QString("board"));
+        QCOMPARE(backend.selectedSessionId(), QString());
+        QCOMPARE(backend.sessionsRange(), QString("24h"));
+    }
+
+    void usageSessionPickerTextReadsOnEveryOmarchyTheme() {
+        QFile fixture(QFINDTESTDATA("../../omarchy-plugin/test/fixtures/omarchy-themes.json"));
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        const QJsonArray themes = QJsonDocument::fromJson(fixture.readAll()).array();
+        QCOMPARE(themes.size(), 24);
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        QTemporaryDir icons;
+        QVERIFY(icons.isValid());
+        RestoreEnv assets("FLEET_HEALTH_ICON_ASSETS", icons.path().toUtf8());
+        QStringList problems;
+        problems += usagePickerContrastProblems("fallback", {});
+        for (const QJsonValue &value : themes) {
+            const QJsonObject theme = value.toObject();
+            problems += usagePickerContrastProblems(theme.value("name").toString(), omarchyColorsToml(theme));
+        }
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+    void usageSessionJumpClearsStaleSessionsClock() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        Backend backend;
+        backend.applySessions(R"({"nowMs":1700000000000,"range":"24h","providerFilter":"all","statusFilter":"all","sessions":[]})");
+        backend.openSessionFromUsage("anthropic:solo", "24h", "all");
+
+        const QString logPath = bin.filePath("calls");
+        QByteArray logged;
+        QTRY_VERIFY([&] {
+            QFile file(logPath);
+            if (!file.open(QIODevice::ReadOnly))
+                return false;
+            logged = file.readAll();
+            return logged.contains("--id anthropic:solo");
+        }());
+        QVERIFY2(!logged.contains("--now-ms"), logged.constData());
+        QVERIFY2(!logged.contains("1700000000000"), logged.constData());
+    }
+
+    void usagePickerAcceptsKeysDuringEnterTransition() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("usage");
+        backend.applyUsage(sessionUsage());
+        QTRY_VERIFY(usagePlotSettled(window));
+        auto *chart = item(window->contentItem(), "usageChart");
+        QVERIFY(chart);
+        chart->forceActiveFocus();
+        QTRY_VERIFY(chart->hasActiveFocus());
+
+        QTest::keyClick(window, Qt::Key_Right);
+        QTest::keyClick(window, Qt::Key_Space);
+        QVERIFY(pickerOpen(window));
+        QVERIFY(!usagePicker(window)->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Down);
+        QCOMPARE(usagePicker(window)->property("highlighted").toInt(), 1);
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.selectedSessionId(), QString("anthropic:mid"));
+        QCOMPARE(backend.page(), QString("sessions"));
+        QTRY_VERIFY(!pickerOpen(window));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void usagePickerScrollsToKeepHighlightedRowVisible() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("usage");
+
+        QStringList sessions;
+        for (int i = 0; i < 9; ++i) {
+            sessions << QString(R"({"id":"anthropic:s%1","provider":"anthropic","model":"model-%1","costUsd":%2,"tokens":%3,"calls":1,"startMs":1765992000000,"lastMs":1765992300000})")
+                            .arg(i)
+                            .arg(9.0 - i, 0, 'f', 2)
+                            .arg(100 * (9 - i));
+        }
+        const QByteArray payload = QString(R"({
+            "range":"24h","providerFilter":"all","sessionCount":9,
+            "totals":{"uncachedInput":4500,"cachedInput":0,"cacheCreation":0,"output":0,"processed":4500},
+            "totalCost":{"kind":"priced","usd":45.0},
+            "unpricedTokens":0,"cacheSavingsUsd":0,
+            "vendors":[{"provider":"anthropic","iconId":"claude","sessions":9,"tokens":{"processed":4500},"cost":{"kind":"priced","usd":45.0},"costPresentation":{"primaryKind":"api","usd":45.0},"share":1.0,"costShare":1.0}],
+            "series":[{"startMs":1765992000000,"byProvider":{"anthropic":{"tokens":4500,"costUsd":45.0}},"sessions":[%1]}],
+            "byType":{"input":{"tokens":4500,"costUsd":45.0},"cacheRead":{"tokens":0,"costUsd":0},"cacheWrite":{"tokens":0,"costUsd":0},"output":{"tokens":0,"costUsd":0}},
+            "breakdown":[],"limits":[]
+        })").arg(sessions.join(',')).toUtf8();
+        backend.applyUsage(payload);
+        QTRY_VERIFY(usageBars(window).size() == 1);
+        auto *chart = item(window->contentItem(), "usageChart");
+        QVERIFY(chart);
+        chart->forceActiveFocus();
+        QTRY_VERIFY(chart->hasActiveFocus());
+
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(pickerOpen(window));
+        auto *list = item(usagePicker(window)->property("contentItem").value<QQuickItem *>(), "usageSessionPickerList");
+        QVERIFY(list);
+
+        for (int i = 0; i < 7; ++i)
+            QTest::keyClick(window, Qt::Key_Down);
+        QCOMPARE(usagePicker(window)->property("highlighted").toInt(), 7);
+        const double contentY = list->property("contentY").toDouble();
+        const double viewHeight = list->height();
+        QVERIFY2(contentY > 0.0, "ListView did not scroll down for index 7");
+        QVERIFY(7 * 44.0 >= contentY - 0.5);
+        QVERIFY(8 * 44.0 <= contentY + viewHeight + 0.5);
+
+        for (int i = 0; i < 7; ++i)
+            QTest::keyClick(window, Qt::Key_Up);
+        QCOMPARE(usagePicker(window)->property("highlighted").toInt(), 0);
+        QVERIFY(list->property("contentY").toDouble() <= 0.5);
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 };
 

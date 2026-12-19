@@ -496,6 +496,23 @@ void Backend::openSession(const QString &id) {
     reloadSessionDetail();
 }
 
+void Backend::openSessionFromUsage(const QString &id, const QString &range, const QString &provider) {
+    if (id.isEmpty() || !sessionsRanges().contains(range) || provider.isEmpty())
+        return;
+    closeSession();
+    m_sessionsNowMs = 0;
+    const bool movedPage = m_page != QLatin1String("sessions");
+    m_page = QStringLiteral("sessions");
+    m_sessionsRange = range;
+    m_sessionsProvider = provider;
+    m_sessionsStatus = QStringLiteral("all");
+    emit sessionsChanged();
+    if (movedPage)
+        emit pageChanged();
+    reloadSessions();
+    openSession(id);
+}
+
 void Backend::closeSession() {
     if (m_selectedSessionId.isEmpty() && m_sessionDetail.isEmpty() && m_sessionDetailError.isEmpty())
         return;

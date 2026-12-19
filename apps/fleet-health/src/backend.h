@@ -122,6 +122,7 @@ public:
     Q_INVOKABLE void reloadSessions();
     Q_INVOKABLE void reloadSessionDetail();
     Q_INVOKABLE void openSession(const QString &id);
+    Q_INVOKABLE void openSessionFromUsage(const QString &id, const QString &range, const QString &provider);
     Q_INVOKABLE void closeSession();
     Q_INVOKABLE void reloadFleet();
     Q_INVOKABLE void reloadReplay();
