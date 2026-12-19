@@ -12,6 +12,8 @@ Rectangle {
   property bool expanded: false
   property var colorFor
   property var strings
+  property var palette
+  property string cardHex: ""
   property bool confirming: false
 
   signal toggled()
@@ -21,14 +23,16 @@ Rectangle {
 
   readonly property color roleColor: root.colorFor(root.card.dot.color)
   readonly property color muted: Util.alpha(Commons.Color.popups.text, 0.62)
-  readonly property color pillColor: root.card.dot.color === "muted" ? root.muted : root.roleColor
+  readonly property color pillColor: root.roleColor
+  readonly property string pillSurface: Model.pillSurface(Model.hexOf(root.roleColor), root.cardHex)
+  readonly property string pillInk: Model.ink(root.palette, Model.inkRoles(root.card.dot.color), root.pillSurface)
   readonly property int pad: Style.space(10)
   readonly property string subtitle: [root.card.maker, root.card.model, root.card.moreModels].filter(function(part) { return part !== "" }).join(" · ")
   readonly property var switchTarget: root.card.switchTo && root.card.switchTo.length > 0 ? root.card.switchTo[0] : null
 
   implicitHeight: column.implicitHeight + root.pad * 2
   radius: Style.cornerRadius
-  color: Util.alpha(Commons.Color.popups.text, 0.045)
+  color: Util.alpha(Commons.Color.popups.text, Model.CARD_TINT)
   border.width: root.card.open ? Math.max(1, Style.space(1)) : 0
   border.color: Util.alpha(root.roleColor, 0.6)
 
@@ -73,13 +77,13 @@ Rectangle {
         implicitWidth: pill.implicitWidth + Style.space(16)
         implicitHeight: pill.implicitHeight + Style.space(4)
         radius: height / 2
-        color: Util.alpha(root.pillColor, 0.16)
+        color: Util.alpha(root.pillColor, Model.PILL_TINT)
 
         PlainText {
           id: pill
           anchors.centerIn: parent
           text: root.card.pill
-          color: root.pillColor
+          color: root.pillInk
           font.pixelSize: Style.font.caption
           font.bold: true
           wrapMode: Text.NoWrap
@@ -90,6 +94,8 @@ Rectangle {
     PlainText {
       width: parent.width
       text: root.card.sentence
+      color: Model.highlightInk(root.palette, root.card.severity, root.cardHex)
+      font.bold: Model.highlightRoles(root.card.severity) !== null
     }
 
     Column {
@@ -156,6 +162,8 @@ Rectangle {
       visible: text !== ""
       width: parent.width
       text: root.card.status
+      color: Model.highlightInk(root.palette, root.card.statusSeverity, root.cardHex)
+      font.bold: Model.highlightRoles(root.card.statusSeverity) !== null
       font.pixelSize: Style.font.bodySmall
     }
 
@@ -235,7 +243,8 @@ Rectangle {
           PlainText {
             id: label
             text: modelData.label
-            color: root.muted
+            color: Model.highlightRoles(modelData.severity) !== null ? Model.highlightInk(root.palette, modelData.severity, root.cardHex) : root.muted
+            font.bold: Model.highlightRoles(modelData.severity) !== null
             font.pixelSize: Style.font.bodySmall
             wrapMode: Text.NoWrap
             font.underline: labelHover.hovered
@@ -255,6 +264,8 @@ Rectangle {
             id: value
             anchors.right: parent.right
             text: modelData.value
+            color: Model.highlightInk(root.palette, modelData.severity, root.cardHex)
+            font.bold: Model.highlightRoles(modelData.severity) !== null
             font.pixelSize: Style.font.bodySmall
             wrapMode: Text.NoWrap
           }

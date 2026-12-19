@@ -73,6 +73,38 @@ test("status prints the panel: worst state, summary and a card per provider", as
   await assert.rejects(access(join(dirname(store), "feeds", "xai.json")));
 });
 
+test("status marks the urgent and warning rows, cards, status notes and panel for the bar and the Board", async () => {
+  const claudeBaseline = Array.from({ length: 30 }, (_, i) => apiCall(3600 + i * 60));
+  const claudeNow = [
+    ...Array.from({ length: 7 }, (_, i) => apiCall(i * 30)),
+    ...Array.from({ length: 3 }, (_, i) => apiCall(i * 30 + 10, { ok: false, durationMs: null, ttftMs: null })),
+  ];
+  const grokBaseline = Array.from({ length: 30 }, (_, i) => apiCall(3600 + i * 60, { provider: "xai", model: "grok-5" }));
+  const grokNow = Array.from({ length: 5 }, (_, i) => apiCall(i * 30, { provider: "xai", model: "grok-5", durationMs: 1400 }));
+  const store = await storeWith([...claudeBaseline, ...claudeNow, ...grokBaseline, ...grokNow]);
+  await mkdir(join(dirname(store), "feeds"));
+  const fetchedAtMs = Date.now();
+  await writeFile(join(dirname(store), "feeds", "anthropic.json"), JSON.stringify({ fetchedAtMs, status: { level: "major", sinceMs: fetchedAtMs } }));
+  await writeFile(join(dirname(store), "feeds", "xai.json"), JSON.stringify({ fetchedAtMs, status: { level: "minor", sinceMs: fetchedAtMs } }));
+  const result = await status(store);
+  const byName = Object.fromEntries(result.providers.map((p) => [p.name, p]));
+  const row = (provider, label) => provider.details.find((d) => d.label === label).severity;
+
+  assert.equal(result.severity, "urgent");
+  assert.equal(byName.Claude.state, "failing");
+  assert.equal(byName.Claude.severity, "urgent");
+  assert.equal(row(byName.Claude, "Failed calls"), "urgent");
+  assert.equal(row(byName.Claude, "Slow replies"), null);
+  assert.equal(byName.Claude.statusSeverity, "urgent");
+  assert.equal(byName.Grok.state, "slower");
+  assert.equal(byName.Grok.severity, "warning");
+  assert.equal(row(byName.Grok, "Slow replies"), "warning");
+  assert.equal(row(byName.Grok, "Failed calls"), null);
+  assert.equal(byName.Grok.statusSeverity, "warning");
+  assert.equal(byName.Codex.severity, null);
+  assert.equal(byName.Codex.statusSeverity, null);
+});
+
 test("--window changes the comparison window", async () => {
   const older = Array.from({ length: 25 }, (_, i) => apiCall(2 * 86_400 + i * 60));
   const lastHalfHour = Array.from({ length: 4 }, (_, i) => apiCall(1800 + i * 30));

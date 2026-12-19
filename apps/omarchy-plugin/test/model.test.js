@@ -4,7 +4,10 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("../tracefleet.health/Model.js", import.meta.url), "utf8");
-const Model = vm.runInNewContext(`${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget, switchConfirmVisible, switchErrorAfterExit })`);
+const Model = vm.runInNewContext(
+  `${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget, switchConfirmVisible, switchErrorAfterExit, contrast, blend, hexOf, cardSurface, pillSurface, ink, inkRoles, highlightRoles, highlightInk, CARD_TINT, PILL_TINT })`,
+);
+const THEMES = JSON.parse(readFileSync(new URL("./fixtures/omarchy-themes.json", import.meta.url), "utf8"));
 
 function plainObject(value) {
   return JSON.parse(JSON.stringify(value));
@@ -33,12 +36,14 @@ const codex = {
   state: "slower",
   pill: "Slower than usual",
   dot: { color: "warning", hollow: false },
+  severity: "warning",
   open: true,
   sentence: "Slow replies take 2.1 s, normally 0.8 s. No failures.",
   spark: { points: [800, null, 2100, 1900, null, null, null, null, null, null, null, 2000], band: { lowMs: 600, highMs: 1100, label: "Normal range" } },
   learning: null,
-  details: [{ label: "Typical reply", value: "2.1 s", help: "Half of replies finish faster than this." }],
+  details: [{ label: "Typical reply", severity: "warning", value: "2.1 s", help: "Half of replies finish faster than this." }],
   status: "OpenAI status: degraded since 8:05. It's them, not you.",
+  statusSeverity: "warning",
   hint: "Claude is working normally.",
   switchTo: [{ id: "anthropic", name: "Claude" }],
 };
@@ -52,13 +57,32 @@ const grok = {
   moreModels: null,
   pill: "Still learning",
   dot: { color: "foreground", hollow: true },
+  severity: null,
   open: false,
   spark: null,
   learning: { seen: 3, needed: 20, text: "Seen 3 of 20 successful calls" },
+  details: [{ label: "Typical reply", severity: null, value: "2.1 s", help: "Half of replies finish faster than this." }],
   status: null,
+  statusSeverity: null,
   hint: null,
   switchTo: [],
 };
+
+function paletteOf(theme) {
+  return {
+    popup: theme.background,
+    text: theme.foreground,
+    accent: theme.accent,
+    urgent: theme.red,
+    warning: theme.yellow,
+    good: theme.green,
+    muted: theme.muted,
+  };
+}
+
+const ROLE_HEX = (palette) => ({ good: palette.good, warning: palette.warning, urgent: palette.urgent, muted: palette.muted, foreground: palette.text });
+
+const MATTE_BLACK = THEMES.find((theme) => theme.name === "matte-black");
 
 test("parseStatus keeps the bar dot, the popup header and every card as sent", () => {
   const result = plainObject(Model.parseStatus(status({ demo: true, title: "AI providers", windows: ["15m", "1h", "1d"], providers: [codex, grok] })));
@@ -197,4 +221,136 @@ test("a later Switch or Clear waits for the in-flight switch process", () => {
   assert.match(bar, /switchQueue/);
   assert.match(bar, /root\.switchQueue = root\.switchQueue\.concat\(\[command\]\)/);
   assert.match(bar, /root\.startSwitch\(next\)/);
+});
+
+test("parseStatus keeps the urgent and warning severities on the panel, each card, each detail row and each status note", () => {
+  const result = plainObject(Model.parseStatus(status({ severity: "urgent", providers: [codex, grok] })));
+  assert.equal(result.severity, "urgent");
+  assert.equal(result.providers[0].severity, "warning");
+  assert.equal(result.providers[0].statusSeverity, "warning");
+  assert.equal(result.providers[0].details[0].severity, "warning");
+  assert.equal(result.providers[1].severity, null);
+});
+
+test("parseStatus drops any severity that is not urgent or warning", () => {
+  const hostile = { ...codex, severity: "critical", statusSeverity: "<img src=x>", details: [{ label: "Failed calls", severity: "purple", value: "1 of 2", help: "" }] };
+  const result = Model.parseStatus(status({ severity: "fatal", providers: [hostile] }));
+  assert.equal(result.severity, null);
+  assert.equal(result.providers[0].severity, null);
+  assert.equal(result.providers[0].statusSeverity, null);
+  assert.equal(result.providers[0].details[0].severity, null);
+  assert.equal(Model.parseStatus("node: not found").severity, null);
+});
+
+test("highlight roles put the semantic color first, then the accent, then the text, and other roles fall back to the text", () => {
+  assert.deepEqual(plainObject(Model.highlightRoles("urgent")), ["urgent", "accent", "text"]);
+  assert.deepEqual(plainObject(Model.highlightRoles("warning")), ["warning", "accent", "text"]);
+  assert.equal(Model.highlightRoles(null), null);
+  assert.equal(Model.highlightRoles("normal"), null);
+  assert.deepEqual(plainObject(Model.inkRoles("good")), ["good", "text"]);
+  assert.deepEqual(plainObject(Model.inkRoles("foreground")), ["text"]);
+  assert.deepEqual(plainObject(Model.inkRoles("not-a-role")), ["text"]);
+});
+
+test("a highlight with no severity is the plain text color, and each severity picks its own color when it reads", () => {
+  const palette = paletteOf(THEMES.find((theme) => theme.name === "catppuccin"));
+  const surface = Model.cardSurface(palette);
+  assert.equal(Model.highlightInk(palette, null, surface), palette.text);
+  assert.equal(Model.highlightInk(palette, "urgent", surface), palette.urgent);
+  assert.equal(Model.highlightInk(palette, "warning", surface), palette.warning);
+});
+
+test("WCAG contrast is the standard ratio, and an invalid color reads as no contrast", () => {
+  assert.equal(Math.round(Model.contrast("#000000", "#ffffff")), 21);
+  assert.equal(Model.contrast("#777777", "#777777"), 1);
+  assert.equal(Model.contrast("#ffffff", "#000000"), Model.contrast("#000000", "#ffffff"));
+  assert.equal(Model.contrast("not a colour", "#ffffff"), 0);
+});
+
+test("blend mixes the channels by alpha, and a Qt color converts to a hex string", () => {
+  assert.equal(Model.blend("#ffffff", 0.5, "#000000"), "#808080");
+  assert.equal(Model.blend("#ff0000", 0, "#123456"), "#123456");
+  assert.equal(Model.blend("#ff0000", 1, "#123456"), "#ff0000");
+  assert.equal(Model.blend("nope", 0.5, "#123456"), "");
+  assert.equal(Model.hexOf({ r: 1, g: 0, b: 0.5 }), "#ff0080");
+  assert.equal(Model.hexOf(null), "");
+});
+
+test("the card and pill tints are the same values the QML paints", () => {
+  assert.equal(Model.CARD_TINT, 0.045);
+  assert.equal(Model.PILL_TINT, 0.16);
+  const palette = paletteOf(MATTE_BLACK);
+  assert.equal(Model.cardSurface(palette), Model.blend(palette.text, 0.045, palette.popup));
+  assert.equal(Model.pillSurface(palette.urgent, Model.cardSurface(palette)), Model.blend(palette.urgent, 0.16, Model.cardSurface(palette)));
+});
+
+test("every highlighted text color clears 4.5:1 on its card, on Matte Black and every official Omarchy theme, dark and light", () => {
+  const failures = [];
+  for (const theme of THEMES) {
+    const palette = paletteOf(theme);
+    const card = Model.cardSurface(palette);
+    for (const severity of ["urgent", "warning", null]) {
+      const color = Model.highlightInk(palette, severity, card);
+      if (Model.contrast(color, card) < 4.5) failures.push(`${theme.name} ${severity ?? "plain"} ${color} on ${card}`);
+    }
+  }
+  assert.deepEqual(failures, []);
+});
+
+test("every failure pill text color clears 4.5:1 on its tinted pill, for every dot color, on every official Omarchy theme", () => {
+  const failures = [];
+  for (const theme of THEMES) {
+    const palette = paletteOf(theme);
+    const card = Model.cardSurface(palette);
+    for (const [role, roleHex] of Object.entries(ROLE_HEX(palette))) {
+      const pill = Model.pillSurface(roleHex, card);
+      const color = Model.ink(palette, Model.inkRoles(role), pill);
+      if (Model.contrast(color, pill) < 4.5) failures.push(`${theme.name} ${role} ${color} on ${pill}`);
+    }
+  }
+  assert.deepEqual(failures, []);
+});
+
+test("the Omarchy themes cover both light and dark palettes", () => {
+  assert.ok(THEMES.some((theme) => theme.mode === "light"));
+  assert.ok(THEMES.some((theme) => theme.mode === "dark"));
+  assert.ok(THEMES.length >= 20);
+});
+
+test("Matte Black: the yellow warning misses 4.5:1 on its card, so warnings take the accent, and its red still reads", () => {
+  const palette = paletteOf(MATTE_BLACK);
+  const card = Model.cardSurface(palette);
+  assert.ok(Model.contrast(palette.warning, card) < 4.5);
+  assert.equal(Model.highlightInk(palette, "warning", card), palette.accent);
+  assert.equal(Model.highlightInk(palette, "urgent", card), palette.urgent);
+  assert.ok(Model.contrast(palette.urgent, card) >= 4.5);
+});
+
+test("a red that reads on the card but not on its own tinted pill is not used for the pill text", () => {
+  const palette = paletteOf(MATTE_BLACK);
+  const pill = Model.pillSurface(palette.urgent, Model.cardSurface(palette));
+  assert.ok(Model.contrast(palette.urgent, pill) < 4.5);
+  assert.notEqual(Model.ink(palette, Model.inkRoles("urgent"), pill), palette.urgent);
+  assert.ok(Model.contrast(Model.ink(palette, Model.inkRoles("urgent"), pill), pill) >= 4.5);
+});
+
+test("Miasma: a red that misses on its card falls back to the accent or the text, never to the miss", () => {
+  const miasma = paletteOf(THEMES.find((theme) => theme.name === "miasma"));
+  const card = Model.cardSurface(miasma);
+  assert.ok(Model.contrast(miasma.urgent, card) < 4.5);
+  assert.notEqual(Model.highlightInk(miasma, "urgent", card), miasma.urgent);
+  assert.ok(Model.contrast(Model.highlightInk(miasma, "urgent", card), card) >= 4.5);
+});
+
+test("the bar and cards paint their highlights through the model, so the contrast check covers what is drawn", () => {
+  const card = readFileSync(new URL("../tracefleet.health/ProviderCard.qml", import.meta.url), "utf8");
+  assert.match(card, /Model\.highlightInk\(root\.palette, root\.card\.severity, root\.cardHex\)/);
+  assert.match(card, /Model\.highlightInk\(root\.palette, modelData\.severity, root\.cardHex\)/);
+  assert.match(card, /Model\.highlightInk\(root\.palette, root\.card\.statusSeverity, root\.cardHex\)/);
+  assert.match(card, /root\.pillInk/);
+  const panel = readFileSync(new URL("../tracefleet.health/HealthPanel.qml", import.meta.url), "utf8");
+  assert.match(panel, /Model\.highlightInk\(root\.palette, root\.view\.severity, root\.palette\.popup\)/);
+  const bar = readFileSync(new URL("../tracefleet.health/BarWidget.qml", import.meta.url), "utf8");
+  assert.match(bar, /Model\.hexOf\(Commons\.Color\.urgent\)/);
+  assert.match(bar, /Model\.cardSurface\(root\.inkPalette\)/);
 });
