@@ -500,6 +500,7 @@ void Backend::openSessionFromUsage(const QString &id, const QString &range, cons
     if (id.isEmpty() || !sessionsRanges().contains(range) || provider.isEmpty())
         return;
     closeSession();
+    m_sessionsNowMs = 0;
     const bool movedPage = m_page != QLatin1String("sessions");
     m_page = QStringLiteral("sessions");
     m_sessionsRange = range;

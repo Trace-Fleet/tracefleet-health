@@ -3045,14 +3045,32 @@ private slots:
         QCOMPARE(backend.page(), QString("usage"));
         QCOMPARE(backend.selectedSessionId(), QString());
 
-        chart->setProperty("focusedBucket", 2);
+        QTest::mouseMove(window, centerOf(usageBars(window).at(2)));
+        QTRY_COMPARE(plot->property("hoveredBucket").toInt(), 2);
         QCOMPARE(plot->property("cursorShape").toInt(), static_cast<int>(Qt::ArrowCursor));
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_VERIFY(!pickerOpen(window));
         QCOMPARE(backend.page(), QString("usage"));
 
+        // Moving keyboard focus to a clickable bar must not change the hovered cursor over the empty bar.
+        chart->forceActiveFocus();
+        QTRY_VERIFY(chart->hasActiveFocus());
         chart->setProperty("focusedBucket", 0);
+        QCOMPARE(plot->property("hoveredBucket").toInt(), 2);
+        QCOMPARE(plot->property("cursorShape").toInt(), static_cast<int>(Qt::ArrowCursor));
+
+        // Hovering a clickable bar shows the pointing hand, even if keyboard focus moves to an empty bar.
+        QTest::mouseMove(window, centerOf(usageBars(window).at(0)));
+        QTRY_COMPARE(plot->property("hoveredBucket").toInt(), 0);
         QCOMPARE(plot->property("cursorShape").toInt(), static_cast<int>(Qt::PointingHandCursor));
+        chart->setProperty("focusedBucket", 2);
+        QCOMPARE(plot->property("hoveredBucket").toInt(), 0);
+        QCOMPARE(plot->property("cursorShape").toInt(), static_cast<int>(Qt::PointingHandCursor));
+
+        // Leaving the plot resets hoveredBucket and restores the default cursor.
+        QTest::mouseMove(window, QPoint(4, 4));
+        QTRY_COMPARE(plot->property("hoveredBucket").toInt(), -1);
+        QCOMPARE(plot->property("cursorShape").toInt(), static_cast<int>(Qt::ArrowCursor));
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 
@@ -3151,6 +3169,118 @@ private slots:
             problems += usagePickerContrastProblems(theme.value("name").toString(), omarchyColorsToml(theme));
         }
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+    void usageSessionJumpClearsStaleSessionsClock() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        Backend backend;
+        backend.applySessions(R"({"nowMs":1700000000000,"range":"24h","providerFilter":"all","statusFilter":"all","sessions":[]})");
+        backend.openSessionFromUsage("anthropic:solo", "24h", "all");
+
+        const QString logPath = bin.filePath("calls");
+        QByteArray logged;
+        QTRY_VERIFY([&] {
+            QFile file(logPath);
+            if (!file.open(QIODevice::ReadOnly))
+                return false;
+            logged = file.readAll();
+            return logged.contains("--id anthropic:solo");
+        }());
+        QVERIFY2(!logged.contains("--now-ms"), logged.constData());
+        QVERIFY2(!logged.contains("1700000000000"), logged.constData());
+    }
+
+    void usagePickerAcceptsKeysDuringEnterTransition() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("usage");
+        backend.applyUsage(sessionUsage());
+        QTRY_VERIFY(usagePlotSettled(window));
+        auto *chart = item(window->contentItem(), "usageChart");
+        QVERIFY(chart);
+        chart->forceActiveFocus();
+        QTRY_VERIFY(chart->hasActiveFocus());
+
+        QTest::keyClick(window, Qt::Key_Right);
+        QTest::keyClick(window, Qt::Key_Space);
+        QVERIFY(pickerOpen(window));
+        QVERIFY(!usagePicker(window)->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Down);
+        QCOMPARE(usagePicker(window)->property("highlighted").toInt(), 1);
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.selectedSessionId(), QString("anthropic:mid"));
+        QCOMPARE(backend.page(), QString("sessions"));
+        QTRY_VERIFY(!pickerOpen(window));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void usagePickerScrollsToKeepHighlightedRowVisible() {
+        QTemporaryDir bin;
+        const QString script = stallingHealth(bin.path());
+        RestoreEnv env("FLEET_HEALTH_BIN", script.toUtf8());
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.setPage("usage");
+
+        QStringList sessions;
+        for (int i = 0; i < 9; ++i) {
+            sessions << QString(R"({"id":"anthropic:s%1","provider":"anthropic","model":"model-%1","costUsd":%2,"tokens":%3,"calls":1,"startMs":1765992000000,"lastMs":1765992300000})")
+                            .arg(i)
+                            .arg(9.0 - i, 0, 'f', 2)
+                            .arg(100 * (9 - i));
+        }
+        const QByteArray payload = QString(R"({
+            "range":"24h","providerFilter":"all","sessionCount":9,
+            "totals":{"uncachedInput":4500,"cachedInput":0,"cacheCreation":0,"output":0,"processed":4500},
+            "totalCost":{"kind":"priced","usd":45.0},
+            "unpricedTokens":0,"cacheSavingsUsd":0,
+            "vendors":[{"provider":"anthropic","iconId":"claude","sessions":9,"tokens":{"processed":4500},"cost":{"kind":"priced","usd":45.0},"costPresentation":{"primaryKind":"api","usd":45.0},"share":1.0,"costShare":1.0}],
+            "series":[{"startMs":1765992000000,"byProvider":{"anthropic":{"tokens":4500,"costUsd":45.0}},"sessions":[%1]}],
+            "byType":{"input":{"tokens":4500,"costUsd":45.0},"cacheRead":{"tokens":0,"costUsd":0},"cacheWrite":{"tokens":0,"costUsd":0},"output":{"tokens":0,"costUsd":0}},
+            "breakdown":[],"limits":[]
+        })").arg(sessions.join(',')).toUtf8();
+        backend.applyUsage(payload);
+        QTRY_VERIFY(usageBars(window).size() == 1);
+        auto *chart = item(window->contentItem(), "usageChart");
+        QVERIFY(chart);
+        chart->forceActiveFocus();
+        QTRY_VERIFY(chart->hasActiveFocus());
+
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(pickerOpen(window));
+        auto *list = item(usagePicker(window)->property("contentItem").value<QQuickItem *>(), "usageSessionPickerList");
+        QVERIFY(list);
+
+        for (int i = 0; i < 7; ++i)
+            QTest::keyClick(window, Qt::Key_Down);
+        QCOMPARE(usagePicker(window)->property("highlighted").toInt(), 7);
+        const double contentY = list->property("contentY").toDouble();
+        const double viewHeight = list->height();
+        QVERIFY2(contentY > 0.0, "ListView did not scroll down for index 7");
+        QVERIFY(7 * 44.0 >= contentY - 0.5);
+        QVERIFY(8 * 44.0 <= contentY + viewHeight + 0.5);
+
+        for (int i = 0; i < 7; ++i)
+            QTest::keyClick(window, Qt::Key_Up);
+        QCOMPARE(usagePicker(window)->property("highlighted").toInt(), 0);
+        QVERIFY(list->property("contentY").toDouble() <= 0.5);
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 };
 

@@ -472,10 +472,11 @@ Item {
         picker.bucket = index
         picker.highlighted = 0
         picker.open()
+        pickerList.positionViewAtBeginning()
     }
 
     function activateFocusedBucket() {
-        if (!picker.opened) {
+        if (!picker.visible) {
             activateBucket(chart.focusedBucket)
             return
         }
@@ -491,9 +492,10 @@ Item {
     }
 
     function moveHighlight(delta) {
-        if (!picker.opened)
+        if (!picker.visible)
             return
         picker.highlighted = Math.max(0, Math.min(picker.rows.length - 1, picker.highlighted + delta))
+        pickerList.positionViewAtIndex(picker.highlighted, ListView.Contain)
     }
 
     function resetLine(window) {
@@ -899,13 +901,19 @@ Item {
                                 objectName: "usagePlot"
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: root.bucketClickable(chart.focusedBucket) ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                property int hoveredBucket: -1
+                                cursorShape: root.bucketClickable(hoveredBucket) ? Qt.PointingHandCursor : Qt.ArrowCursor
                                 onPositionChanged: {
                                     var i = root.bucketAt(mouseX)
+                                    hoveredBucket = i
                                     if (i >= 0)
                                         chart.focusedBucket = i
                                 }
-                                onExited: if (!chart.activeFocus) chart.focusedBucket = -1
+                                onExited: {
+                                    hoveredBucket = -1
+                                    if (!chart.activeFocus)
+                                        chart.focusedBucket = -1
+                                }
                                 onClicked: {
                                     chart.forceActiveFocus()
                                     root.activateBucket(root.bucketAt(mouseX))
