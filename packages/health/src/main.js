@@ -18,6 +18,16 @@ import {
 } from "./sessions.js";
 import { preferredProviderPath, readPreference } from "./preferred-provider.js";
 import { runSwitch } from "./switch-command.js";
+import { flightDirFrom, storePathFrom } from "@tracefleet-health/collector/config";
+import {
+  canaryConfigPathFrom,
+  describePlan,
+  loadCanaryConfig,
+  nextDelayMs,
+  planCanaryPass,
+  runCanaryPass,
+} from "./canary.js";
+import { listSnapshots } from "./flight.js";
 
 const USAGE = `usage: tracefleet-health <command>
 
@@ -43,6 +53,11 @@ const USAGE = `usage: tracefleet-health <command>
   switch --show               print the stored preference, with stale true after 24 hours, or null
   demo [--phase-seconds N]    replay a slow provider through an in-process collector: normal, slow (amber), failing (red);
                               while it runs, status reads the demo store
+  canary run [--dry-run]      send one small fixed prompt to each provider listed in canary.json that has an API key
+                              in the environment, record the outcome in the store, and print it as JSON; --dry-run
+                              prints the plan and sends nothing; nothing is sent unless canary.json sets enabled true
+  canary watch                run canary run every intervalMinutes from canary.json until stopped
+  flight                      list the flight recorder snapshots in TRACEFLEET_FLIGHT_DIR, else $XDG_STATE_HOME/tracefleet-health/flight
 
 Reads TRACEFLEET_HEALTH_STORE, else $XDG_STATE_HOME/tracefleet-health/calls.jsonl, else ~/.local/state/tracefleet-health/calls.jsonl.
 The preferred-provider file is TRACEFLEET_PREFERRED_PROVIDER_FILE, else $XDG_STATE_HOME/tracefleet/preferred-provider.json, else ~/.local/state/tracefleet/preferred-provider.json. A preference older than 24 hours is stale and ignored.
@@ -145,8 +160,39 @@ async function watch(args) {
   }
 }
 
+async function canary(args) {
+  const home = homedir();
+  const configPath = canaryConfigPathFrom(process.env, home);
+  const config = await loadCanaryConfig(configPath);
+  const storePath = storePathFrom(process.env, home);
+  const [subcommand] = args;
+  if (subcommand === "run") {
+    if (args.includes("--dry-run")) {
+      const plan = planCanaryPass({ config, env: process.env, calls: await readCalls(storePath), nowMs: Date.now() });
+      console.log(JSON.stringify({ config: configPath, enabled: config.enabled, ...describePlan(plan) }));
+      return;
+    }
+    console.log(JSON.stringify(await runCanaryPass({ config, env: process.env, storePath })));
+    return;
+  }
+  if (subcommand === "watch") {
+    if (!config.enabled) throw new Error(`canary is disabled; set enabled to true in ${configPath}.`);
+    const intervalMs = config.intervalMinutes * 60_000;
+    for (;;) {
+      const startedMs = Date.now();
+      console.log(JSON.stringify(await runCanaryPass({ config, env: process.env, storePath, nowMs: startedMs })));
+      await sleep(nextDelayMs(startedMs, Date.now(), intervalMs));
+    }
+  }
+  throw new Error("canary takes run [--dry-run] or watch.");
+}
+
 const COMMANDS = {
   watch,
+  canary,
+  flight: async () => {
+    console.log(JSON.stringify(await listSnapshots(flightDirFrom(process.env, homedir()))));
+  },
   status: async (args) => {
     const { view } = await currentPanel(windowOption(args));
     const preference = await readPreference(preferredProviderPath(process.env, homedir()));

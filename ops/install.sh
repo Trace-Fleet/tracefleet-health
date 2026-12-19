@@ -48,14 +48,14 @@ trace_exporter = { otlp-http = { endpoint = \"$AGENT_INGEST/v1/traces\", protoco
 CODEX_KEYS_WITH_EXPORTER="$CODEX_EXPORTER_KEY
 $CODEX_KEYS"
 
-codex_has_exporter() {
+codex_has_live_exporter() {
   [[ -f "$1" ]] || return 1
   python3 -I -c '
 import sys, tomllib
 with open(sys.argv[1], "rb") as f:
     data = tomllib.load(f)
 otel = data.get("otel")
-raise SystemExit(0 if isinstance(otel, dict) and "exporter" in otel else 1)
+raise SystemExit(0 if isinstance(otel, dict) and otel.get("exporter", "none") != "none" else 1)
 ' "$1"
 }
 
@@ -73,7 +73,7 @@ raise SystemExit(0 if isinstance(otel, dict) and otel.get("exporter") == want el
 }
 
 codex_install_keys() {
-  if codex_has_exporter "$CODEX_CONFIG"; then
+  if codex_has_live_exporter "$CODEX_CONFIG"; then
     printf '%s\n' "$CODEX_KEYS"
   else
     printf '%s\n' "$CODEX_KEYS_WITH_EXPORTER"
@@ -85,6 +85,49 @@ codex_uninstall_keys() {
     printf '%s\n' "$CODEX_KEYS_WITH_EXPORTER"
   else
     printf '%s\n' "$CODEX_KEYS"
+  fi
+}
+
+GEMINI_DIR="$HOME/.gemini"
+GEMINI_SETTINGS="$GEMINI_DIR/settings.json"
+GEMINI_TELEMETRY="{\"enabled\":true,\"target\":\"local\",\"otlpEndpoint\":\"$AGENT_INGEST\",\"otlpProtocol\":\"http\",\"logPrompts\":false}"
+
+gemini_preflight() {
+  local target
+  [[ -d "$GEMINI_DIR" ]] || return 0
+  target="$(resolve_path "$GEMINI_SETTINGS")"
+  [[ -s "$target" ]] || return 0
+  jq -e 'type == "object" and ((.telemetry // {}) | type == "object")' "$target" >/dev/null 2>&1 || {
+    echo "$target is not a JSON object with an object telemetry block; fix it and run again" >&2
+    exit 1
+  }
+}
+
+gemini_settings() {
+  local target current='{}'
+  target="$(resolve_path "$GEMINI_SETTINGS")"
+  [[ -s "$target" ]] && current="$(cat "$target")"
+  jq --argjson ours "$GEMINI_TELEMETRY" '
+    .telemetry = ((.telemetry // {}) | (del(.outfile) + $ours))' <<<"$current"
+}
+
+gemini_without_telemetry() {
+  local target
+  target="$(resolve_path "$GEMINI_SETTINGS")"
+  jq --argjson ours "$GEMINI_TELEMETRY" '
+    if (.telemetry | type) == "object" then
+      .telemetry |= with_entries(select(.value != $ours[.key]))
+      | if .telemetry == {} then del(.telemetry) else . end
+    else . end' "$target"
+}
+
+gemini_uninstall() {
+  local target
+  target="$(resolve_path "$GEMINI_SETTINGS")"
+  if [[ -s "$target" ]]; then
+    sync_file "$target" 600 gemini_without_telemetry
+  else
+    echo "absent $GEMINI_SETTINGS"
   fi
 }
 
@@ -697,6 +740,7 @@ uninstall() {
   CODEX_UNINSTALL_KEYS="$(codex_uninstall_keys)"
   toml_preflight "$GROK_CONFIG" --allow-dangling telemetry "$GROK_KEYS"
   toml_preflight "$CODEX_CONFIG" --allow-dangling otel "$CODEX_UNINSTALL_KEYS"
+  gemini_preflight
   toml_uninstall "$GROK_CONFIG" telemetry "$GROK_KEYS"
   toml_uninstall "$CODEX_CONFIG" otel "$CODEX_UNINSTALL_KEYS"
   if plugin_known; then
@@ -726,6 +770,7 @@ uninstall() {
     echo "absent $SETTINGS"
   fi
   remove_path "$AGY_ENV"
+  gemini_uninstall
   $DRY_RUN && echo "dry run: nothing was written"
   return 0
 }
@@ -738,6 +783,7 @@ fi
 CODEX_INSTALL_KEYS="$(codex_install_keys)"
 toml_preflight "$GROK_CONFIG" telemetry "$GROK_KEYS"
 toml_preflight "$CODEX_CONFIG" otel "$CODEX_INSTALL_KEYS"
+gemini_preflight
 require_tomllib
 require_mise
 preflight_plugin
@@ -748,6 +794,11 @@ sync_file "$SETTINGS" 600 settings
 sync_link
 toml_install Grok "$GROK_DIR" 644 telemetry "$GROK_KEYS"
 toml_install Codex "$CODEX_DIR" 600 otel "$CODEX_INSTALL_KEYS"
+if [[ -d "$GEMINI_DIR" ]]; then
+  sync_file "$(resolve_path "$GEMINI_SETTINGS")" 600 gemini_settings
+else
+  echo "skipped Gemini CLI telemetry: $GEMINI_DIR not found"
+fi
 if [[ -d "$AGY_DIR" ]]; then
   sync_file "$AGY_ENV" 644 agy_env
 else
@@ -771,7 +822,7 @@ else
   systemctl --user enable --now "$UNIT_NAME"
 fi
 omarchy bar put tracefleet.health --section right
-echo "installed; start new Claude Code, Grok and Codex sessions to pick up the telemetry settings"
+echo "installed; start new Claude Code, Grok, Codex and Gemini CLI sessions to pick up the telemetry settings"
 if [[ " ${CHANGED[*]} " == *" $AGY_ENV "* ]]; then
   echo "log out and back in for Antigravity to pick up its settings"
 fi

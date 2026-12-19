@@ -10,7 +10,7 @@ import { cacheSavingsUsd, costUsdForTokens, ratesForCall, PRICING } from "./pric
 import { iconIdForProvider } from "./provider-icons.js";
 import { readVendorLimits } from "./limits.js";
 import { mergeVendorLimits } from "./limits-fallback.js";
-import { readCalls } from "./store.js";
+import { readCalls, userCalls } from "./store.js";
 
 export const USAGE_RANGES = {
   "24h": { ms: 24 * 3600_000, bucket: "hour" },
@@ -343,7 +343,7 @@ export async function queryUsage({
     row.billingModeSource = resolved.source;
   }
 
-  const calls = await readCalls(storePath);
+  const calls = userCalls(await readCalls(storePath));
   const snapshot = aggregateUsage(calls, {
     range,
     provider,

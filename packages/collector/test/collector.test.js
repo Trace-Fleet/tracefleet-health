@@ -14,6 +14,7 @@ const GROK_FIXTURES = new URL("./fixtures/grok-1.0.106/", import.meta.url);
 const ANTIGRAVITY_FIXTURES = new URL("./fixtures/antigravity-1.5.27/", import.meta.url);
 const CODEX_LOG_FIXTURES = new URL("./fixtures/codex-0.175.0/", import.meta.url);
 const CODEX_TRACE_FIXTURES = new URL("./fixtures/codex-0.177.4/", import.meta.url);
+const GEMINI_FIXTURES = new URL("./fixtures/gemini-cli-0.34.0/", import.meta.url);
 const IDENTITY_KEYS = [
   "user.id",
   "user.email",
@@ -1404,6 +1405,137 @@ test("an Antigravity reply with no streaming time takes as long as its first tok
   await collector.post("/v1/logs", JSON.stringify(body));
   const [call] = await collector.storedCalls();
   assert.deepEqual([call.ok, call.durationMs, call.ttftMs], [true, 3170, 3170]);
+});
+
+async function geminiFixture(name) {
+  return readFile(new URL(name, GEMINI_FIXTURES), "utf8");
+}
+
+function geminiLog(name, attributes) {
+  return JSON.stringify({
+    resourceLogs: [
+      {
+        scopeLogs: [
+          {
+            logRecords: [
+              {
+                timeUnixNano: "1797140100000000000",
+                body: { stringValue: name },
+                attributes: [
+                  { key: "event.name", value: { stringValue: name } },
+                  ...Object.entries(attributes).map(([key, value]) => ({ key, value })),
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+}
+
+test("documented Gemini CLI api_response stores one google call with split cache tokens and no identity or reply text", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post("/v1/logs", await geminiFixture("api-response.documented.json"));
+  assert.equal(response.status, 200);
+
+  assert.deepEqual(await collector.storedCalls(), [
+    {
+      source: "gemini_cli",
+      provider: "google",
+      model: "gemini-4-neon",
+      ok: true,
+      at: "2026-12-16T14:55:00.000Z",
+      durationMs: 1840,
+      ttftMs: null,
+      inputTokens: 300,
+      outputTokens: 42,
+      reasoningTokens: 96,
+      cacheReadTokens: 1000,
+      cacheCreationTokens: null,
+      costUsd: null,
+      statusCode: 200,
+      error: null,
+      attempt: null,
+      sessionId: "00000000-0000-4000-8000-000000000011",
+      requestId: null,
+    },
+  ]);
+  const text = await collector.readStore();
+  for (const secret of ["fake@example.invalid", "installation", "00000000-0000-4000-8000-000000000012", "fake reply text"]) {
+    assert.ok(!text.includes(secret), `store holds ${secret}`);
+  }
+});
+
+test("documented Gemini CLI api_error stores a failed google call with its status, duration and message", async (t) => {
+  const collector = await startCollector(t);
+  const response = await collector.post("/v1/logs", await geminiFixture("api-error.documented.json"));
+  assert.equal(response.status, 200);
+
+  assert.deepEqual(await collector.storedCalls(), [
+    {
+      source: "gemini_cli",
+      provider: "google",
+      model: "gemini-4-neon",
+      ok: false,
+      at: "2026-12-16T14:56:40.000Z",
+      durationMs: 310,
+      ttftMs: null,
+      inputTokens: null,
+      outputTokens: null,
+      reasoningTokens: null,
+      cacheReadTokens: null,
+      cacheCreationTokens: null,
+      costUsd: null,
+      statusCode: 429,
+      error: "[429] Resource exhausted: quota for this model is used up",
+      attempt: null,
+      sessionId: "00000000-0000-4000-8000-000000000011",
+      requestId: null,
+    },
+  ]);
+  assert.ok(!(await collector.readStore()).includes("fake@example.invalid"));
+});
+
+test("Gemini CLI api_response with more cached than input tokens never stores a negative input count", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post(
+    "/v1/logs",
+    geminiLog("gemini_cli.api_response", {
+      model: { stringValue: "gemini-4-neon" },
+      status_code: { intValue: "200" },
+      duration_ms: { intValue: "900" },
+      input_token_count: { intValue: "10" },
+      cached_content_token_count: { intValue: "50" },
+      output_token_count: { intValue: "3" },
+      "event.timestamp": { stringValue: "2026-12-16T14:55:00.000Z" },
+    }),
+  );
+  const [call] = await collector.storedCalls();
+  assert.equal(call.inputTokens, 0);
+  assert.equal(call.cacheReadTokens, 50);
+});
+
+test("Gemini CLI requests and prompt logs store nothing, so prompt text never reaches the store", async (t) => {
+  const collector = await startCollector(t);
+  await collector.post(
+    "/v1/logs",
+    geminiLog("gemini_cli.api_request", {
+      model: { stringValue: "gemini-4-neon" },
+      duration_ms: { intValue: "5" },
+      request_text: { stringValue: "a prompt that must stay out of the store" },
+      "event.timestamp": { stringValue: "2026-12-16T14:55:00.000Z" },
+    }),
+  );
+  await collector.post(
+    "/v1/logs",
+    geminiLog("gemini_cli.user_prompt", {
+      prompt: { stringValue: "another prompt" },
+      prompt_length: { intValue: "16" },
+      "event.timestamp": { stringValue: "2026-12-16T14:55:00.000Z" },
+    }),
+  );
+  assert.equal(await collector.readStore(), "");
 });
 
 test("truncated protobuf logs get 400 and store nothing", async (t) => {

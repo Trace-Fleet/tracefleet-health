@@ -1047,6 +1047,109 @@ test("installer points every agent at the fanout relay, not the collector", asyn
   assert.match(unit, new RegExp(`^Environment=TRACEFLEET_HEALTH_PORT=${COLLECTOR_PORT}$`, "m"));
 });
 
+test("install replaces Codex's documented exporter = \"none\" with the fanout logs exporter, and uninstall removes it", async () => {
+  const { install, path } = await withCodexConfig(`[otel]\nenvironment = "dev"\nexporter = "none"\n`);
+  await install();
+  await assertCodexOtel(path, { environment: "dev" });
+  assert.equal((await parseToml(await readFile(path, "utf8"))).otel.exporter["otlp-http"].endpoint, "http://127.0.0.1:4320/v1/logs");
+  await install("--uninstall");
+  assert.deepEqual((await parseToml(await readFile(path, "utf8"))).otel, { environment: "dev" });
+});
+
+test("install keeps a Codex logs exporter that sends to a collector of the user's own", async () => {
+  const own = `[otel]\nexporter = { otlp-grpc = { endpoint = "https://otel.example.com:4317" } }\n`;
+  const { install, path } = await withCodexConfig(own);
+  await install();
+  assert.equal((await parseToml(await readFile(path, "utf8"))).otel.exporter["otlp-grpc"].endpoint, "https://otel.example.com:4317");
+});
+
+const GEMINI_TELEMETRY = {
+  enabled: true,
+  target: "local",
+  otlpEndpoint: AGENT_INGEST,
+  otlpProtocol: "http",
+  logPrompts: false,
+};
+
+async function withGeminiSettings(text) {
+  const box = await sandbox();
+  const dir = join(box.home, ".gemini");
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, "settings.json");
+  if (text !== null) await writeFile(path, text, { mode: 0o600 });
+  return { ...box, path };
+}
+
+test("install writes Gemini CLI's telemetry block, keeps the user's settings, and uninstall removes only that block", async () => {
+  const { install, path } = await withGeminiSettings(JSON.stringify({ theme: "dark", telemetry: { useCollector: false } }, null, 2));
+  await install();
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), {
+    theme: "dark",
+    telemetry: { useCollector: false, ...GEMINI_TELEMETRY },
+  });
+  assert.equal((await modeAndText(path)).mode, 0o600);
+
+  const second = await install();
+  assert.match(second.stdout, /unchanged .*\.gemini\/settings\.json/);
+
+  await install("--uninstall");
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { theme: "dark", telemetry: { useCollector: false } });
+});
+
+test("install drops a telemetry outfile that would override the OTLP endpoint, and points target at local", async () => {
+  const { install, path } = await withGeminiSettings(
+    JSON.stringify({ telemetry: { enabled: true, target: "gcp", outfile: ".gemini/telemetry.log" } }),
+  );
+  await install();
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { telemetry: GEMINI_TELEMETRY });
+});
+
+test("uninstall keeps a Gemini telemetry endpoint the user changed after install", async () => {
+  const { install, path } = await withGeminiSettings(null);
+  await install();
+  const changed = { telemetry: { ...GEMINI_TELEMETRY, otlpEndpoint: "http://elsewhere:4317" } };
+  await writeFile(path, JSON.stringify(changed));
+  await install("--uninstall");
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { telemetry: { otlpEndpoint: "http://elsewhere:4317" } });
+});
+
+test("install creates Gemini CLI settings when the Gemini home exists without them, and uninstall leaves an empty object", async () => {
+  const { install, path } = await withGeminiSettings(null);
+  await install();
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { telemetry: GEMINI_TELEMETRY });
+  assert.equal((await modeAndText(path)).mode, 0o600);
+  await install("--uninstall");
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), {});
+});
+
+test("install skips Gemini CLI when there is no Gemini home", async () => {
+  const { home, install } = await sandbox();
+  const { stdout } = await install();
+  assert.match(stdout, /skipped Gemini CLI telemetry: .*\.gemini not found/);
+  await assert.rejects(stat(join(home, ".gemini")));
+  assert.match((await install("--uninstall")).stdout, /absent .*\.gemini\/settings\.json/);
+});
+
+test("invalid Gemini settings stop install before anything is written", async () => {
+  const { home, install } = await withGeminiSettings("{ not json");
+  await assert.rejects(install(), (error) => /settings\.json is not a JSON object/.test(error.stderr));
+  await assert.rejects(lstat(join(home, ".local/bin/tracefleet-health")));
+  assert.equal(await readFile(join(home, ".gemini/settings.json"), "utf8"), "{ not json");
+});
+
+test("a Gemini telemetry key that is not an object stops install", async () => {
+  const { install } = await withGeminiSettings(JSON.stringify({ telemetry: "on" }));
+  await assert.rejects(install(), (error) => /telemetry block/.test(error.stderr));
+});
+
+test("--dry-run shows the Gemini CLI settings diff and writes nothing", async () => {
+  const before = JSON.stringify({ theme: "dark" });
+  const { install, path } = await withGeminiSettings(before);
+  const dry = await install("--dry-run");
+  assert.match(dry.stdout, /^\+    "otlpEndpoint": "http:\/\/127\.0\.0\.1:4320"/m);
+  assert.equal(await readFile(path, "utf8"), before);
+});
+
 test("a Codex config already on the fanout relay is left unchanged", async () => {
   const already = `[otel]
 environment = "dev"

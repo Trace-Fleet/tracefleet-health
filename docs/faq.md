@@ -30,7 +30,15 @@ Each provider needs 20 successful calls in the last 7 days. With normal daily us
 
 ## Which tools does it watch?
 
-Today it watches Claude Code (the Claude card), Grok Build (the Grok card), and Antigravity CLI (the Gemini card). The Codex card shows "Not reporting" until support for Codex is added.
+Today it watches Claude Code (the Claude card), Grok Build (the Grok card), Codex (the Codex card), Gemini CLI (the Gemini card), and Antigravity CLI (the Gemini card). Codex and Gemini CLI report once the installer has pointed them at the collector. See [Troubleshooting](troubleshooting.md#a-provider-shows-not-reporting).
+
+## Does a canary run spend tokens?
+
+Yes, but only when you turn canaries on. They are off by default. When on, each enabled provider gets one tiny fixed prompt per interval, capped by a daily call budget. See [Canary runs](canary.md).
+
+## Where do the flight recorder snapshots go, and can they hold prompts?
+
+They go to `~/.local/state/tracefleet-health/flight/`, readable only by you. The recorder keeps only call details, scrubbed of keys, tokens, and message text. See [Flight recorder](flight-recorder.md).
 
 Antigravity can also run Claude models. Those calls go through Google, so they appear on the Gemini card with the Claude model's name.
 

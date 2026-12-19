@@ -25,6 +25,12 @@ test("the store defaults under XDG_STATE_HOME, then ~/.local/state", () => {
   assert.equal(configFrom({ TRACEFLEET_HEALTH_STORE: "/tmp/c.jsonl" }, HOME).storePath, "/tmp/c.jsonl");
 });
 
+test("the flight recorder directory defaults beside the store, and TRACEFLEET_FLIGHT_DIR overrides it", () => {
+  assert.equal(configFrom({}, HOME).flightDir, "/home/someone/.local/state/tracefleet-health/flight");
+  assert.equal(configFrom({ XDG_STATE_HOME: "/state" }, HOME).flightDir, "/state/tracefleet-health/flight");
+  assert.equal(configFrom({ TRACEFLEET_FLIGHT_DIR: "/tmp/flight" }, HOME).flightDir, "/tmp/flight");
+});
+
 test("storePathFrom gives the store path without reading the port", () => {
   const env = { TRACEFLEET_HEALTH_PORT: "abc", XDG_STATE_HOME: "" };
   assert.equal(storePathFrom(env, HOME), "/home/someone/.local/state/tracefleet-health/calls.jsonl");

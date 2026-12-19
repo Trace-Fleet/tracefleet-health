@@ -1,6 +1,5 @@
 import { createServer } from "node:http";
-import { appendFile, mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
+import { appendCalls } from "./append.js";
 import { parseLogsRequest } from "./otlp.js";
 import { createMemory, restoreCodexQueues, snapshotCodexQueues, toApiCalls } from "./normalise.js";
 import { decodeLogsRequest, decodeTracesRequest } from "./protobuf.js";
@@ -68,13 +67,6 @@ function validateTraces(format, body) {
   }
 }
 
-async function appendCalls(storePath, calls) {
-  if (calls.length === 0) return;
-  await mkdir(dirname(storePath), { recursive: true, mode: 0o700 });
-  const lines = calls.map((call) => JSON.stringify(call) + "\n").join("");
-  await appendFile(storePath, lines, { mode: 0o600 });
-}
-
 function createLogsQueue() {
   let tail = Promise.resolve();
   return (work) => {
@@ -87,7 +79,7 @@ function createLogsQueue() {
   };
 }
 
-export function createCollector({ storePath }) {
+export function createCollector({ storePath, recorder = null }) {
   const memory = createMemory();
   const enqueueLogs = createLogsQueue();
   const ignore = async (request, format) => {
@@ -111,6 +103,7 @@ export function createCollector({ storePath }) {
           restoreCodexQueues(memory, queuesBefore);
           throw error;
         }
+        for (const call of calls) recorder?.record(call);
       });
     },
     "POST /v1/metrics": ignore,

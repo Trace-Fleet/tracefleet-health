@@ -1,0 +1,37 @@
+{
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          { "key": "service.name", "value": { "stringValue": "gemini-cli" } },
+          { "key": "service.version", "value": { "stringValue": "0.34.0" } }
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": { "name": "gemini-cli", "version": "0.34.0" },
+          "logRecords": [
+            {
+              "timeUnixNano": "1797140200000000000",
+              "body": { "stringValue": "API error for gemini-4-neon" },
+              "attributes": [
+                { "key": "event.name", "value": { "stringValue": "gemini_cli.api_error" } },
+                { "key": "event.timestamp", "value": { "stringValue": "2026-12-16T14:56:40.000Z" } },
+                { "key": "session.id", "value": { "stringValue": "00000000-0000-4000-8000-000000000011" } },
+                { "key": "user.email", "value": { "stringValue": "fake@example.invalid" } },
+                { "key": "model_name", "value": { "stringValue": "gemini-4-neon" } },
+                { "key": "error.message", "value": { "stringValue": "[429] Resource exhausted: quota for this model is used up" } },
+                { "key": "error_type", "value": { "stringValue": "ApiError" } },
+                { "key": "status_code", "value": { "intValue": "429" } },
+                { "key": "duration", "value": { "intValue": "310" } },
+                { "key": "prompt_id", "value": { "stringValue": "00000000-0000-4000-8000-000000000014" } },
+                { "key": "auth_type", "value": { "stringValue": "oauth-personal" } },
+                { "key": "role", "value": { "stringValue": "model" } }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

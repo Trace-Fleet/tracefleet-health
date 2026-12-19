@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./append": "./src/append.js",
     "./config": "./src/config.js",
+    "./flight-recorder": "./src/flight-recorder.js",
+    "./scrub": "./src/scrub.js",
     "./server": "./src/server.js"
   },
   "scripts": {

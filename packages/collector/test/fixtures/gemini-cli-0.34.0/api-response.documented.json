@@ -1,0 +1,43 @@
+{
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          { "key": "service.name", "value": { "stringValue": "gemini-cli" } },
+          { "key": "service.version", "value": { "stringValue": "0.34.0" } }
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": { "name": "gemini-cli", "version": "0.34.0" },
+          "logRecords": [
+            {
+              "timeUnixNano": "1797140100000000000",
+              "body": { "stringValue": "API response from gemini-4-neon" },
+              "attributes": [
+                { "key": "event.name", "value": { "stringValue": "gemini_cli.api_response" } },
+                { "key": "event.timestamp", "value": { "stringValue": "2026-12-16T14:55:00.000Z" } },
+                { "key": "session.id", "value": { "stringValue": "00000000-0000-4000-8000-000000000011" } },
+                { "key": "installation.id", "value": { "stringValue": "00000000-0000-4000-8000-000000000012" } },
+                { "key": "user.email", "value": { "stringValue": "fake@example.invalid" } },
+                { "key": "auth_type", "value": { "stringValue": "oauth-personal" } },
+                { "key": "model", "value": { "stringValue": "gemini-4-neon" } },
+                { "key": "status_code", "value": { "intValue": "200" } },
+                { "key": "duration_ms", "value": { "intValue": "1840" } },
+                { "key": "input_token_count", "value": { "intValue": "1300" } },
+                { "key": "output_token_count", "value": { "intValue": "42" } },
+                { "key": "cached_content_token_count", "value": { "intValue": "1000" } },
+                { "key": "thoughts_token_count", "value": { "intValue": "96" } },
+                { "key": "tool_token_count", "value": { "intValue": "0" } },
+                { "key": "total_token_count", "value": { "intValue": "1438" } },
+                { "key": "prompt_id", "value": { "stringValue": "00000000-0000-4000-8000-000000000013" } },
+                { "key": "finish_reasons", "value": { "arrayValue": { "values": [{ "stringValue": "STOP" }] } } },
+                { "key": "response_text", "value": { "stringValue": "fake reply text that must never be stored" } }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
