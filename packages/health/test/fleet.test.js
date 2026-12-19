@@ -32,6 +32,27 @@ function provider(map, id) {
   return map.providers.find((p) => p.id === id);
 }
 
+test("providers keep one fixed order in every window, whatever their state", () => {
+  const gemini = { provider: "google", model: "gemini-4-neon" };
+  const calls = [
+    ...baseline(30),
+    ...recent(5),
+    ...baseline(30, gemini),
+    ...recent(5, { ...gemini, ok: false, durationMs: null, ttftMs: null }),
+    call({ provider: "zeta", model: "z-1" }),
+    call({ provider: "alpha", model: "a-1", ok: false }),
+  ];
+  for (const window of ["15m", "1h", "1d"]) {
+    const map = fleetMap(calls, { nowMs: NOW, window });
+    assert.equal(provider(map, "google").state, "failing", window);
+    assert.deepEqual(
+      map.providers.map((p) => p.id),
+      ["anthropic", "xai", "openai", "google", "alpha", "zeta"],
+      window,
+    );
+  }
+});
+
 test("every known provider is listed, idle ones are not reporting, and the map is stamped with nowMs", () => {
   const map = fleetMap([...baseline(30), ...recent(5)], { nowMs: NOW });
   assert.deepEqual(

@@ -5,7 +5,7 @@ import QtQuick.Layouts
 // Draws one fleet map (the JSON from `tracefleet-health fleet --json` or the
 // `fleet` field of a replay). It only lays out what the engine already
 // decided, so the board, the terminal and this view agree on every state.
-ScrollView {
+PageScrollView {
     id: root
 
     property var map: null
@@ -17,6 +17,25 @@ ScrollView {
     readonly property var sessions: loaded && map.sessions && map.sessions.active ? map.sessions.active : []
     readonly property var activity: loaded && map.activity ? map.activity : []
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+    readonly property string language: translator ? translator.language : ""
+    // Row columns take the wider of a template value and the rows on screen, so every row lines up, a typical refresh
+    // never moves them, and an outsized value widens the whole column instead of eliding.
+    readonly property var tabular: ({ "tnum": 1 })
+    readonly property int stampWidth: widestOf([stampProbe], [sessionStampProbes, activityStampProbes])
+    readonly property int callsWidth: widestOf([callsProbe], [callsProbes])
+    readonly property int outcomeWidth: widestOf([okProbe, failedProbe], [])
+    readonly property int durationWidth: widestOf([durationProbe], [durationProbes])
+    readonly property int canaryWidth: widestOf([canaryProbe], [])
+
+    function widestOf(labels, repeaters) {
+        var widest = 0
+        for (var i = 0; i < labels.length; i++)
+            widest = Math.max(widest, labels[i].implicitWidth)
+        for (var r = 0; r < repeaters.length; r++)
+            for (var j = 0; j < repeaters[r].count; j++)
+                widest = Math.max(widest, repeaters[r].itemAt(j).implicitWidth)
+        return Math.ceil(widest)
+    }
 
     function orDash(value) {
         return value === null || value === undefined || value === "" ? "\u2013" : "" + value
@@ -29,6 +48,8 @@ ScrollView {
     function stamp(ms) {
         if (ms === null || ms === undefined || !Number.isFinite(Number(ms)))
             return qsTr("unknown")
+        // The default QLocale follows the language but notifies no binding, so reading the language re-runs callers.
+        root.language
         return Qt.formatDateTime(new Date(Number(ms)), Qt.DefaultLocaleShortDate)
     }
 
@@ -52,13 +73,42 @@ ScrollView {
         return theme.secondary
     }
 
-    clip: true
     contentWidth: availableWidth
 
     ColumnLayout {
         id: column
         width: root.availableWidth
         spacing: 14
+
+        Item {
+            visible: false
+            Label { id: stampProbe; font.features: root.tabular; text: root.stamp(new Date(2099, 11, 17, 12, 59, 59).getTime()) }
+            Label { id: callsProbe; font.features: root.tabular; text: root.callsText(8888) }
+            Label { id: okProbe; font.bold: true; text: qsTr("OK") }
+            Label { id: failedProbe; font.bold: true; text: qsTr("Failed") }
+            Label { id: durationProbe; font.features: root.tabular; text: root.seconds(9999900) }
+            Label { id: canaryProbe; text: qsTr("canary") }
+            Repeater {
+                id: sessionStampProbes
+                model: root.sessions
+                Label { required property var modelData; font.features: root.tabular; text: root.stamp(modelData.startMs) }
+            }
+            Repeater {
+                id: activityStampProbes
+                model: root.activity
+                Label { required property var modelData; font.features: root.tabular; text: root.stamp(modelData.atMs) }
+            }
+            Repeater {
+                id: callsProbes
+                model: root.sessions
+                Label { required property var modelData; font.features: root.tabular; text: root.callsText(modelData.callCount) }
+            }
+            Repeater {
+                id: durationProbes
+                model: root.activity
+                Label { required property var modelData; font.features: root.tabular; text: root.seconds(modelData.durationMs) }
+            }
+        }
 
         Label {
             objectName: "fleetSummary"
@@ -181,6 +231,9 @@ ScrollView {
                     }
 
                     GridLayout {
+                        id: metricGrid
+                        // Equal columns from the card width, which every card shares, so the metrics line up across cards.
+                        readonly property real cellWidth: Math.floor((body.width - columnSpacing * (columns - 1)) / columns)
                         Layout.fillWidth: true
                         columns: body.width >= 560 ? 6 : 3
                         columnSpacing: 12
@@ -198,11 +251,15 @@ ScrollView {
 
                             delegate: ColumnLayout {
                                 required property var modelData
-                                Layout.fillWidth: true
+                                objectName: "fleetMetric"
+                                Layout.preferredWidth: metricGrid.cellWidth
+                                Layout.maximumWidth: metricGrid.cellWidth
                                 spacing: 0
 
                                 Label {
                                     objectName: "fleetMetricLabel"
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
                                     text: modelData.label
                                     color: theme.boardNote
                                     font.pixelSize: 12
@@ -259,11 +316,19 @@ ScrollView {
                 }
                 Label {
                     objectName: "fleetSessionStarted"
+                    Layout.preferredWidth: root.stampWidth
+                    horizontalAlignment: Text.AlignRight
+                    font.features: root.tabular
+                    elide: Text.ElideRight
                     text: root.stamp(sessionRow.modelData.startMs)
                     color: theme.secondary
                 }
                 Label {
                     objectName: "fleetSessionCalls"
+                    Layout.preferredWidth: root.callsWidth
+                    horizontalAlignment: Text.AlignRight
+                    font.features: root.tabular
+                    elide: Text.ElideRight
                     text: root.callsText(sessionRow.modelData.callCount)
                     color: theme.secondary
                 }
@@ -300,7 +365,9 @@ ScrollView {
 
                 Label {
                     objectName: "fleetActivityTime"
-                    Layout.preferredWidth: 140
+                    Layout.preferredWidth: root.stampWidth
+                    font.features: root.tabular
+                    elide: Text.ElideRight
                     text: root.stamp(activityRow.modelData.atMs)
                     color: theme.secondary
                 }
@@ -313,20 +380,30 @@ ScrollView {
                 }
                 Label {
                     objectName: "fleetActivityOutcome"
+                    Layout.preferredWidth: root.outcomeWidth
                     text: activityRow.modelData.ok ? qsTr("OK") : qsTr("Failed")
                     font.bold: true
                     color: activityRow.modelData.ok ? theme.statusInk("normal") : theme.statusInk("failing")
                 }
                 Label {
                     objectName: "fleetActivityDuration"
+                    Layout.preferredWidth: root.durationWidth
+                    horizontalAlignment: Text.AlignRight
+                    font.features: root.tabular
+                    elide: Text.ElideRight
                     text: root.seconds(activityRow.modelData.durationMs)
                     color: theme.secondary
                 }
-                Label {
-                    objectName: "fleetActivityCanary"
-                    visible: activityRow.modelData.canary === true
-                    text: qsTr("canary")
-                    color: theme.secondary
+                Item {
+                    Layout.preferredWidth: root.canaryWidth
+                    implicitHeight: canary.implicitHeight
+                    Label {
+                        id: canary
+                        objectName: "fleetActivityCanary"
+                        visible: activityRow.modelData.canary === true
+                        text: qsTr("canary")
+                        color: theme.secondary
+                    }
                 }
             }
         }
