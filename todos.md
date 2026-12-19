@@ -1,7 +1,7 @@
 # Todos
 
 ## Next
-1. [ ] Codex and Gemini polish, canary runs, and the flight recorder (build order step 9)
+Nothing queued. Build order step 10 is item 1 in the Inbox.
 
 ## Inbox
 1. [ ] Live fleet map and replay scrubber (build order step 10)
@@ -16,3 +16,4 @@
 - [x] Language for the health engine and terminal app: Node, pinned in mise.toml
 - [x] Provider switching: confirmed Switch writes the preferred-provider file (#7, #47)
 - [x] Health panel: a single bar dot, provider cards, each provider's own status note, and failure highlighting in warning and urgent colours (build order step 8)
+- [x] Codex and Gemini polish, canary runs, and the flight recorder (build order step 9)

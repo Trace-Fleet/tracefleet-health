@@ -34,7 +34,12 @@ export function parseCall(line) {
     outputTokens: finiteOrNull(raw.outputTokens),
     cacheReadTokens: finiteOrNull(raw.cacheReadTokens),
     cacheCreationTokens: finiteOrNull(raw.cacheCreationTokens),
+    canary: raw.canary === true,
   };
+}
+
+export function userCalls(calls) {
+  return calls.filter((call) => !call.canary);
 }
 
 export async function readCalls(storePath) {

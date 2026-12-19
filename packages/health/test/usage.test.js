@@ -58,6 +58,7 @@ test("parseCall keeps token fields and session id from the collector store", () 
     durationMs: 10,
     ttftMs: null,
     costUsd: null,
+    canary: false,
     sessionId: "s1",
     inputTokens: 12,
     outputTokens: 3,

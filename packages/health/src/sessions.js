@@ -1,6 +1,6 @@
 import { costUsdForTokens, ratesForCall, PRICING } from "./pricing.js";
 import { iconIdForProvider } from "./provider-icons.js";
-import { readCalls } from "./store.js";
+import { readCalls, userCalls } from "./store.js";
 import { callTokens, USAGE_RANGES } from "./usage.js";
 
 export const SESSION_STATUSES = ["running", "stuck", "finished", "failed"];
@@ -316,7 +316,7 @@ export async function querySessions({
   includeCalls = false,
   pricing = PRICING,
 } = {}) {
-  const calls = await readCalls(storePath);
+  const calls = userCalls(await readCalls(storePath));
   return aggregateSessions(calls, {
     range,
     provider,

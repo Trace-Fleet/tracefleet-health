@@ -19,7 +19,7 @@ Spot when an AI provider the fleet depends on degrades, explain each incident, a
 6. Fleet Health Session list view (one row per agent session across vendors). Done (#26).
 7. Fleet Health Session timeline (click a session for its waterfall). In progress (#36).
 8. Health panel: a single bar dot, provider cards, and each provider's own status note. Done. Failing rows, cards, and status notes are highlighted in warning (amber) or urgent (red) colours. The shared engine (`packages/health/src/view.js`) decides the severity, and the Omarchy QML paints it with a contrast check (see `brain/codebase/failure-highlight.md`).
-9. Codex and Gemini polish, canary runs, and the flight recorder.
+9. Codex and Gemini polish, canary runs, and the flight recorder. Done. Gemini CLI telemetry is installed and normalised from documented event shapes (`brain/codebase/gemini-cli-otlp.md`). Codex treats `exporter = "none"` as absent, so the fanout exporter is installed. Canary runs are opt-in, budgeted and recorded as `canary` rows (`docs/canary.md`). The collector's flight recorder freezes scrubbed snapshots at mode `0600` (`docs/flight-recorder.md`). Open items: Gemini fixtures are documented, not captured from a live CLI; the local Codex is 0.179.0 and fixtures cover 0.175.0 and 0.177.4; `trace_exporter` is not in the Codex docs read for this step; canary spend is not in Usage.
 10. Live fleet map and replay scrubber.
 
 ## Health signals
@@ -45,9 +45,9 @@ Spot when an AI provider the fleet depends on degrades, explain each incident, a
 - Budget guardrails, prompt drift tracking, tool trust scores, a morning fleet weather briefing, opt-in community benchmarks.
 
 ## Getting traces in
-- Gemini CLI: `~/.gemini/settings.json` telemetry block with `enabled`, `target: local`, `otlpEndpoint` and `otlpProtocol: http`. The default protocol is gRPC, so set it.
+- Gemini CLI: `~/.gemini/settings.json` telemetry block with `enabled`, `target: local`, `otlpEndpoint` and `otlpProtocol: http`. The default protocol is gRPC, so set it. `ops/install.sh` writes it (fanout `:4320`, `logPrompts: false`) and skips when `~/.gemini` is absent.
 - Agents (Claude, Grok, Antigravity, Codex) send OTLP to the fanout relay at `http://127.0.0.1:4320`. Only the relay talks to the collector on `4318` (and Grafana on `14318`). See `brain/codebase/otlp-fanout.md`.
-- Codex: `ops/install.sh` writes `log_user_prompt = false`, a one-line `trace_exporter`, and (when absent) a logs `exporter` under `[otel]` in `~/.codex/config.toml` (fanout `:4320`, `protocol = "binary"`). Dotted tables such as `[otel.trace_exporter.otlp-http]` must be converted first or install aborts. An existing logs `exporter` is left alone (including `[otel.exporter.otlp-http]`), and uninstall only removes `exporter` when it matches ours. Fleet Health stores Codex calls (with tokens) from `codex.sse_event` logs, not from sampling spans; send/reply pairing keeps early warm-ups and earlier in-flight sends.
+- Codex: `ops/install.sh` writes `log_user_prompt = false`, a one-line `trace_exporter`, and a logs `exporter` under `[otel]` when it is absent or `none` in `~/.codex/config.toml` (fanout `:4320`, `protocol = "binary"`). Dotted tables such as `[otel.trace_exporter.otlp-http]` must be converted first or install aborts. An existing logs `exporter` is left alone (including `[otel.exporter.otlp-http]`), and uninstall only removes `exporter` when it matches ours. Fleet Health stores Codex calls (with tokens) from `codex.sse_event` logs, not from sampling spans; send/reply pairing keeps early warm-ups and earlier in-flight sends.
 - Check both against each tool's current documentation before relying on them.
 
 ## Risks

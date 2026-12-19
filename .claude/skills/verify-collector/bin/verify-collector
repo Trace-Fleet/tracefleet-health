@@ -69,7 +69,7 @@ cmd_launch() {
   echo "$run/store/calls.jsonl" >"$run/store_path"
   git -C "$REPO" rev-parse HEAD >"$run/revision"
   source_hash >"$run/source_hash"
-  TRACEFLEET_HEALTH_PORT="$port" TRACEFLEET_HEALTH_STORE="$run/store/calls.jsonl" \
+  TRACEFLEET_HEALTH_PORT="$port" TRACEFLEET_HEALTH_STORE="$run/store/calls.jsonl" TRACEFLEET_FLIGHT_DIR="$run/flight" \
     setsid node "$REPO/packages/collector/src/main.js" </dev/null >"$run/collector.log" 2>&1 &
   pid=$!
   echo "$pid" >"$run/pid"
@@ -97,9 +97,9 @@ cmd_doctor() {
   [[ "$owner" == "$pid" ]] || die "FAIL port $port is owned by pid '${owner:-none}', not $pid"
   echo "ok   127.0.0.1:$port owned by pid $pid"
   status=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
-    --data '{}' "http://127.0.0.1:$port/v1/traces")
-  [[ "$status" == 200 ]] || die "FAIL POST /v1/traces {} returned $status, want 200"
-  echo "ok   POST /v1/traces answers 200 (no write)"
+    --data '{"resourceSpans":[]}' "http://127.0.0.1:$port/v1/traces")
+  [[ "$status" == 200 ]] || die "FAIL POST /v1/traces {\"resourceSpans\":[]} returned $status, want 200"
+  echo "ok   POST /v1/traces answers 200 to an empty traces request (no write)"
   if [[ "$(source_hash)" != "$(cat "$run/source_hash")" ]]; then
     echo "WARN packages/collector/src changed since launch: the instance runs older code; cleanup and launch again"
   else

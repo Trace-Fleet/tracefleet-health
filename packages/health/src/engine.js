@@ -90,7 +90,7 @@ function modelHealth(model, calls, nowMs, windowMs, policy) {
     current,
     baseline,
     spark: spark(inWindow, windowStart, windowMs, policy.sparkBuckets),
-    lastSeenMs: latestAt(calls),
+    lastSeenMs: latestAt(calls.filter((call) => !call.canary)),
   };
   if (current.calls === 0) return { ...health, state: learning && baseline.calls > 0 ? "learning" : "idle" };
   const unjudged = learning ? "learning" : "normal";

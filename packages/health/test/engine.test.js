@@ -209,6 +209,7 @@ test("readCalls keeps valid ApiCall lines and skips malformed ones", async () =>
       outputTokens: null,
       cacheReadTokens: null,
       cacheCreationTokens: null,
+      canary: false,
     },
     {
       provider: "anthropic",
@@ -223,6 +224,7 @@ test("readCalls keeps valid ApiCall lines and skips malformed ones", async () =>
       outputTokens: null,
       cacheReadTokens: null,
       cacheCreationTokens: null,
+      canary: false,
     },
   ]);
   assert.deepEqual(await readCalls(join(dir, "missing.jsonl")), []);

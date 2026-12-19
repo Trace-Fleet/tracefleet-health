@@ -37,7 +37,7 @@ Never drive port 4318 or `~/.local/state/tracefleet-health/calls.jsonl`. Those b
 $V doctor "$RUN"
 ```
 
-Read-only. It checks the pid is alive, that pid owns the port, `POST /v1/traces {}` answers 200, and the files in `packages/collector/src` still hash the same as at launch. A `WARN packages/collector/src changed` means the instance runs old code: clean up and launch again before you trust any result.
+Read-only. It checks the pid is alive, that pid owns the port, `POST /v1/traces {"resourceSpans":[]}` answers 200, and the files in `packages/collector/src` still hash the same as at launch. A `WARN packages/collector/src changed` means the instance runs old code: clean up and launch again before you trust any result.
 
 ## Drive
 

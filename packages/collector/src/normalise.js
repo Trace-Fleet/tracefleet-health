@@ -116,6 +116,57 @@ function antigravityCall(event, memory) {
   );
 }
 
+function geminiCliShared(attributes) {
+  const input = numberOrNull(attributes.input_token_count);
+  const cached = numberOrNull(attributes.cached_content_token_count);
+  return {
+    model: attributes.model ?? attributes.model_name,
+    duration_ms: attributes.duration_ms ?? attributes.duration,
+    status_code: attributes.status_code,
+    input_tokens: input === null ? null : Math.max(0, input - (cached ?? 0)),
+    output_tokens: attributes.output_token_count,
+    cache_read_tokens: attributes.cached_content_token_count,
+    "session.id": attributes["session.id"],
+    "event.timestamp": attributes["event.timestamp"],
+  };
+}
+
+function geminiCliResponse(event) {
+  const attributes = event.attributes;
+  return apiCall(
+    { ...event, attributes: geminiCliShared(attributes) },
+    {
+      source: "gemini_cli",
+      provider: "google",
+      ok: true,
+      ttftMs: null,
+      reasoningTokens: numberOrNull(attributes.thoughts_token_count),
+      costUsd: null,
+      error: null,
+      attempt: null,
+      requestId: null,
+    },
+  );
+}
+
+function geminiCliError(event) {
+  const attributes = event.attributes;
+  return apiCall(
+    { ...event, attributes: geminiCliShared(attributes) },
+    {
+      source: "gemini_cli",
+      provider: "google",
+      ok: false,
+      ttftMs: null,
+      reasoningTokens: null,
+      costUsd: null,
+      error: cappedError(attributes["error.message"] ?? attributes.error_type),
+      attempt: null,
+      requestId: null,
+    },
+  );
+}
+
 const CODEX_PENDING_MAX = 8;
 
 function pushBounded(map, key, value) {
@@ -303,6 +354,8 @@ const API_CALL_FROM_EVENT = {
   "grok_code.api_error": (event) =>
     grokCodeCall(event, { ok: false, costUsd: null, error: cappedError(event.attributes.error_category) }),
   "antigravity.gen_ai.usage": antigravityCall,
+  "gemini_cli.api_response": geminiCliResponse,
+  "gemini_cli.api_error": geminiCliError,
   "codex.websocket_request": codexRequestSent,
   "codex.api_request": codexHttpRequest,
   "codex.sse_event": codexReply,
