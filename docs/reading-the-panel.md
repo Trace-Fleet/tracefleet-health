@@ -50,7 +50,7 @@ A dash (–) means the tool does not report that value. For example, Grok Build 
 
 ## Highlighting
 
-When something is wrong, the panel colours the exact words that explain it. The shared health engine decides which rows are highlighted, so the bar, the terminal view, and the Board agree.
+When something is wrong, the panel colours the exact words that explain it. The shared health engine decides which rows are highlighted, so the bar, the terminal view, the Board, and the fleet map agree.
 
 - **Red (Failing)** marks a provider, row, or note that is failing: the card's pill, its sentence, and the rows or note that show the failure.
 - **Amber (Slower than usual)** marks slower-than-usual rows and notes.
@@ -60,6 +60,10 @@ The highlight is in addition to the words and the pill, so the state is never sh
 - **Failed calls** is red at 25% or more failures and amber at 10% or more.
 - **Slow replies** and **Starts answering** are amber at 1.5 times normal and red at 2 times normal. They are never highlighted on fewer than 3 calls.
 - **Typical reply** and **Cost per call** are never highlighted.
+
+A highlighted row is bold as well as coloured. The terminal view shows the same rows in bold, with colour only when the terminal has colour on.
+
+On the Board and the fleet map, **Error rate** carries the Failed calls verdict and **Slow replies** carries the Slow replies verdict. A flagged value there takes the same colour and bold as its row in the panel. **Typical reply** is never highlighted on either. The Board does not show **Starts answering** or **Failed calls**, so those rows are only highlighted in the panel.
 
 The summary line takes the worst colour of any card. The bar dot already uses the same state, so a red dot means a red summary.
 
@@ -100,4 +104,6 @@ The Board lays the cards in two columns when the window is wide, and one column 
 | Slow replies | 1 in 20 replies takes longer than this. |
 | Last seen | When the newest stored call for that provider arrived. **Not seen yet** means the store has none. |
 
-A card with no calls in the window still shows Calls as 0, Last seen when a call exists outside the window, and the learning line when the provider is still learning. **Switch** and **Clear** follow the same rules as the panel, and Switch is judged in the window the Board is showing.
+A card with no calls in the window still shows Calls as 0, Last seen when a call exists outside the window, and the learning line when the provider is still learning. **Switch** and **Clear** follow the same rules as the panel, and Switch is judged in the window the Board is showing. **Error rate** and **Slow replies** are highlighted under the same rules as the panel's Failed calls and Slow replies, as described in [Highlighting](#highlighting).
+
+If the panel shows no highlight but `tracefleet-health status` does, see [A highlight is missing from the panel](troubleshooting.md#a-highlight-is-missing-from-the-panel).

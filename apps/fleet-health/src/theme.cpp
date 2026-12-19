@@ -313,8 +313,16 @@ QColor Theme::statusInk(const QString &state) const {
     if (state == QLatin1String("normal"))
         return ink(QStringLiteral("green"));
     if (state == QLatin1String("slower"))
-        return ink(QStringLiteral("yellow"));
+        return severityInk(QStringLiteral("warning"));
     if (state == QLatin1String("failing"))
+        return severityInk(QStringLiteral("urgent"));
+    return foreground();
+}
+
+QColor Theme::severityInk(const QString &severity) const {
+    if (severity == QLatin1String("warning"))
+        return ink(QStringLiteral("yellow"));
+    if (severity == QLatin1String("urgent"))
         return ink(QStringLiteral("red"));
     return foreground();
 }

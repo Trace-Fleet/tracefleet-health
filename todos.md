@@ -1,10 +1,10 @@
 # Todos
 
 ## Next
-Nothing queued. Item 1 in the Inbox is the next open item.
+Nothing queued.
 
 ## Inbox
-1. [ ] Highlight the failing rows on the Fleet Health Board, as the bar panel does (follow-up to the panel highlight)
+Empty.
 
 ## Done
 - [x] Repository, rules, CI and merge gate
@@ -17,3 +17,4 @@ Nothing queued. Item 1 in the Inbox is the next open item.
 - [x] Codex and Gemini polish, canary runs, and the flight recorder (build order step 9)
 - [x] Live fleet map and replay scrubber, in the terminal and the Fleet Health window (build order step 10)
 - [x] Evaluate the prior art listed in HANDOFF.md and record the result in NOTICE.md
+- [x] Fleet Health Board highlights its error rate and slow replies from the same verdicts as the bar panel (Inbox item 1, follow-up to the panel highlight)

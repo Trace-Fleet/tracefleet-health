@@ -14,6 +14,12 @@ Item {
         return "" + metrics[key]
     }
 
+    function metricSeverity(metrics, key) {
+        if (!metrics || !metrics.severity || metrics.severity[key] === undefined)
+            return ""
+        return metrics.severity[key]
+    }
+
     component ProviderMark: Item {
         id: mark
         property string iconId: ""
@@ -52,6 +58,7 @@ Item {
         property string label
         property string value
         property string valueName
+        property string severity: ""
         visible: value !== ""
         spacing: 0
         Layout.fillWidth: true
@@ -61,12 +68,14 @@ Item {
             text: metric.label
             color: theme.boardNote
             font.pixelSize: 12
+            font.bold: metric.severity !== ""
         }
         Label {
             objectName: metric.valueName
             text: metric.value
-            color: theme.foreground
+            color: theme.colors ? theme.severityInk(metric.severity) : theme.foreground
             font.pixelSize: 15
+            font.bold: metric.severity !== ""
             elide: Text.ElideRight
             Layout.fillWidth: true
         }
@@ -352,6 +361,7 @@ Item {
                                 Metric {
                                     label: qsTr("Error rate")
                                     value: board.metricValue(modelData.metrics, "errorRate")
+                                    severity: board.metricSeverity(modelData.metrics, "errorRate")
                                     valueName: "providerErrorRate"
                                 }
                                 Metric {
@@ -362,6 +372,7 @@ Item {
                                 Metric {
                                     label: qsTr("Slow replies")
                                     value: board.metricValue(modelData.metrics, "slow")
+                                    severity: board.metricSeverity(modelData.metrics, "slow")
                                     valueName: "providerSlow"
                                 }
                                 Metric {

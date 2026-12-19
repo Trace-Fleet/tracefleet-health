@@ -22,6 +22,10 @@ ScrollView {
         return value === null || value === undefined || value === "" ? "\u2013" : "" + value
     }
 
+    function metricSeverity(metrics, key) {
+        return metrics && metrics.severity && metrics.severity[key] ? metrics.severity[key] : ""
+    }
+
     function stamp(ms) {
         if (ms === null || ms === undefined || !Number.isFinite(Number(ms)))
             return qsTr("unknown")
@@ -184,12 +188,12 @@ ScrollView {
 
                         Repeater {
                             model: [
-                                { label: qsTr("Calls"), value: root.orDash(card.metrics.calls) },
-                                { label: qsTr("Error rate"), value: root.orDash(card.metrics.errorRate) },
-                                { label: qsTr("Typical reply"), value: root.orDash(card.metrics.median) },
-                                { label: qsTr("Slow replies"), value: root.orDash(card.metrics.slow) },
-                                { label: qsTr("Sessions"), value: root.orDash(card.modelData.activeSessions) },
-                                { label: qsTr("Last seen"), value: root.orDash(card.metrics.lastSeen) }
+                                { label: qsTr("Calls"), value: root.orDash(card.metrics.calls), severity: "" },
+                                { label: qsTr("Error rate"), value: root.orDash(card.metrics.errorRate), severity: root.metricSeverity(card.metrics, "errorRate") },
+                                { label: qsTr("Typical reply"), value: root.orDash(card.metrics.median), severity: "" },
+                                { label: qsTr("Slow replies"), value: root.orDash(card.metrics.slow), severity: root.metricSeverity(card.metrics, "slow") },
+                                { label: qsTr("Sessions"), value: root.orDash(card.modelData.activeSessions), severity: "" },
+                                { label: qsTr("Last seen"), value: root.orDash(card.metrics.lastSeen), severity: "" }
                             ]
 
                             delegate: ColumnLayout {
@@ -202,13 +206,15 @@ ScrollView {
                                     text: modelData.label
                                     color: theme.boardNote
                                     font.pixelSize: 12
+                                    font.bold: !!modelData.severity
                                 }
                                 Label {
                                     objectName: "fleetMetricValue"
                                     Layout.fillWidth: true
                                     text: modelData.value
-                                    color: theme.foreground
+                                    color: theme.colors ? theme.severityInk(modelData.severity) : theme.foreground
                                     font.pixelSize: 15
+                                    font.bold: !!modelData.severity
                                     elide: Text.ElideRight
                                 }
                             }

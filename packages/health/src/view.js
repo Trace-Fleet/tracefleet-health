@@ -93,6 +93,10 @@ function metricsFor(lead, models, nowMs) {
     median: current !== null && current.p50Ms !== null ? seconds(current.p50Ms) : null,
     slow: current !== null && current.p95Ms !== null ? seconds(current.p95Ms) : null,
     lastSeen: seenAgo(latestSeen(models), nowMs),
+    severity: {
+      errorRate: detailSeverity(lead, "errorRate"),
+      slow: detailSeverity(lead, "p95Ms"),
+    },
   };
 }
 
