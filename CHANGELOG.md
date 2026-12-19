@@ -31,6 +31,7 @@ There are no release tags. Everything below is unreleased.
 
 ### Changed
 
+- Dependency updates use Mend Renovate instead of Dependabot version updates. `renovate.json` extends `config:recommended`, sets a 5-day `minimumReleaseAge`, keeps a Dependency Dashboard, and groups npm, GitHub Actions and mise minor and patch updates into one PR each. Node and pnpm pins in `mise.toml`, `package.json` and the workflows move together in a "Node toolchain" and a "pnpm toolchain" PR. `.github/dependabot.yml` is removed. GitHub's read-only Dependabot security alerts and the Dependabot security updates setting are unchanged. See `CONTRIBUTING.md`.
 - Codex: `exporter = "none"` (the documented default) counts as absent, so the installer replaces it with the fanout exporter. An exporter with a real endpoint is still kept.
 - `verify-collector` launches with a per-run `TRACEFLEET_FLIGHT_DIR`.
 - Health panel pills are tinted with their state colour, and their text takes whichever theme colour clears 4.5:1 on that tinted pill. The Not reporting pill uses the theme's muted colour, and the card background is a faint tint of the panel text colour.

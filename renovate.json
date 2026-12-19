@@ -1,0 +1,66 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "minimumReleaseAge": "5 days",
+  "schedule": ["before 6am on monday"],
+  "prConcurrentLimit": 5,
+  "labels": ["dependencies"],
+  "packageRules": [
+    {
+      "description": "One PR for npm minor and patch updates",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "npm minor and patch",
+      "addLabels": ["javascript"]
+    },
+    {
+      "description": "Major npm updates stay in their own PRs",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["major"],
+      "addLabels": ["javascript"]
+    },
+    {
+      "description": "One PR for GitHub Actions minor and patch updates",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "GitHub Actions minor and patch",
+      "addLabels": ["github_actions"]
+    },
+    {
+      "description": "Major GitHub Actions updates stay in their own PRs",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["major"],
+      "addLabels": ["github_actions"]
+    },
+    {
+      "description": "One PR for mise tool pins minor and patch updates",
+      "matchManagers": ["mise"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "mise tools minor and patch"
+    },
+    {
+      "description": "Major mise tool updates stay in their own PRs",
+      "matchManagers": ["mise"],
+      "matchUpdateTypes": ["major"]
+    },
+    {
+      "description": "Node pins in mise.toml, engines and workflow node-version move in one PR",
+      "matchDepNames": ["node"],
+      "groupName": "Node toolchain",
+      "rangeStrategy": "bump"
+    },
+    {
+      "description": "pnpm pins in mise.toml, packageManager and workflow pnpm version move in one PR",
+      "matchDepNames": ["pnpm"],
+      "groupName": "pnpm toolchain"
+    },
+    {
+      "description": "Dependency updates are chore commits, never fix commits, so the regression-test check ignores them",
+      "matchPackageNames": ["*"],
+      "semanticCommitType": "chore"
+    }
+  ]
+}

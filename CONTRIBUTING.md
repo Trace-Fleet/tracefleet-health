@@ -30,12 +30,18 @@ On pull requests to `main`:
 | `.github/workflows/codeql.yml` | CodeQL for `javascript-typescript`, `actions`, and `python`, query suite `security-extended` |
 | `.github/workflows/shellcheck.yml` | ShellCheck via `.github/scripts/list-shellcheck-files.sh` on tracked `*.sh` (including `ops/install.sh`) and shebang `sh`/`bash` scripts (`env -S`, CRLF), severity `error` |
 | `.github/workflows/dependency-review.yml` | Dependency review on pull request dependency changes |
-| `.github/workflows/semgrep.yml` | Semgrep on pull requests (skipped for Dependabot) |
+| `.github/workflows/semgrep.yml` | Semgrep on pull requests (skipped for Dependabot PRs; Renovate PRs run it) |
 | `.github/workflows/workflow-lint.yml` | actionlint plus offline zizmor (SARIF to code scanning) on every pull request and push to `main`; also weekly on `main` |
 
 The workflow-lint zizmor job uploads SARIF and stays green even when findings exist. Treat open code-scanning alerts as the signal, not the Actions check mark.
 
 The comment check fails first-party code under `apps`, `packages`, `tools`, `adapters`, `.claude/hooks`, and `ops` when it finds a comment. Encode the constraint as a lint, a test, a type, or a clearer name instead.
+
+### Dependency updates
+
+Mend Renovate opens dependency update PRs from [`renovate.json`](renovate.json). It extends `config:recommended`, waits 5 days after a release before proposing it (`minimumReleaseAge`), and keeps a Dependency Dashboard issue. It runs before 6am UTC on Mondays. Minor and patch updates for npm, GitHub Actions, and mise tools each arrive as one grouped PR. Major updates get their own PRs. Toolchain pins move together instead. A "Node toolchain" PR updates Node in `mise.toml`, `engines.node`, and the workflow `node-version` inputs. A "pnpm toolchain" PR updates pnpm in `mise.toml`, `packageManager`, and the workflow `pnpm/action-setup` `version` inputs. A major Node or pnpm bump gets its own toolchain PR. Renovate commits use the `chore(deps)` prefix, not `fix(deps)`, so the regression-test check does not apply to them.
+
+Dependabot version updates are off, because `.github/dependabot.yml` was removed. GitHub's read-only Dependabot security alerts stay enabled. Dependabot security updates are a repository setting, not a file in this repository, and this change does not touch them.
 
 ## Merge gate
 
