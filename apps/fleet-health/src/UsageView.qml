@@ -516,10 +516,10 @@ Item {
         }
     }
 
-    ScrollView {
+    PageScrollView {
         id: scroll
+        objectName: "usageScroll"
         anchors.fill: parent
-        clip: true
         contentWidth: availableWidth
 
         ColumnLayout {

@@ -5,7 +5,7 @@ import QtQuick.Layouts
 // Draws one fleet map (the JSON from `tracefleet-health fleet --json` or the
 // `fleet` field of a replay). It only lays out what the engine already
 // decided, so the board, the terminal and this view agree on every state.
-ScrollView {
+PageScrollView {
     id: root
 
     property var map: null
@@ -17,6 +17,13 @@ ScrollView {
     readonly property var sessions: loaded && map.sessions && map.sessions.active ? map.sessions.active : []
     readonly property var activity: loaded && map.activity ? map.activity : []
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+    // Row columns are sized from the widest value they can show, so every row lines up and a refresh never moves them.
+    readonly property var tabular: ({ "tnum": 1 })
+    readonly property int stampWidth: Math.ceil(stampProbe.implicitWidth)
+    readonly property int callsWidth: Math.ceil(callsProbe.implicitWidth)
+    readonly property int outcomeWidth: Math.ceil(Math.max(okProbe.implicitWidth, failedProbe.implicitWidth))
+    readonly property int durationWidth: Math.ceil(durationProbe.implicitWidth)
+    readonly property int canaryWidth: Math.ceil(canaryProbe.implicitWidth)
 
     function orDash(value) {
         return value === null || value === undefined || value === "" ? "\u2013" : "" + value
@@ -52,17 +59,22 @@ ScrollView {
         return theme.secondary
     }
 
-    clip: true
     contentWidth: availableWidth
-    // The vertical scroll bar draws over the content, so keep the content clear of it while it scrolls.
-    readonly property real scrollBarGutter: contentHeight > availableHeight ? effectiveScrollBarWidth : 0
-    leftPadding: rightToLeft ? scrollBarGutter : 0
-    rightPadding: rightToLeft ? 0 : scrollBarGutter
 
     ColumnLayout {
         id: column
         width: root.availableWidth
         spacing: 14
+
+        Item {
+            visible: false
+            Label { id: stampProbe; font.features: root.tabular; text: root.stamp(new Date(2099, 11, 17, 12, 59, 59).getTime()) }
+            Label { id: callsProbe; font.features: root.tabular; text: root.callsText(8888) }
+            Label { id: okProbe; font.bold: true; text: qsTr("OK") }
+            Label { id: failedProbe; font.bold: true; text: qsTr("Failed") }
+            Label { id: durationProbe; font.features: root.tabular; text: root.seconds(9999900) }
+            Label { id: canaryProbe; text: qsTr("canary") }
+        }
 
         Label {
             objectName: "fleetSummary"
@@ -270,11 +282,19 @@ ScrollView {
                 }
                 Label {
                     objectName: "fleetSessionStarted"
+                    Layout.preferredWidth: root.stampWidth
+                    horizontalAlignment: Text.AlignRight
+                    font.features: root.tabular
+                    elide: Text.ElideRight
                     text: root.stamp(sessionRow.modelData.startMs)
                     color: theme.secondary
                 }
                 Label {
                     objectName: "fleetSessionCalls"
+                    Layout.preferredWidth: root.callsWidth
+                    horizontalAlignment: Text.AlignRight
+                    font.features: root.tabular
+                    elide: Text.ElideRight
                     text: root.callsText(sessionRow.modelData.callCount)
                     color: theme.secondary
                 }
@@ -311,7 +331,9 @@ ScrollView {
 
                 Label {
                     objectName: "fleetActivityTime"
-                    Layout.preferredWidth: 140
+                    Layout.preferredWidth: root.stampWidth
+                    font.features: root.tabular
+                    elide: Text.ElideRight
                     text: root.stamp(activityRow.modelData.atMs)
                     color: theme.secondary
                 }
@@ -324,20 +346,30 @@ ScrollView {
                 }
                 Label {
                     objectName: "fleetActivityOutcome"
+                    Layout.preferredWidth: root.outcomeWidth
                     text: activityRow.modelData.ok ? qsTr("OK") : qsTr("Failed")
                     font.bold: true
                     color: activityRow.modelData.ok ? theme.statusInk("normal") : theme.statusInk("failing")
                 }
                 Label {
                     objectName: "fleetActivityDuration"
+                    Layout.preferredWidth: root.durationWidth
+                    horizontalAlignment: Text.AlignRight
+                    font.features: root.tabular
+                    elide: Text.ElideRight
                     text: root.seconds(activityRow.modelData.durationMs)
                     color: theme.secondary
                 }
-                Label {
-                    objectName: "fleetActivityCanary"
-                    visible: activityRow.modelData.canary === true
-                    text: qsTr("canary")
-                    color: theme.secondary
+                Item {
+                    Layout.preferredWidth: root.canaryWidth
+                    implicitHeight: canary.implicitHeight
+                    Label {
+                        id: canary
+                        objectName: "fleetActivityCanary"
+                        visible: activityRow.modelData.canary === true
+                        text: qsTr("canary")
+                        color: theme.secondary
+                    }
                 }
             }
         }

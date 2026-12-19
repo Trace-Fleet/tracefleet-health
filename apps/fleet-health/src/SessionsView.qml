@@ -170,10 +170,9 @@ Item {
         text: "12/17/2099, 12:59:59 PM"
     }
 
-    ScrollView {
+    PageScrollView {
         id: scroll
         anchors.fill: parent
-        clip: true
         objectName: "sessionScroll"
         contentWidth: root.tableWidth
 

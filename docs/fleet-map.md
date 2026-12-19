@@ -61,8 +61,10 @@ Replay with no calls at all prints `Replay: no recorded calls yet.` in text mode
 
 The Fleet Health window has two tabs next to Board, Usage and Sessions.
 
-- **Fleet** (`F`) shows the same map as `fleet --json`, with the window picker. Refresh (Space) reads it again. The six metrics on each provider card (calls, error rate, typical reply, slow replies, sessions, last seen) sit in equal columns, so they line up from card to card. The tab uses the same 24 px page frame as the tab bar and the Board. When the map is taller than the window, its content stops where the scroll bar starts.
+- **Fleet** (`F`) shows the same map as `fleet --json`, with the window picker. Refresh (Space) reads it again. The six metrics on each provider card (calls, error rate, typical reply, slow replies, sessions, last seen) sit in equal columns, so they line up from card to card. The tab uses the same 24 px page frame as the tab bar and every other tab. When the map is taller than the window, its content stops where the scroll bar starts. The same is true of every tab.
 - **Replay** (`R`) scrubs the history. Use the slider, Earlier and Later, or the Left and Right arrow keys. **Live** returns to the end of the range, and it then follows new calls. The incident picker narrows the range to one snapshot, or **Whole history** widens it again. The window picker sets the window the map compares.
+
+On both tabs, the Recent activity time, outcome (OK or Failed), duration and canary tag sit in fixed columns with tabular figures, and so do a session's started time and call count. Rows line up whatever the values.
 
 Every text on both tabs clears 4.5:1 against its background in the 24 official Omarchy themes and Matte Black. When a read fails, the tab shows the error in place of the map.
 
