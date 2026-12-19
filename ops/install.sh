@@ -447,7 +447,8 @@ assert_valid_toml() {
 
 sync_toml_file() {
   local target="$1" mode="$2" generator="$3"
-  local desired="$WORK/$(basename "$target")"
+  local desired
+  desired="$WORK/$(basename "$target")"
   shift 3
   "$generator" "$@" >"$desired"
   if [[ -s "$desired" ]]; then
@@ -553,7 +554,8 @@ CHANGED=()
 
 sync_file() {
   local target="$1" mode="$2" generator="$3"
-  local desired="$WORK/$(basename "$target")"
+  local desired
+  desired="$WORK/$(basename "$target")"
   shift 3
   "$generator" "$@" >"$desired"
   if [[ -f "$target" ]] && cmp -s "$target" "$desired"; then

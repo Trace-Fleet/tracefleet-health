@@ -171,3 +171,6 @@ ops/observability/**/plugins/
 
 # Noodle runtime state
 .noodle/
+
+# Per-developer Claude Code hooks, copied from .claude/settings.local.example.json
+.claude/settings.local.json

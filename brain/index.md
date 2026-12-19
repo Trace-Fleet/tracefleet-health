@@ -21,6 +21,7 @@
 - [[codebase/provider-card-states]]
 - [[codebase/provider-routing]]
 - [[codebase/replay-scrubber]]
+- [[codebase/repo-security-scan]]
 - [[codebase/session-list]]
 - [[codebase/session-timeline]]
 - [[codebase/status-feeds]]
