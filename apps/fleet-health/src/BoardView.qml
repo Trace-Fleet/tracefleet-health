@@ -21,6 +21,8 @@ Item {
         return metrics.severity[key]
     }
 
+    TaskComposer { id: taskComposer }
+
     component ProviderMark: Item {
         id: mark
         property string iconId: ""
@@ -424,7 +426,8 @@ Item {
                                 }
                             }
 
-                            RowLayout {
+                            Flow {
+                                Layout.fillWidth: true
                                 spacing: 8
 
                                 PaletteButton {
@@ -443,6 +446,17 @@ Item {
                                         acceptedButtons: Qt.NoButton
                                         cursorShape: Qt.PointingHandCursor
                                     }
+                                }
+
+                                PaletteButton {
+                                    id: newTask
+                                    objectName: "newTask"
+                                    property string providerId: card.providerId
+                                    visible: backend.canStartTask(card.providerId)
+                                    enabled: backend.taskPhase !== "dispatching" || taskComposer.providerId === card.providerId
+                                    text: qsTr("New T3 task")
+                                    Accessible.name: qsTr("New T3 task on %1").arg(modelData.name || "")
+                                    onClicked: taskComposer.openFor(newTask, card.providerId, modelData.name || "", modelData.role || "")
                                 }
 
                                 PaletteButton {

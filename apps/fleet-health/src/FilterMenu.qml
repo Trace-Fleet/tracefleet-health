@@ -64,6 +64,7 @@ PaletteButton {
     }
 
     text: summary
+    enterPresses: false
     // The same field height as the Material ComboBox the time range still uses.
     implicitHeight: control.Material.textFieldHeight
     onFilterActiveChanged: if (!filterActive) menu.close()

@@ -66,3 +66,21 @@ function headroom(room) {
     const word = level(room.level)
     return word === "" ? quota : word + "  ·  " + quota
 }
+
+function taskProblem(code) {
+    switch (code) {
+    case "noCli":
+        return qsTr("The t3 command was not found. Install T3 Code, then open this again.")
+    case "noData":
+        return qsTr("T3 Code has no data here yet. Open T3 Code, add a project, then open this again.")
+    case "unreadable":
+        return qsTr("T3 Code's project list could not be read. Restart T3 Code, then open this again.")
+    case "noProjects":
+        return qsTr("T3 Code has no active projects. Add one in T3 Code, then open this again.")
+    case "stopped":
+        return qsTr("T3 Code is not running. Start it before you start the task.")
+    case "failed":
+        return qsTr("Could not read T3 projects.")
+    }
+    return ""
+}

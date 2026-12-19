@@ -56,6 +56,13 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList replayIncidents READ replayIncidents NOTIFY replayChanged)
     Q_PROPERTY(int replayCount READ replayCount NOTIFY replayChanged)
     Q_PROPERTY(int replayCursor READ replayCursor NOTIFY replayChanged)
+    // idle, loading, ready, dispatching, started or failed. One task starts at a time.
+    Q_PROPERTY(QString taskPhase READ taskPhase NOTIFY taskChanged)
+    Q_PROPERTY(QVariantList taskProjects READ taskProjects NOTIFY taskChanged)
+    Q_PROPERTY(QVariantMap taskTargets READ taskTargets NOTIFY taskChanged)
+    Q_PROPERTY(QString taskProblem READ taskProblem NOTIFY taskChanged)
+    Q_PROPERTY(QString taskDetail READ taskDetail NOTIFY taskChanged)
+    Q_PROPERTY(QVariantMap taskThread READ taskThread NOTIFY taskChanged)
     Q_PROPERTY(QString iconAssetsDir READ iconAssetsDir CONSTANT)
 
 public:
@@ -106,6 +113,12 @@ public:
     QVariantList replayIncidents() const { return m_replayIncidents; }
     int replayCount() const { return m_replayCount; }
     int replayCursor() const { return m_replayCursor; }
+    QString taskPhase() const { return m_taskPhase; }
+    QVariantList taskProjects() const { return m_taskProjects; }
+    QVariantMap taskTargets() const { return m_taskTargets; }
+    QString taskProblem() const { return m_taskProblem; }
+    QString taskDetail() const { return m_taskDetail; }
+    QVariantMap taskThread() const { return m_taskThread; }
     QString iconAssetsDir() const;
 
     void setPage(const QString &page);
@@ -137,6 +150,12 @@ public:
     Q_INVOKABLE void reloadFleet();
     Q_INVOKABLE void reloadReplay();
     Q_INVOKABLE void setReplayCursor(int cursor);
+    Q_INVOKABLE bool canStartTask(const QString &provider) const;
+    Q_INVOKABLE void loadTaskProjects();
+    Q_INVOKABLE void startTask(const QString &provider, const QString &project, const QString &prompt);
+    Q_INVOKABLE void copyTaskThreadId() const;
+    Q_INVOKABLE void applyTaskProjects(const QByteArray &json);
+    Q_INVOKABLE void applyTaskThread(const QByteArray &json);
     Q_INVOKABLE void applyStatus(const QByteArray &json);
     Q_INVOKABLE void applyUsage(const QByteArray &json);
     Q_INVOKABLE void applySessions(const QByteArray &json);
@@ -156,6 +175,7 @@ signals:
     void mapChanged();
     void fleetChanged();
     void replayChanged();
+    void taskChanged();
 
 private:
     void fail(const QString &error, const QString &detail);
@@ -168,6 +188,8 @@ private:
     void failSessionDetail(const QString &error, const QString &detail);
     void failFleet(const QString &error, const QString &detail);
     void failReplay(const QString &error, const QString &detail);
+    void failTaskProjects(const QString &detail);
+    void failTask(const QString &detail);
     void refreshUsageProviderChoices();
     void refreshSessionsChoices();
 
@@ -178,6 +200,8 @@ private:
     QProcess m_sessionDetailProcess;
     QProcess m_fleetProcess;
     QProcess m_replayProcess;
+    QProcess m_taskProjectsProcess;
+    QProcess m_taskProcess;
     bool m_failedToStart = false;
     bool m_reloadQueued = false;
     bool m_switchFailedToStart = false;
@@ -238,4 +262,10 @@ private:
     int m_replayCount = 0;
     int m_replayCursor = 0;
     int m_replayRequestedCursor = -1;
+    QString m_taskPhase = QStringLiteral("idle");
+    QVariantList m_taskProjects;
+    QVariantMap m_taskTargets;
+    QString m_taskProblem;
+    QString m_taskDetail;
+    QVariantMap m_taskThread;
 };

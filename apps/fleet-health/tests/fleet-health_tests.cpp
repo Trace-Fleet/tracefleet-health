@@ -1,3 +1,5 @@
+#include <QClipboard>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
@@ -342,7 +344,7 @@ QStringList boardContrastProblems(const QString &name, const QByteArray &toml) {
            "refreshButton", "clearPreference", "providerName", "providerSubtitle", "providerPill", "providerSentence",
            "providerLearning", "providerStatus", "providerHint", "providerCalls", "providerErrorRate", "providerMedian",
            "providerSlow", "providerLastSeen", "metricLabel", "providerInitial", "switchProvider",
-           "providerRole", "providerHeadroom", "providerRecommend", "useNext"});
+           "providerRole", "providerHeadroom", "providerRecommend", "useNext", "newTask"});
     QSet<QString> useNextLooks;
     for (auto *button : items(window->contentItem(), "useNext")) {
         if (!onScreen(button, window))
@@ -963,6 +965,130 @@ QStringList filterMenuContrastProblems(const QString &name, const QByteArray &to
     return problems;
 }
 
+
+QByteArray taskProjectsPayload(const QByteArray &problem = "null") {
+    return R"({"projects":[{"id":"p1","title":"tracefleet","path":"/work/tracefleet"},{"id":"p2","title":"recipes","path":"/work/recipes"}],"problem":)"
+        + problem
+        + R"(,"providers":{"anthropic":{"instance":"claudeAgent","model":"claude-opus-5-5"},"openai":{"instance":"codex","model":"gpt-6.3-astra"},"google":{"instance":"antigravity","model":"gemini-4-carbon"},"xai":{"instance":"cursor","model":"default"}}})";
+}
+
+// A health CLI that lists two projects, logs each command line, and keeps the
+// prompt it reads. `launch` is the script's answer to t3-launch.
+QString taskHealth(const QString &directory, const QByteArray &launch) {
+    const QString script = directory + "/health";
+    const QByteArray folder = directory.toUtf8();
+    write(directory + "/projects.json", taskProjectsPayload());
+    write(script, "#!/bin/bash\necho \"$*\" >> '" + folder + "/log'\ncase \"$1\" in\nt3-projects) cat '" + folder
+                      + "/projects.json' ;;\nt3-launch) cat > '" + folder + "/prompt'\n" + launch + " ;;\n*) exit 1 ;;\nesac\n");
+    QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    return script;
+}
+
+QByteArray fileText(const QString &path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+QQuickItem *newTaskButton(QQuickWindow *window, const QString &provider) {
+    for (auto *button : items(window->contentItem(), "newTask"))
+        if (button->property("providerId").toString() == provider)
+            return button;
+    return nullptr;
+}
+
+// Everything in the composer. It is a Popup, so its content hangs off the overlay.
+QQuickItem *composerContent(QQuickWindow *window) {
+    QObject *composer = window->findChild<QObject *>("taskComposer");
+    return composer ? composer->property("contentItem").value<QQuickItem *>() : nullptr;
+}
+
+QQuickItem *composerItem(QQuickWindow *window, const QString &name) {
+    QQuickItem *content = composerContent(window);
+    return content ? item(content, name) : nullptr;
+}
+
+bool composerOpen(QQuickWindow *window) {
+    QObject *composer = window->findChild<QObject *>("taskComposer");
+    return composer && composer->property("visible").toBool();
+}
+
+QString composerText(QQuickWindow *window, const QString &name) {
+    QQuickItem *found = composerItem(window, name);
+    return found && effectivelyVisible(found) ? found->property("text").toString() : QString();
+}
+
+struct UrlCatcher : QObject {
+    Q_OBJECT
+public:
+    QList<QUrl> opened;
+    UrlCatcher() { QDesktopServices::setUrlHandler("http", this, "open"); }
+    ~UrlCatcher() override { QDesktopServices::unsetUrlHandler("http"); }
+public slots:
+    void open(const QUrl &url) { opened << url; }
+};
+
+// Every composer text against the surface behind it, in each state it can show.
+QStringList composerContrastProblems(const QString &name, const QByteArray &toml) {
+    QStringList problems;
+    QTemporaryDir dir;
+    if (!toml.isEmpty() && (!QDir(dir.path()).mkpath("theme") || !write(dir.path() + "/theme/colors.toml", toml)))
+        return {name + " theme file"};
+    RestoreEnv bin("FLEET_HEALTH_BIN", taskHealth(dir.path(), "echo 'No running T3 Code server.' >&2; exit 1").toUtf8());
+    Translator translator(dir.path() + "/language");
+    Theme theme(dir.path());
+    Backend backend;
+    QQmlApplicationEngine engine;
+    QStringList warnings;
+    auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+    if (!window)
+        return {name + " window"};
+    backend.applyStatus(routingStatusPayload());
+    if (!QTest::qWaitFor([&] { return newTaskButton(window, "xai") != nullptr; }))
+        return {name + " has no New T3 task button"};
+    QMetaObject::invokeMethod(newTaskButton(window, "xai"), "clicked");
+    if (!QTest::qWaitFor([&] { return backend.taskPhase() == "ready"; }))
+        return {name + " never listed projects"};
+    settlePopup(window->findChild<QObject *>("taskComposer"));
+
+    const auto check = [&](const QStringList &required) {
+        QTest::qWait(30);
+        const QImage grab = window->grabWindow();
+        QHash<QString, int> roles;
+        collectBoardText(composerContent(window), window, grab, &roles, &problems);
+        requireRoles(roles, required, &problems);
+    };
+    check({"taskTitle", "taskTarget", "taskRole", "taskSafety", "taskProject", "taskProjectPath", "taskPlaceholder", "taskHint",
+           "startTask", "closeTask"});
+
+    composerItem(window, "taskPrompt")->setProperty("text", "Fix the flaky test");
+    backend.startTask("xai", "p1", "Fix the flaky test");
+    if (!QTest::qWaitFor([&] { return backend.taskPhase() == "failed"; }))
+        return {name + " never failed"};
+    check({"taskPrompt", "taskError", "taskDetail"});
+
+    for (const QByteArray problem : {"noCli", "noData", "unreadable", "noProjects", "stopped", "failed"}) {
+        backend.applyTaskProjects(taskProjectsPayload("\"" + problem + "\""));
+        check({"taskProblem"});
+    }
+
+    QObject *menu = composerItem(window, "taskProject")->property("popup").value<QObject *>();
+    QMetaObject::invokeMethod(menu, "open");
+    settlePopup(menu);
+    QTest::qWait(30);
+    const QImage grab = window->grabWindow();
+    QHash<QString, int> roles;
+    collectBoardText(menu->property("contentItem").value<QQuickItem *>(), window, grab, &roles, &problems);
+    requireRoles(roles, {"taskProjectRow"}, &problems);
+    QMetaObject::invokeMethod(menu, "close");
+
+    backend.applyTaskThread(R"({"threadId":"t-1","url":"http://127.0.0.1:3773/e/t-1"})");
+    check({"taskStarted", "taskThreadId", "openTaskThread", "copyTaskThread", "closeTask"});
+    if (!warnings.isEmpty())
+        problems << "qml: " + warnings.join(" | ");
+    if (!problems.isEmpty())
+        problems.prepend(name);
+    return problems;
+}
 } // namespace
 
 class FleetHealthTests : public QObject {
@@ -4627,6 +4753,258 @@ private slots:
             const QJsonObject theme = value.toObject();
             problems += filterMenuContrastProblems(theme.value("name").toString(), omarchyColorsToml(theme));
         }
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+
+    void taskRepliesKeepOnlyKnownTargetsAndLocalLinks() {
+        Backend backend;
+        backend.applyTaskProjects(R"({"projects":[{"id":"p1","title":"Repo","path":"/repo"},{"id":"","title":"x"},{"id":"p3"},7],
+            "problem":null,"providers":{"anthropic":{"instance":"codex","model":"m"},"openai":{"instance":"codex","model":"gpt-6.3-astra"},
+            "xai":{"instance":"cursor"},"mistral":{"instance":"mistral","model":"m"}}})");
+        QCOMPARE(backend.taskPhase(), QString("ready"));
+        QCOMPARE(backend.taskProjects().size(), 1);
+        QCOMPARE(backend.taskTargets().keys(), QStringList{"openai"});
+        QCOMPARE(backend.taskProblem(), QString());
+        backend.applyTaskProjects(R"({"projects":[],"problem":null})");
+        QCOMPARE(backend.taskProblem(), QString("noProjects"));
+        backend.applyTaskProjects("{");
+        QCOMPARE(backend.taskProblem(), QString("failed"));
+
+        const auto urlOf = [&](const QString &url) {
+            backend.applyTaskThread(QJsonDocument(QJsonObject{{"threadId", "t1"}, {"url", url}}).toJson());
+            return backend.taskThread().value("url").toString();
+        };
+        for (const QString &good : {QString("http://127.0.0.1:3773/e/t1"), QString("https://localhost:3773/e/t1"), QString("http://[::1]:3773/e/t1"),
+                                    QString("http://127.0.0.1:3773/e/mcp%3At1")})
+            QCOMPARE(urlOf(good), good);
+        for (const QString &bad : {QString("file:///etc/passwd"), QString("javascript:alert(1)"), QString("http://example.com/e/t1"),
+                                   QString("http://127.0.0.1.example.com/"), QString("http://me@127.0.0.1/"), QString("t3code://x"), QString()})
+            QCOMPARE(urlOf(bad), QString());
+        QCOMPARE(backend.taskPhase(), QString("started"));
+
+        for (const QByteArray &junk : {QByteArray("{"), QByteArray("{}"), QByteArray(R"({"threadId":7})")}) {
+            backend.applyTaskThread(junk);
+            QCOMPARE(backend.taskPhase(), QString("failed"));
+            QVERIFY(!backend.taskDetail().isEmpty());
+        }
+        for (const QString &id : {QString("anthropic"), QString("openai"), QString("google"), QString("xai")})
+            QVERIFY(backend.canStartTask(id));
+        for (const QString &id : {QString(), QString("claudeAgent"), QString("grokbot"), QString("mistral")})
+            QVERIFY(!backend.canStartTask(id));
+    }
+
+    void startTaskSendsThePromptOnStdinAndRefusesBadInput() {
+        QTemporaryDir dir;
+        RestoreEnv bin("FLEET_HEALTH_BIN", taskHealth(dir.path(), "sleep 0.2; echo '{\"threadId\":\"t-1\",\"url\":null}'").toUtf8());
+        Backend backend;
+        backend.startTask("xai", "p1", "too early");
+        QCOMPARE(backend.taskPhase(), QString("idle"));
+        backend.loadTaskProjects();
+        QTRY_COMPARE(backend.taskPhase(), QString("ready"));
+        backend.startTask("mistral", "p1", "hi");
+        backend.startTask("xai", "p9", "hi");
+        backend.startTask("xai", "", "hi");
+        backend.startTask("xai", "p1", " \n\t");
+        QCOMPARE(backend.taskPhase(), QString("ready"));
+
+        const QString prompt = "--wait $(whoami) `id` \"a\" 'b'\nline two; rm -rf x\næøå 🥔";
+        backend.startTask("xai", "p2", prompt);
+        QCOMPARE(backend.taskPhase(), QString("dispatching"));
+        backend.startTask("openai", "p1", "a second click");
+        backend.loadTaskProjects();
+        QTRY_COMPARE(backend.taskPhase(), QString("started"));
+        QCOMPARE(QString::fromUtf8(fileText(dir.filePath("prompt"))), prompt);
+        QCOMPARE(logLines(dir.filePath("log")), QStringList({"t3-projects --json", "t3-launch --provider xai --project=p2 --json"}));
+    }
+
+    void taskFailuresKeepTheirReason() {
+        {
+            RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+            Backend backend;
+            backend.loadTaskProjects();
+            QTRY_COMPARE(backend.taskProblem(), QString("failed"));
+            QVERIFY(!backend.taskDetail().isEmpty());
+        }
+        QTemporaryDir dir;
+        RestoreEnv bin("FLEET_HEALTH_BIN", taskHealth(dir.path(), "echo 'No running T3 Code server.' >&2; exit 1").toUtf8());
+        Backend backend;
+        backend.loadTaskProjects();
+        QTRY_COMPARE(backend.taskPhase(), QString("ready"));
+        backend.startTask("openai", "p1", "hi");
+        QTRY_COMPARE(backend.taskPhase(), QString("failed"));
+        QCOMPARE(backend.taskDetail(), QString("No running T3 Code server."));
+        QCOMPARE(backend.taskProjects().size(), 2);
+    }
+
+    void newTaskComposerWorksFromTheKeyboard() {
+        QTemporaryDir dir;
+        RestoreEnv bin("FLEET_HEALTH_BIN",
+                       taskHealth(dir.path(), "sleep 0.3; echo '{\"threadId\":\"t-42\",\"url\":\"http://127.0.0.1:3773/e/t-42\"}'").toUtf8());
+        QVERIFY(write(dir.path() + "/language", "en\n"));
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        UrlCatcher browser;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.applyStatus(routingStatusPayload());
+        QTRY_COMPARE(items(window->contentItem(), "newTask").size(), 4);
+
+        auto *cardButton = newTaskButton(window, "xai");
+        cardButton->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(composerOpen(window));
+        QTRY_COMPARE(backend.taskPhase(), QString("ready"));
+        QTRY_COMPARE(composerText(window, "taskTitle"), QString("New T3 task on Grok"));
+        QCOMPARE(composerText(window, "taskTarget"), QString("cursor  ·  default"));
+        QCOMPARE(composerText(window, "taskProjectPath"), QString("/work/tracefleet"));
+        QVERIFY(composerText(window, "taskSafety").contains("never messages or interrupts"));
+
+        auto *prompt = composerItem(window, "taskPrompt");
+        auto *submit = composerItem(window, "startTask");
+        QTRY_VERIFY(prompt->hasActiveFocus());
+        QVERIFY(!submit->isEnabled());
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(backend.taskPhase(), QString("ready"));
+        for (const char key : {'q', ' ', 's'})
+            QTest::keyClick(window, key);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTest::keyClick(window, 'b');
+        QCOMPARE(prompt->property("text").toString(), QString("q s\nb"));
+        QCOMPARE(backend.page(), QString("board"));
+        QVERIFY(submit->isEnabled());
+
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(submit->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(composerItem(window, "closeTask")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
+        QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
+        QTRY_VERIFY(prompt->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
+        auto *picker = composerItem(window, "taskProject");
+        QTRY_VERIFY(picker->hasActiveFocus());
+        QObject *menu = picker->property("popup").value<QObject *>();
+        QTest::keyClick(window, Qt::Key_Space);
+        QTRY_VERIFY(menu->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(composerText(window, "taskProjectPath"), QString("/work/recipes"));
+        QTRY_VERIFY(!menu->property("visible").toBool());
+
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!composerOpen(window));
+        QTRY_VERIFY(cardButton->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Space);
+        QTRY_VERIFY(composerOpen(window));
+        QTRY_COMPARE(backend.taskPhase(), QString("ready"));
+        QCOMPARE(prompt->property("text").toString(), QString("q s\nb"));
+
+        QTRY_VERIFY(prompt->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(backend.taskPhase(), QString("dispatching"));
+        QVERIFY(!submit->isEnabled());
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QTRY_VERIFY(!newTaskButton(window, "openai")->isEnabled());
+        QTRY_COMPARE(backend.taskPhase(), QString("started"));
+        QCOMPARE(fileText(dir.filePath("prompt")), QByteArray("q s\nb"));
+        QCOMPARE(composerText(window, "taskThreadId"), QString("Thread ID: t-42"));
+        QCOMPARE(prompt->property("text").toString(), QString());
+
+        QTRY_VERIFY(composerItem(window, "openTaskThread")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(browser.opened, QList<QUrl>{QUrl("http://127.0.0.1:3773/e/t-42")});
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(composerItem(window, "copyTaskThread")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Space);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("t-42"));
+        QCOMPARE(composerText(window, "copyTaskThread"), QString("Copied"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!composerOpen(window));
+
+        QCOMPARE(logLines(dir.filePath("log")),
+                 QStringList({"t3-projects --json", "t3-projects --json", "t3-launch --provider xai --project=p2 --json"}));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void newTaskComposerShowsAResultThatArrivedWhileClosed() {
+        QTemporaryDir dir;
+        RestoreEnv bin("FLEET_HEALTH_BIN", taskHealth(dir.path(), "sleep 0.3; echo 'T3 refused.' >&2; exit 1").toUtf8());
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.applyStatus(routingStatusPayload());
+        QTRY_VERIFY(newTaskButton(window, "openai"));
+        const auto open = [&](const QString &provider) {
+            return QMetaObject::invokeMethod(newTaskButton(window, provider), "clicked");
+        };
+        QVERIFY(open("openai"));
+        QTRY_COMPARE(backend.taskPhase(), QString("ready"));
+        composerItem(window, "taskPrompt")->setProperty("text", "Add a test");
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!composerOpen(window));
+        QTRY_COMPARE(backend.taskPhase(), QString("failed"));
+        QVERIFY(open("openai"));
+        QTRY_COMPARE(composerText(window, "taskDetail"), QString("T3 refused."));
+        QCOMPARE(composerItem(window, "taskPrompt")->property("text").toString(), QString("Add a test"));
+        QVERIFY(composerItem(window, "startTask")->isEnabled());
+
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!composerOpen(window));
+        QVERIFY(open("google"));
+        QTRY_COMPARE(backend.taskPhase(), QString("ready"));
+        QCOMPARE(composerText(window, "taskTarget"), QString("antigravity  ·  gemini-4-carbon"));
+        QCOMPARE(composerText(window, "taskError"), QString());
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void newTaskComposerFitsTheSmallestWindow() {
+        QTemporaryDir dir;
+        RestoreEnv bin("FLEET_HEALTH_BIN", taskHealth(dir.path(), "printf 'No running T3 Code server. %.0s' {1..22} >&2; exit 1").toUtf8());
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        window->resize(640, 460);
+        backend.applyStatus(routingStatusPayload());
+        QTRY_VERIFY(newTaskButton(window, "xai"));
+        QVERIFY(QMetaObject::invokeMethod(newTaskButton(window, "xai"), "clicked"));
+        QTRY_COMPARE(backend.taskPhase(), QString("ready"));
+        backend.applyTaskProjects(taskProjectsPayload("\"stopped\""));
+        backend.startTask("xai", "p1", "hi");
+        QTRY_COMPARE(backend.taskPhase(), QString("failed"));
+        QTest::qWait(100);
+        auto *content = composerContent(window);
+        for (const QString &name : {QString("taskTitle"), QString("taskPrompt"), QString("taskError"), QString("startTask"), QString("closeTask")}) {
+            auto *found = composerItem(window, name);
+            const QRectF box = found->mapRectToItem(content, QRectF(0, 0, found->width(), found->height()));
+            QVERIFY2(box.top() >= -0.5 && box.bottom() <= content->height() + 0.5, qPrintable(QString("%1 leaves the composer: %2 to %3 of %4").arg(name).arg(box.top()).arg(box.bottom()).arg(content->height())));
+        }
+        QVERIFY(composerItem(window, "taskPrompt")->height() >= 40);
+    }
+
+    void newTaskComposerTextReadsOnEveryOmarchyTheme() {
+        QStringList problems = composerContrastProblems("fallback", {});
+        problems += composerContrastProblems("matte-black", "mode = \"dark\"\naccent = \"#e68e0d\"\nforeground = \"#bebebe\"\n"
+                                                            "background = \"#121212\"\nselection_background = \"#515151\"\n"
+                                                            "color1 = \"#D35F5F\"\ncolor2 = \"#FFC107\"\ncolor3 = \"#b91c1c\"\n"
+                                                            "color7 = \"#bebebe\"\ncolor8 = \"#8a8a8d\"\n");
+        QFile fixture(QFINDTESTDATA("../../omarchy-plugin/test/fixtures/omarchy-themes.json"));
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        const QJsonArray official = QJsonDocument::fromJson(fixture.readAll()).array();
+        QCOMPARE(official.size(), 24);
+        for (const QJsonValue &value : official)
+            problems += composerContrastProblems("official " + value.toObject().value("name").toString(), omarchyColorsToml(value.toObject()));
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 };
