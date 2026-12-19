@@ -2,11 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { historyPath } from "../src/preferred-provider.js";
+import { runSwitch } from "../src/switch-command.js";
 
 const MAIN = fileURLToPath(new URL("../src/main.js", import.meta.url));
 const run = promisify(execFile);
@@ -43,11 +44,26 @@ async function writeStore(storePath, calls) {
   await writeFile(storePath, calls.map((call) => JSON.stringify(call)).join("\n") + "\n");
 }
 
+function xdgState(storePath) {
+  return join(dirname(storePath), "xdg");
+}
+
+function idle(provider, model) {
+  return Array.from({ length: 5 }, (_, i) => apiCall(2 * 86_400 + i * 60, { provider, model }));
+}
+
+async function writeQuota({ storePath }, id, percent) {
+  const dir = join(xdgState(storePath), "omarchy", "agents", "usage");
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, `${id}.json`), JSON.stringify({ id, limits: [{ label: "Weekly (7-day)", percent, resetsAt: "" }] }));
+}
+
 function envFor({ storePath, preferencePath }) {
   return {
     ...process.env,
     TRACEFLEET_HEALTH_STORE: storePath,
     TRACEFLEET_PREFERRED_PROVIDER_FILE: preferencePath,
+    XDG_STATE_HOME: xdgState(storePath),
     TZ: "UTC",
   };
 }
@@ -107,6 +123,58 @@ test("switch refuses amber, red, learning, and not-reporting targets", async () 
     assert.match(error.stderr, /Cannot switch to Claude: it is not reporting/);
     return true;
   });
+  await assert.rejects(readFile(paths.preferencePath, "utf8"));
+});
+
+test("switch --to takes an idle target with calls this week and headroom, and writes the same file and history", async () => {
+  const paths = await fixture();
+  await writeStore(paths.storePath, idle("xai", "grok-5"));
+  await writeQuota(paths, "grok", 0.36);
+  const printed = JSON.parse(await switchCmd(paths, ["--to", "xai", "--source", "fleet-health-app", "--reason", "Picked with Use next."]));
+  const { setAt, ...rest } = printed;
+  assert.deepEqual(rest, { version: 1, provider: "xai", from: null, source: "fleet-health-app", reason: "Picked with Use next." });
+  assert.deepEqual(JSON.parse(await readFile(paths.preferencePath, "utf8")), printed);
+  assert.deepEqual(JSON.parse(await readFile(historyPath(paths.preferencePath), "utf8")), { ...printed, action: "switch" });
+  const mode = async (path) => (await stat(path)).mode & 0o777;
+  assert.equal(await mode(paths.preferencePath), 0o600);
+  assert.equal(await mode(historyPath(paths.preferencePath)), 0o600);
+  assert.equal(await mode(dirname(paths.preferencePath)), 0o700);
+  assert.equal(JSON.parse(await switchCmd(paths, ["--show"])).provider, "xai");
+});
+
+test("switch --to takes an idle target whose quota is not reported", async () => {
+  const paths = await fixture();
+  await writeStore(paths.storePath, idle("google", "gemini-4-neon"));
+  assert.equal(JSON.parse(await switchCmd(paths, ["--to", "google"])).provider, "google");
+});
+
+test("switch refuses an idle target without headroom", async () => {
+  const paths = await fixture();
+  await writeStore(paths.storePath, idle("xai", "grok-5"));
+  await writeQuota(paths, "grok", 0.88);
+  await assert.rejects(switchCmd(paths, ["--to", "xai"]), (error) => {
+    assert.match(error.stderr, /Cannot switch to Grok: it is idle with only 12% of its weekly quota left\./);
+    return true;
+  });
+  await assert.rejects(readFile(paths.preferencePath, "utf8"));
+});
+
+test("switch takes a normal target whatever its quota says", async () => {
+  const paths = await fixture();
+  await writeStore(paths.storePath, healthy("xai", "grok-5"));
+  await writeQuota(paths, "grok", 0.95);
+  assert.equal(JSON.parse(await switchCmd(paths, ["--to", "xai"])).provider, "xai");
+});
+
+test("switch refuses idle cards without 7-day calls, learning cards and demo panels", async () => {
+  const paths = await fixture();
+  const attempt = (view) =>
+    runSwitch(["--to", "xai"], { env: envFor(paths), home: paths.dir, loadPanel: async () => ({ demo: false, ...view }) });
+  const card = (state, weekCalls) => ({ providers: [{ id: "xai", state, weekCalls }] });
+  await assert.rejects(attempt(card("idle", 0)), /Cannot switch to Grok: it is idle/);
+  await assert.rejects(attempt(card("learning", 0)), /Cannot switch to Grok: it is still learning/);
+  await assert.rejects(attempt(card("notReporting", 0)), /Cannot switch to Grok: it is not reporting/);
+  await assert.rejects(attempt({ ...card("idle", 5), demo: true }), /Cannot switch while demo data is showing/);
   await assert.rejects(readFile(paths.preferencePath, "utf8"));
 });
 

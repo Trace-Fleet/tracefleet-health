@@ -312,7 +312,7 @@ QStringList boardContrastProblems(const QString &name, const QByteArray &toml) {
     auto *window = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window)
         return {name + " window"};
-    window->resize(960, 1500);
+    window->resize(960, 1700);
     if (!QTest::qWaitForWindowExposed(window))
         return {name + " not exposed"};
 
@@ -328,11 +328,11 @@ QStringList boardContrastProblems(const QString &name, const QByteArray &toml) {
         "summary":"1 of 4 providers failing, 1 slower than usual",
         "preference":{"version":1,"provider":"anthropic","from":"openai","reason":"Codex is failing."},
         "providers":[
-            {"id":"openai","name":"Codex","state":"failing","pill":"Failing","maker":"OpenAI","model":"gpt-5.5","sentence":"All 3 calls failed.","hint":"Claude is working normally.","status":"OpenAI status: degraded since 8:05.","metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now","severity":{"errorRate":"urgent","slow":null}},"switchTo":[{"id":"anthropic","name":"Claude"}]},
-            {"id":"xai","name":"Grok","state":"slower","pill":"Slower than usual","sentence":"Slow replies take 2.1 s, normally 1.0 s.","metrics":{"calls":5,"errorRate":"0%","median":"2.1 s","slow":"2.1 s","lastSeen":"just now","severity":{"errorRate":null,"slow":"warning"}},"switchTo":[{"id":"anthropic","name":"Claude"}]},
+            {"id":"openai","name":"Codex","state":"failing","pill":"Failing","maker":"OpenAI","model":"gpt-5.5","sentence":"All 3 calls failed.","hint":"Claude is working normally.","status":"OpenAI status: degraded since 8:05.","metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now","severity":{"errorRate":"urgent","slow":null}},"role":"implementation & tests","useNext":false,"headroom":{"level":"degraded","quota":{"window":"weekly","leftPercent":60,"stale":false}},"switchTo":[{"id":"anthropic","name":"Claude"}]},
+            {"id":"xai","name":"Grok","state":"slower","pill":"Slower than usual","sentence":"Slow replies take 2.1 s, normally 1.0 s.","metrics":{"calls":5,"errorRate":"0%","median":"2.1 s","slow":"2.1 s","lastSeen":"just now","severity":{"errorRate":null,"slow":"warning"}},"role":"security & review","useNext":false,"headroom":{"level":"degraded","quota":null},"recommend":{"id":"anthropic","name":"Claude","headroom":{"level":"low","quota":{"window":"weekly","leftPercent":12,"stale":false}},"reason":"Grok is slower than usual."},"switchTo":[{"id":"anthropic","name":"Claude"}]},
             {"id":"google","name":"Gemini","state":"learning","pill":"Still learning","sentence":"Replies take 0.9 s.","learning":{"text":"Seen 4 of 20 successful calls"},"metrics":{"calls":4,"errorRate":"0%","median":"0.9 s","slow":"0.9 s","lastSeen":null}},
-            {"id":"anthropic","name":"Claude","state":"normal","pill":"Normal","sentence":"Replies take 1.0 s, normally 1.0 s.","metrics":{"calls":10,"errorRate":"0%","median":"1.0 s","slow":"1.0 s","lastSeen":"just now"}},
-            {"id":"mistral","name":"Mistral","maker":"Mistral","state":"idle","pill":"Idle","sentence":"No calls in the last 15 minutes.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":"2 d ago"}},
+            {"id":"anthropic","name":"Claude","state":"normal","pill":"Normal","sentence":"Replies take 1.0 s, normally 1.0 s.","metrics":{"calls":10,"errorRate":"0%","median":"1.0 s","slow":"1.0 s","lastSeen":"just now"},"role":"UI & architecture","useNext":true,"headroom":{"level":"low","quota":{"window":"weekly","leftPercent":12,"stale":false}}},
+            {"id":"mistral","name":"Mistral","maker":"Mistral","state":"idle","pill":"Idle","sentence":"No calls in the last 15 minutes.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":"2 d ago"},"useNext":true,"headroom":{"level":"underused","quota":{"window":"monthly","leftPercent":75,"stale":true}}},
             {"id":"cohere","name":"Cohere","maker":"Cohere","state":"notReporting","pill":"Not reporting","sentence":"No calls in the last 7 days.","metrics":{"calls":0,"errorRate":null,"median":null,"slow":null,"lastSeen":null}}
         ]
     })");
@@ -341,7 +341,16 @@ QStringList boardContrastProblems(const QString &name, const QByteArray &toml) {
     check({"summary", "preference", "window15m", "window1h", "window1d", "boardTab", "usageTab", "sessionsTab",
            "refreshButton", "clearPreference", "providerName", "providerSubtitle", "providerPill", "providerSentence",
            "providerLearning", "providerStatus", "providerHint", "providerCalls", "providerErrorRate", "providerMedian",
-           "providerSlow", "providerLastSeen", "metricLabel", "providerInitial", "switchProvider"});
+           "providerSlow", "providerLastSeen", "metricLabel", "providerInitial", "switchProvider",
+           "providerRole", "providerHeadroom", "providerRecommend", "useNext"});
+    QSet<QString> useNextLooks;
+    for (auto *button : items(window->contentItem(), "useNext")) {
+        if (!onScreen(button, window))
+            problems << name + " a Use next button is off screen, so its contrast went unchecked";
+        useNextLooks << (button->property("accented").toBool() ? "selected" : button->isEnabled() ? "ready" : "blocked");
+    }
+    if (useNextLooks != QSet<QString>{"selected", "ready", "blocked"})
+        problems << name + " does not show Use next selected, ready and blocked";
     for (const QString &label : {QString("Calls"), QString("Error rate"), QString("Typical reply"), QString("Slow replies"),
                                   QString("Last seen")}) {
         bool found = false;
@@ -466,6 +475,27 @@ QByteArray fleetPayload() {
              "durationMs":1200,"ttftMs":null,"canary":false},
             {"atMs":1786014050000,"provider":"anthropic","providerName":"Claude","model":"claude-haiku-5-5","ok":true,
              "durationMs":null,"ttftMs":null,"canary":true}
+        ]
+    })";
+}
+
+// Codex is failing, Claude is near its quota, Grok is idle with room and Gemini is silent.
+QByteArray routingStatusPayload() {
+    return R"({
+        "summary":"1 of 4 providers failing",
+        "providers":[
+            {"id":"openai","name":"Codex","maker":"OpenAI","state":"failing","pill":"Failing","sentence":"All 3 calls failed.","hint":"Claude is working normally.","role":"implementation & tests","useNext":false,
+             "headroom":{"level":"degraded","quota":{"window":"session","usedPercent":40,"leftPercent":60,"stale":false}},
+             "recommend":{"id":"xai","name":"Grok","reason":"Codex is failing; Grok is idle.","headroom":{"level":"underused","quota":{"window":"monthly","usedPercent":25,"leftPercent":75,"stale":true}}},
+             "switchTo":[{"id":"anthropic","name":"Claude"}]},
+            {"id":"anthropic","name":"Claude","maker":"Anthropic","state":"normal","pill":"Normal","sentence":"No failures.","role":"UI & architecture","useNext":true,
+             "headroom":{"level":"low","quota":{"window":"weekly","usedPercent":88,"leftPercent":12,"stale":false}},
+             "recommend":{"id":"xai","name":"Grok","reason":"Claude has 12% of its weekly quota left; Grok is idle.","headroom":{"level":"underused","quota":{"window":"monthly","usedPercent":25,"leftPercent":75,"stale":true}}},
+             "switchTo":[]},
+            {"id":"xai","name":"Grok","maker":"xAI","state":"idle","pill":"Idle","sentence":"No calls in the last 15 minutes.","role":"security & review","useNext":true,
+             "headroom":{"level":"underused","quota":{"window":"monthly","usedPercent":25,"leftPercent":75,"stale":true}},"recommend":null,"switchTo":[]},
+            {"id":"google","name":"Gemini","maker":"Google","state":"notReporting","pill":"Not reporting","sentence":"No calls in the last 7 days.","role":"large-context research","useNext":false,
+             "headroom":{"level":"unknown","quota":null},"recommend":null,"switchTo":[]}
         ]
     })";
 }
@@ -711,6 +741,21 @@ QQuickWindow *showMain(QQmlApplicationEngine *engine, Translator *translator, Th
     window->requestActivate();
     QTest::qWaitForWindowActive(window);
     return window;
+}
+
+QStringList shownTexts(QQuickWindow *window, const QString &name) {
+    QStringList texts;
+    for (auto *found : items(window->contentItem(), name))
+        if (effectivelyVisible(found))
+            texts << found->property("text").toString();
+    return texts;
+}
+
+QQuickItem *useNextButton(QQuickWindow *window, const QString &provider) {
+    for (auto *button : items(window->contentItem(), "useNext"))
+        if (button->property("providerId").toString() == provider)
+            return button;
+    return nullptr;
 }
 
 QPoint centerOf(QQuickItem *item) {
@@ -1963,6 +2008,171 @@ private slots:
         QCOMPARE(fleetPills, QStringList({"Inaktiv", "Rapporterer ikke"}));
     }
 
+    void cardsShowHeadroomRoleAndRecommendation() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/language", "en\n"));
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+
+        backend.applyStatus(routingStatusPayload());
+        QTRY_COMPARE(items(window->contentItem(), "providerCard").size(), 4);
+        QCOMPARE(shownTexts(window, "providerRole"),
+                 QStringList({"Best for implementation & tests", "Best for UI & architecture", "Best for security & review",
+                              "Best for large-context research"}));
+        QCOMPARE(shownTexts(window, "providerHeadroom"),
+                 QStringList({"Avoid for now  ·  60% of session quota left", "Near quota  ·  12% of weekly quota left",
+                              "Underused  ·  75% of monthly quota left (last known)", "Quota not reported"}));
+        const QString advice = "Recommended: switch to Grok (Underused  ·  75% of monthly quota left (last known))";
+        QCOMPARE(shownTexts(window, "providerRecommend"), QStringList({advice, advice}));
+        QCOMPARE(shownTexts(window, "providerHint"), QStringList());
+        QCOMPARE(items(window->contentItem(), "providerHeadroom").at(1)->property("color").value<QColor>(),
+                 theme.severityInk("warning"));
+        QStringList ready;
+        for (auto *button : items(window->contentItem(), "useNext"))
+            if (button->isEnabled())
+                ready << button->property("providerId").toString();
+        QCOMPARE(ready, QStringList({"anthropic", "xai"}));
+
+        backend.applyStatus(idleStatusPayload());
+        QTRY_COMPARE(items(window->contentItem(), "providerCard").size(), 2);
+        QCOMPARE(shownTexts(window, "providerHeadroom") + shownTexts(window, "providerRole"), QStringList());
+        QVERIFY(!useNextButton(window, "openai")->isEnabled());
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void routingCuesAreTranslated() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/language", "da\n"));
+        Translator translator(dir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+
+        backend.applyStatus(routingStatusPayload());
+        QTRY_COMPARE(items(window->contentItem(), "providerCard").size(), 4);
+        QCOMPARE(shownTexts(window, "providerRole"),
+                 QStringList({"Bedst til implementering og test", "Bedst til UI og arkitektur", "Bedst til sikkerhed og review",
+                              "Bedst til research med stor kontekst"}));
+        QCOMPARE(shownTexts(window, "providerHeadroom"),
+                 QStringList({"Undgå indtil videre  ·  60% af sessionskvoten tilbage", "Tæt på kvoten  ·  12% af ugekvoten tilbage",
+                              "Underudnyttet  ·  75% af månedskvoten tilbage (senest kendt)", "Kvote ikke rapporteret"}));
+        QCOMPARE(shownTexts(window, "providerRecommend").value(0),
+                 QString("Anbefalet: skift til Grok (Underudnyttet  ·  75% af månedskvoten tilbage (senest kendt))"));
+        QCOMPARE(useNextButton(window, "xai")->property("text").toString(), QString("Brug som næste"));
+    }
+
+    void useNextWritesThePreferenceInOneClick() {
+        const QString node = QStandardPaths::findExecutable("node");
+        QVERIFY2(!node.isEmpty(), "this test runs the real CLI, so it needs node on PATH");
+        const QString cli = QFileInfo(QFINDTESTDATA("../../../packages/health/src/main.js")).absoluteFilePath();
+        QTemporaryDir dir;
+        const QString state = dir.path() + "/state";
+        const QString preferencePath = state + "/tracefleet/preferred-provider.json";
+        RestoreEnv home("HOME", dir.path().toUtf8());
+        RestoreEnv xdg("XDG_STATE_HOME", state.toUtf8());
+        RestoreEnv store("TRACEFLEET_HEALTH_STORE", (dir.path() + "/calls.jsonl").toUtf8());
+        RestoreEnv preference("TRACEFLEET_PREFERRED_PROVIDER_FILE", preferencePath.toUtf8());
+        const QString script = dir.filePath("health");
+        QVERIFY(write(script, "#!/bin/bash\nexec '" + node.toUtf8() + "' '" + cli.toUtf8() + "' \"$@\"\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        RestoreEnv bin("FLEET_HEALTH_BIN", script.toUtf8());
+        QByteArray calls;
+        for (int i = 0; i < 5; ++i)
+            calls += QJsonDocument(QJsonObject{{"source", "grok"}, {"provider", "xai"}, {"model", "grok-5"}, {"ok", true},
+                                               {"at", QDateTime::currentDateTimeUtc().addDays(-2).addSecs(i).toString(Qt::ISODateWithMs)},
+                                               {"durationMs", 900}}).toJson(QJsonDocument::Compact) + "\n";
+        QVERIFY(write(dir.path() + "/calls.jsonl", calls));
+        QVERIFY(QDir().mkpath(state + "/omarchy/agents/usage"));
+        QVERIFY(write(state + "/omarchy/agents/usage/grok.json",
+                      R"({"id":"grok","limits":[{"label":"Weekly","percent":0.36,"resetsAt":""}]})"));
+
+        QVERIFY(write(dir.path() + "/language", "en\n"));
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        window->resize(960, 1500);
+        backend.reload();
+        QTRY_COMPARE_WITH_TIMEOUT(items(window->contentItem(), "providerCard").size(), 4, 15000);
+        QTRY_VERIFY(useNextButton(window, "xai") && useNextButton(window, "xai")->width() > 1);
+        QTest::qWait(100);
+        QVERIFY(shownTexts(window, "providerHeadroom").contains("Underused  ·  64% of weekly quota left"));
+        auto *button = useNextButton(window, "xai");
+        QVERIFY(button->isEnabled());
+        QCOMPARE(button->property("text").toString(), QString("Use next"));
+        QVERIFY(!QFile::exists(preferencePath));
+
+        // The offscreen platform turns hover effects off, so ask for them.
+        QVERIFY(button->setProperty("hoverEnabled", true));
+        QTest::mouseMove(window, centerOf(button));
+        QTRY_COMPARE(window->cursor().shape(), Qt::PointingHandCursor);
+        QTRY_COMPARE(button->property("edge").toInt(), 2);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerOf(button));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(preferencePath), 15000);
+        const QJsonObject written = readCatalog(preferencePath);
+        QCOMPARE(written.keys(), QStringList({"from", "provider", "reason", "setAt", "source", "version"}));
+        QCOMPARE(written.value("version").toInt(), 1);
+        QCOMPARE(written.value("provider").toString(), QString("xai"));
+        QVERIFY(written.value("from").isNull());
+        QCOMPARE(written.value("source").toString(), QString("fleet-health-app"));
+        QCOMPARE(QFile::permissions(preferencePath) & (QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther | QFile::WriteOther),
+                 QFile::Permissions());
+
+        QTRY_VERIFY_WITH_TIMEOUT(useNextButton(window, "xai") && useNextButton(window, "xai")->property("accented").toBool(), 15000);
+        button = useNextButton(window, "xai");
+        QCOMPARE(button->property("text").toString(), QString("✓ Next up"));
+        QCOMPARE(button->property("fill").value<QColor>(), theme.controlFill(true));
+        QCOMPARE(button->property("ink").value<QColor>(), theme.controlInk(true));
+        QCOMPARE(shownTexts(window, "useNext").count("✓ Next up"), 1);
+        QCOMPARE(shownTexts(window, "useNext").count("Use next"), 3);
+        QCOMPARE(backend.preferenceError(), QString());
+        QCOMPARE(lines(state + "/tracefleet/provider-switches.jsonl"), 1);
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void useNextAnswersTheKeyboardAndSwitchFollowsTheRecommendation() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("health");
+        const QString log = dir.filePath("log");
+        QVERIFY(write(script, "#!/bin/bash\n[ \"$1\" = switch ] && echo \"$*\" >> '" + log.toUtf8() + "'\nexit 1\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        RestoreEnv bin("FLEET_HEALTH_BIN", script.toUtf8());
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.applyStatus(routingStatusPayload());
+        QTRY_COMPARE(items(window->contentItem(), "providerCard").size(), 4);
+
+        auto *button = useNextButton(window, "xai");
+        button->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_COMPARE(button->property("edge").toInt(), 2);
+        QTest::keyClick(window, Qt::Key_Space);
+        QTRY_COMPARE(logLines(log).value(0),
+                     QString("switch --to xai --source fleet-health-app --reason Picked with Use next. --window 15m"));
+
+        QVERIFY(QMetaObject::invokeMethod(item(window->contentItem(), "switchProvider"), "clicked"));
+        QTRY_COMPARE(shownTexts(window, "confirmSwitchLabel"), QStringList({"Confirm switch to Grok"}));
+        QVERIFY(QMetaObject::invokeMethod(item(window->contentItem(), "confirmSwitch"), "clicked"));
+        QTRY_COMPARE(logLines(log).value(1),
+                     QString("switch --to xai --source fleet-health-app --from openai --reason Codex is failing; Grok is idle. --window 15m"));
+    }
+
     void boardRailFollowsTheLeadingEdge() {
         struct DirectionGuard {
             explicit DirectionGuard(Qt::LayoutDirection direction) { QGuiApplication::setLayoutDirection(direction); }
@@ -2943,6 +3153,14 @@ private slots:
         QStringList problems;
         for (const auto &theme : themes)
             problems += boardContrastProblems(theme.first, theme.second);
+        QFile fixture(QFINDTESTDATA("../../omarchy-plugin/test/fixtures/omarchy-themes.json"));
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        const QJsonArray official = QJsonDocument::fromJson(fixture.readAll()).array();
+        QCOMPARE(official.size(), 24);
+        for (const QJsonValue &value : official) {
+            const QJsonObject theme = value.toObject();
+            problems += boardContrastProblems("official " + theme.value("name").toString(), omarchyColorsToml(theme));
+        }
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 

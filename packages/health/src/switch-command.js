@@ -3,6 +3,8 @@ import { readCalls } from "./store.js";
 import { panel, STATES, WINDOWS } from "./view.js";
 import { PROVIDERS } from "./providers.js";
 import { activeSource } from "./source.js";
+import { blockedReason, canUseNext } from "./routing.js";
+import { reportedLimits } from "./usage.js";
 import {
   PROVIDER_IDS,
   clearPreference,
@@ -52,10 +54,12 @@ function windowOption(args) {
   return value;
 }
 
-export async function currentProviderStates(env, home, window = "15m") {
+export async function currentHealth(env, home, window = "15m") {
   const source = await activeSource(env, home);
-  const healthReport = report(await readCalls(source.storePath), Date.now(), WINDOWS[window].ms);
-  return panel(healthReport, { window, demo: source.demo });
+  const nowMs = Date.now();
+  const healthReport = report(await readCalls(source.storePath), nowMs, WINDOWS[window].ms);
+  const limits = source.demo ? [] : await reportedLimits(env, home, nowMs);
+  return { source, view: panel(healthReport, { window, demo: source.demo, limits }) };
 }
 
 export async function runSwitch(args, { env, home, nowMs = Date.now(), loadPanel } = {}) {
@@ -103,12 +107,12 @@ export async function runSwitch(args, { env, home, nowMs = Date.now(), loadPanel
 
   const sourceState = await activeSource(env, home);
   if (sourceState.demo) throw new Error("Cannot switch while demo data is showing.");
-  const view = loadPanel ? await loadPanel() : await currentProviderStates(env, home, window);
+  const view = loadPanel ? await loadPanel() : (await currentHealth(env, home, window)).view;
   if (view.demo === true) throw new Error("Cannot switch while demo data is showing.");
   const target = view.providers.find((card) => card.id === to);
-  if (!target || target.state !== "normal") {
-    const pill = target ? STATES[target.state].pill : STATES.notReporting.pill;
-    throw new Error(`Cannot switch to ${providerName(to)}: it is ${pill.toLowerCase()}.`);
+  if (!target || !canUseNext(target)) {
+    const why = target ? blockedReason(target, STATES[target.state].phrase) : STATES.notReporting.phrase;
+    throw new Error(`Cannot switch to ${providerName(to)}: it is ${why}.`);
   }
 
   const record = preferenceRecord({

@@ -37,6 +37,7 @@ async function status(storePath, args = []) {
       ...process.env,
       TRACEFLEET_HEALTH_STORE: storePath,
       TRACEFLEET_PREFERRED_PROVIDER_FILE: join(dirname(storePath), "preferred-provider.json"),
+      XDG_STATE_HOME: join(dirname(storePath), "xdg"),
       TZ: "UTC",
     },
   });
@@ -172,4 +173,21 @@ test("an unknown command prints usage and exits 2", async () => {
     assert.match(error.stderr, /^usage: tracefleet-health <command>/);
     return true;
   });
+});
+
+test("status reads Omarchy's quota records into each card, and survives unreadable ones", async () => {
+  const store = await storeWith(Array.from({ length: 25 }, (_, i) => apiCall(3600 + i * 60)));
+  const usage = join(dirname(store), "xdg", "omarchy", "agents", "usage");
+  await mkdir(usage, { recursive: true });
+  await writeFile(join(usage, "claude.json"), JSON.stringify({ id: "claude", limits: [{ label: "Weekly (7-day)", percent: 0.36, resetsAt: "" }] }));
+  await writeFile(join(usage, "grok.json"), "{");
+  const claude = (view) => view.providers.find((card) => card.id === "anthropic");
+  assert.deepEqual(claude(await status(store)).headroom, {
+    level: "underused",
+    quota: { window: "weekly", usedPercent: 36, leftPercent: 64, stale: false },
+  });
+  const broken = await storeWith(Array.from({ length: 25 }, (_, i) => apiCall(3600 + i * 60)));
+  await mkdir(join(dirname(broken), "xdg", "omarchy", "agents"), { recursive: true });
+  await writeFile(join(dirname(broken), "xdg", "omarchy", "agents", "usage"), "not a folder");
+  assert.deepEqual(claude(await status(broken)).headroom, { level: "underused", quota: null });
 });

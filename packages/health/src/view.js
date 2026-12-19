@@ -1,5 +1,6 @@
 import { POLICY } from "./engine.js";
 import { PROVIDERS } from "./providers.js";
+import { byHeadroom, canUseNext, headroom, recommend, tightestQuota } from "./routing.js";
 
 const MINUTE = 60_000;
 
@@ -133,18 +134,20 @@ function detailSeverity(lead, metric) {
   return verdict ? LEVEL_SEVERITY[verdict.level] : null;
 }
 
-function card(provider, { weekCalls, models }, windowWords, nowMs) {
+function card(provider, { weekCalls, models }, { windowWords, nowMs, limits, demo }) {
   const lead = leadModel(models);
   const state = weekCalls === 0 ? "notReporting" : lead.state;
   const others = models.filter((m) => m !== lead && m.current.calls + m.baseline.calls > 0).length;
   const hasPoints = lead !== null && lead.spark.some((point) => point !== null);
+  const routing = { id: provider.id, state, weekCalls, headroom: headroom(state, tightestQuota(limits)) };
   return {
-    id: provider.id,
+    ...routing,
+    useNext: !demo && canUseNext(routing),
     name: provider.name,
     maker: provider.maker,
+    role: provider.role ?? null,
     model: lead === null ? null : lead.model,
     moreModels: others === 0 ? null : `+${plural(others, "model", "models")}`,
-    state,
     pill: STATES[state].pill,
     dot: STATES[state].dot,
     severity: STATES[state].severity,
@@ -183,7 +186,7 @@ function hint(card, cards) {
 function switchTo(card, cards) {
   if (!STATES[card.state].alert) return [];
   const known = new Set(PROVIDERS.map((provider) => provider.id));
-  return cards.filter((c) => c.state === "normal" && c.id !== card.id && known.has(c.id)).map((c) => ({ id: c.id, name: c.name }));
+  return cards.filter((c) => c.state === "normal" && c.id !== card.id && known.has(c.id)).toSorted(byHeadroom).map((c) => ({ id: c.id, name: c.name }));
 }
 
 function summary(cards) {
@@ -239,13 +242,16 @@ export function withProviderStatus(view, feeds) {
   };
 }
 
-export function panel(healthReport, { window, demo = false }) {
+export function panel(healthReport, { window, demo = false, limits = [] }) {
   const byId = new Map(healthReport.providers.map((p) => [p.provider, p]));
   const known = new Set(PROVIDERS.map((p) => p.id));
   const unknown = [...byId.keys()].filter((id) => !known.has(id)).map((id) => ({ id, name: id, maker: id }));
   const windowWords = WINDOWS[window].words;
   const nowMs = Date.parse(healthReport.at);
-  const unsorted = [...PROVIDERS, ...unknown].map((p) => card(p, byId.get(p.id) ?? { weekCalls: 0, models: [] }, windowWords, nowMs));
+  const limitsById = new Map(limits.map((row) => [row.provider, row]));
+  const unsorted = [...PROVIDERS, ...unknown].map((p) =>
+    card(p, byId.get(p.id) ?? { weekCalls: 0, models: [] }, { windowWords, nowMs, limits: limitsById.get(p.id), demo }),
+  );
   const cards = unsorted.toSorted((a, b) => STATES[b.state].rank - STATES[a.state].rank);
   const state = cards.reduce((worst, c) => (STATES[c.state].rank > STATES[worst].rank ? c.state : worst), "notReporting");
   const line = summary(cards);
@@ -260,6 +266,11 @@ export function panel(healthReport, { window, demo = false }) {
     state,
     severity: STATES[state].severity,
     dot: STATES[state].dot,
-    providers: cards.map((c) => ({ ...c, hint: hint(c, cards), switchTo: switchTo(c, cards) })),
+    providers: cards.map((c) => ({
+      ...c,
+      hint: hint(c, cards),
+      switchTo: switchTo(c, cards),
+      recommend: recommend(c, cards, ({ state }) => STATES[state].phrase),
+    })),
   };
 }

@@ -2,6 +2,8 @@
 
 When one provider is struggling and another is working normally, the health panel can ask you to switch. Confirming **Switch** writes a preferred-provider file. [Tracefleet](https://github.com/Trace-Fleet/tracefleet)'s chief-of-staff reads that file. Clearing it returns the chief-of-staff to its normal default.
 
+The Fleet Health Board can also write the file without a struggling provider: **Use next** on a card picks that provider in one click.
+
 The switch is never automatic.
 
 ## File path
@@ -22,10 +24,10 @@ JSON, schema version 1:
 {"version": 1, "provider": "xai", "from": "openai", "setAt": "2026-12-17T20:10:00.000Z", "source": "health-panel", "reason": "Codex is failing; Grok is working normally."}
 ```
 
-- `provider`: the chosen healthy provider id (`anthropic`, `xai`, `openai`, `google`)
-- `from`: the struggling provider id the switch moves away from, or `null`
-- `setAt`: ISO-8601 UTC time the switch was confirmed
-- `source`: who confirmed it, for example `health-panel`, `fleet-health-app`, or `cli`
+- `provider`: the chosen provider id (`anthropic`, `xai`, `openai`, `google`)
+- `from`: the provider id the switch moves away from, or `null`. **Use next** writes `null`
+- `setAt`: ISO-8601 UTC time the provider was chosen
+- `source`: where it was chosen, for example `health-panel`, `fleet-health-app`, or `cli`
 - `reason`: a short plain-text reason
 
 ## Staleness
@@ -44,4 +46,15 @@ tracefleet-health switch --show
 tracefleet-health switch --clear
 ```
 
-`--to` refuses a provider whose card is not Normal in the chosen window (`15m`, `1h`, or `1d`; default `15m`). The health panel passes the window it is showing. `--to` also refuses while `tracefleet-health demo` is showing demo data, so a demo card cannot write a real preference. Switch offers only the known provider ids.
+`--to` judges the target in the chosen window (`15m`, `1h`, or `1d`; default `15m`). The health panel and the Board pass the window they are showing.
+
+| Target's card | Accepted |
+| --- | --- |
+| Normal | Yes, whatever its quota says |
+| Idle, with less than 80% of every reported quota used | Yes |
+| Idle, with 80% or more of a quota used | No |
+| Slower than usual, Failing, Still learning, Not reporting | No |
+
+An idle provider always has calls in the last 7 days; without them it is Not reporting. An idle provider with no reported quota is accepted, because a provider you pay per call has no quota to report. Quotas come from Omarchy's usage files.
+
+`--to` also refuses while `tracefleet-health demo` is showing demo data, so a demo card cannot write a real preference. Switch offers only the known provider ids.

@@ -17,3 +17,52 @@ function pill(state, sent) {
     }
     return sent
 }
+
+function role(sent) {
+    switch (sent) {
+    case "UI & architecture":
+        return qsTr("UI & architecture")
+    case "implementation & tests":
+        return qsTr("implementation & tests")
+    case "security & review":
+        return qsTr("security & review")
+    case "large-context research":
+        return qsTr("large-context research")
+    }
+    return sent
+}
+
+function quotaLeft(window, percent) {
+    switch (window) {
+    case "session":
+        return qsTr("%1% of session quota left").arg(percent)
+    case "weekly":
+        return qsTr("%1% of weekly quota left").arg(percent)
+    case "monthly":
+        return qsTr("%1% of monthly quota left").arg(percent)
+    }
+    return qsTr("Quota not reported")
+}
+
+function level(id) {
+    switch (id) {
+    case "degraded":
+        return qsTr("Avoid for now")
+    case "low":
+        return qsTr("Near quota")
+    case "underused":
+        return qsTr("Underused")
+    case "open":
+        return qsTr("Has headroom")
+    }
+    return ""
+}
+
+function headroom(room) {
+    if (!room || !room.level)
+        return ""
+    const left = quotaLeft(room.window, room.leftPercent)
+    const quota = room.stale ? qsTr("%1 (last known)").arg(left) : left
+    const word = level(room.level)
+    return word === "" ? quota : word + "  ·  " + quota
+}
