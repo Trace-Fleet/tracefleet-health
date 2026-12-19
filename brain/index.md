@@ -25,6 +25,7 @@
 - [[codebase/session-list]]
 - [[codebase/session-timeline]]
 - [[codebase/status-feeds]]
+- [[codebase/t3-launcher]]
 - [[codebase/usage-aggregation]]
 
 ## Plans

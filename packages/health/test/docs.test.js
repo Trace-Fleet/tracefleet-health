@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { report } from "../src/engine.js";
 import { panel, STATES, WINDOWS } from "../src/view.js";
+import { PROVIDERS } from "../src/providers.js";
+import { T3_TARGETS } from "../src/t3-launcher.js";
 
 const GUIDE = new URL("../../../docs/reading-the-panel.md", import.meta.url);
 
@@ -65,4 +67,13 @@ test("the fleet map guide names every command, flag, state, window and key the w
 test("the docs index links the fleet map guide", async () => {
   const index = await readFile(DOCS_INDEX, "utf8");
   assert.match(index, /\[Fleet map and replay\]\(fleet-map\.md\)/);
+});
+
+test("the T3 task guide names every provider mapping, and the docs index links it", async () => {
+  const guide = await readFile(new URL("../../../docs/t3-tasks.md", import.meta.url), "utf8");
+  for (const { id, name } of PROVIDERS) {
+    const { instance, model } = T3_TARGETS[id];
+    assert.ok(guide.includes(`| ${name} | \`${instance}\` | \`${model}\` |`), `${name} row`);
+  }
+  assert.match(await readFile(DOCS_INDEX, "utf8"), /\[New T3 task\]\(t3-tasks\.md\)/);
 });
