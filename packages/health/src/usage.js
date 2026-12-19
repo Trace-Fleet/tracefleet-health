@@ -377,6 +377,14 @@ export function limitsDirFrom(env, home) {
   return join(state, "omarchy/agents/usage");
 }
 
+export async function reportedLimits(env, home, nowMs) {
+  try {
+    return await readVendorLimits(limitsDirFrom(env, home), nowMs);
+  } catch {
+    return [];
+  }
+}
+
 export async function queryUsage({
   storePath,
   limitsDir,

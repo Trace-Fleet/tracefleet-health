@@ -63,6 +63,30 @@ QString severityText(const QJsonValue &value) {
     return level == QLatin1String("warning") || level == QLatin1String("urgent") ? level : QString();
 }
 
+QVariantMap headroomFrom(const QJsonValue &value) {
+    const QJsonObject object = value.toObject();
+    const QString level = jsonText(object.value("level"));
+    if (level.isEmpty())
+        return {};
+    const QJsonObject quota = object.value("quota").toObject();
+    return {{"level", level},
+            {"window", jsonText(quota.value("window"))},
+            {"leftPercent", quota.value("leftPercent").toInt()},
+            {"stale", quota.value("stale").toBool()}};
+}
+
+QVariantMap recommendFrom(const QJsonValue &value) {
+    const QJsonObject object = value.toObject();
+    const QString id = jsonText(object.value("id"));
+    const QString name = jsonText(object.value("name"));
+    if (id.isEmpty() || name.isEmpty())
+        return {};
+    return {{"id", id},
+            {"name", name},
+            {"headroom", headroomFrom(object.value("headroom"))},
+            {"reason", jsonText(object.value("reason"))}};
+}
+
 // Ids from one value or a comma list, in any number of entries. Blanks and
 // repeats drop out, and "all" anywhere means no filter, so the result is empty.
 QStringList selectionIds(const QStringList &values) {
@@ -777,7 +801,11 @@ void Backend::applyStatus(const QByteArray &json) {
                                      {"status", provider.value("status").toString()},
                                      {"learningText", learningText},
                                      {"metrics", metrics},
-                                     {"switchTo", switchTo}});
+                                     {"switchTo", switchTo},
+                                     {"role", jsonText(provider.value("role"))},
+                                     {"headroom", headroomFrom(provider.value("headroom"))},
+                                     {"useNext", provider.value("useNext").toBool()},
+                                     {"recommend", recommendFrom(provider.value("recommend"))}});
     }
     const QJsonValue preferenceValue = document.object().value("preference");
     QVariantMap preference;

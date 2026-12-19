@@ -226,6 +226,11 @@ Item {
                         readonly property bool metricsPresent: modelData.metrics && modelData.metrics.present === true
                         readonly property string badgeState: modelData.state || ""
                         readonly property color badgeColor: theme.colors ? theme.statusInk(badgeState) : theme.foreground
+                        readonly property string providerId: modelData.id || ""
+                        readonly property bool selected: providerId !== "" && backend.preference.provider === providerId
+                        readonly property bool recommended: modelData.recommend !== undefined && modelData.recommend.id !== undefined
+                        readonly property var switchTarget: recommended ? modelData.recommend
+                                                            : modelData.switchTo && modelData.switchTo.length > 0 ? modelData.switchTo[0] : null
                         readonly property string subtitle: [modelData.maker || "", modelData.model || ""].filter(function(part) { return part !== "" }).join("  ·  ")
 
                         objectName: "providerCard"
@@ -233,8 +238,8 @@ Item {
                         Layout.fillHeight: true
                         implicitHeight: cardBody.implicitHeight + 24
                         color: theme.background
-                        border.color: theme.colors.selection
-                        border.width: 1
+                        border.color: selected ? theme.foreground : theme.colors.selection
+                        border.width: selected ? 2 : 1
                         radius: theme.radius
                         clip: true
 
@@ -288,6 +293,15 @@ Item {
                                         font.pixelSize: 12
                                         color: theme.boardNote
                                     }
+                                    Label {
+                                        objectName: "providerRole"
+                                        Layout.fillWidth: true
+                                        visible: (modelData.role || "") !== ""
+                                        text: qsTr("Best for %1").arg(ProviderState.role(modelData.role || ""))
+                                        elide: Text.ElideRight
+                                        font.pixelSize: 12
+                                        color: theme.foreground
+                                    }
                                 }
 
                                 Rectangle {
@@ -321,6 +335,18 @@ Item {
                             }
 
                             Label {
+                                objectName: "providerHeadroom"
+                                readonly property bool low: modelData.headroom !== undefined && modelData.headroom.level === "low"
+                                Layout.fillWidth: true
+                                visible: text !== ""
+                                text: ProviderState.headroom(modelData.headroom)
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 13
+                                font.bold: low
+                                color: low && theme.colors ? theme.severityInk("warning") : theme.foreground
+                            }
+
+                            Label {
                                 objectName: "providerLearning"
                                 Layout.fillWidth: true
                                 visible: (modelData.learningText || "") !== ""
@@ -341,9 +367,21 @@ Item {
                             Label {
                                 objectName: "providerHint"
                                 Layout.fillWidth: true
-                                visible: (modelData.hint || "") !== ""
+                                visible: (modelData.hint || "") !== "" && !card.recommended
                                 text: modelData.hint || ""
                                 wrapMode: Text.Wrap
+                                color: theme.boardNote
+                            }
+
+                            Label {
+                                objectName: "providerRecommend"
+                                Layout.fillWidth: true
+                                visible: card.recommended
+                                text: card.recommended
+                                      ? qsTr("Recommended: switch to %1 (%2)").arg(modelData.recommend.name).arg(ProviderState.headroom(modelData.recommend.headroom))
+                                      : ""
+                                wrapMode: Text.Wrap
+                                font.bold: true
                                 color: theme.boardNote
                             }
 
@@ -387,11 +425,29 @@ Item {
                             }
 
                             RowLayout {
-                                visible: modelData.switchTo && modelData.switchTo.length > 0 && !card.confirming
                                 spacing: 8
 
                                 PaletteButton {
+                                    objectName: "useNext"
+                                    property string providerId: card.providerId
+                                    text: card.selected ? qsTr("✓ Next up") : qsTr("Use next")
+                                    accented: card.selected
+                                    enabled: card.selected || modelData.useNext === true
+                                    Accessible.name: card.selected ? qsTr("%1 is next up").arg(modelData.name || "")
+                                                                   : qsTr("Use %1 next").arg(modelData.name || "")
+                                    onClicked: if (!card.selected)
+                                        backend.switchProvider("", card.providerId, "Picked with Use next.")
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        acceptedButtons: Qt.NoButton
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
+                                }
+
+                                PaletteButton {
                                     objectName: "switchProvider"
+                                    visible: card.switchTarget !== null && !card.confirming
                                     text: qsTr("Switch")
                                     onClicked: board.confirmingProviderId = modelData.id || ""
                                 }
@@ -406,8 +462,8 @@ Item {
                                 Label {
                                     objectName: "confirmSwitchLabel"
                                     Layout.fillWidth: true
-                                    visible: modelData.switchTo && modelData.switchTo.length > 0
-                                    text: qsTr("Confirm switch to %1").arg(modelData.switchTo && modelData.switchTo.length > 0 ? modelData.switchTo[0].name : "")
+                                    visible: card.switchTarget !== null
+                                    text: qsTr("Confirm switch to %1").arg(card.switchTarget ? card.switchTarget.name : "")
                                     wrapMode: Text.Wrap
                                     color: theme.foreground
                                 }
@@ -417,10 +473,10 @@ Item {
                                     PaletteButton {
                                         objectName: "confirmSwitch"
                                         text: qsTr("Switch")
-                                        enabled: modelData.switchTo && modelData.switchTo.length > 0
+                                        enabled: card.switchTarget !== null
                                         onClicked: {
-                                            if (modelData.switchTo && modelData.switchTo.length > 0)
-                                                backend.switchProvider(modelData.id || "", modelData.switchTo[0].id, modelData.hint || "")
+                                            if (card.switchTarget)
+                                                backend.switchProvider(card.providerId, card.switchTarget.id, card.switchTarget.reason || modelData.hint || "")
                                             board.confirmingProviderId = ""
                                         }
                                     }

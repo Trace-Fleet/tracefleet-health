@@ -64,10 +64,16 @@ Override a provider's billing mode in `~/.config/tracefleet-health/billing.json`
 
 Yes. Click a bar on the Usage chart, or focus it and press Enter or Space. A bar with one session opens that session's timeline. A bar with several opens a short list sorted by the active metric (cost or tokens), and you pick one with a click or Enter. Bars with no sessions do nothing. Escape, a click elsewhere, or changing the range, provider, metric, or tab closes the list.
 
+## Why does a Board card say "Quota not reported"?
+
+The Board reads quotas only from Omarchy's usage files under `~/.local/state/omarchy/agents/usage/`, and that provider has no session, weekly or monthly limit there. A provider you pay per call has none. The Usage page can still show a limit, because it also asks the vendor directly. A quota marked "last known" comes from a record Omarchy says is stale.
+
 ## Where do Usage limits come from?
 
 Omarchy's usage files under `~/.local/state/omarchy/agents/usage/` are primary. If a file is missing, empty, stale, or stuck on "Waiting for auth", TraceFleet reads limits itself without writing credentials: Codex from local session rollouts, Claude and Grok from their usage/billing HTTP APIs, and Grok Bot from Cursor's `GetSandUsageStatus` using the OS keyring. The Limits panel shows the source.
 
 ## Will it switch to a healthy provider for me?
 
-Only after you confirm. On a Failing or Slower than usual card, **Switch** asks you to confirm, then records a preferred provider for Tracefleet's chief-of-staff. It never switches on its own, it never switches to a provider that is amber, red, still learning, idle, or not reporting in the window the panel is showing, and it never writes a preference from demo data. **Clear** removes the preference. A preference older than 24 hours is ignored.
+Never on its own. You choose, in one of two ways.
+
+On a Failing or Slower than usual card, **Switch** asks you to confirm, then records a preferred provider for Tracefleet's chief-of-staff. In the Fleet Health window, **Use next** on a provider's card records that provider in one click. It takes a normal provider, or an idle one with calls in the last 7 days and less than 80% of its quota used. Neither button takes a provider that is slower, failing, still learning, or not reporting, and neither writes a preference from demo data. **Clear** removes the preference. A preference older than 24 hours is ignored.

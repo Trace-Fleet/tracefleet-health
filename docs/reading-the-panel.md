@@ -109,6 +109,23 @@ The Board lays the cards in two columns when the window is wide, and one column 
 | Slow replies | 1 in 20 replies takes longer than this. |
 | Last seen | When the newest stored call for that provider arrived. **Not seen yet** means the store has none. |
 
-A card with no calls in the window still shows Calls as 0, Last seen when a call exists outside the window, and the learning line when the provider is still learning. **Switch** and **Clear** follow the same rules as the panel, and Switch is judged in the window the Board is showing. **Error rate** and **Slow replies** are highlighted under the same rules as the panel's Failed calls and Slow replies, as described in [Highlighting](#highlighting).
+A card with no calls in the window still shows Calls as 0, Last seen when a call exists outside the window, and the learning line when the provider is still learning. **Clear** works as in the panel. **Switch** goes to the recommended provider when the card has a recommendation, and is judged in the window the Board is showing. **Error rate** and **Slow replies** are highlighted under the same rules as the panel's Failed calls and Slow replies, as described in [Highlighting](#highlighting).
+
+### Headroom, role and Use next
+
+Each Board card also helps you decide where the next piece of work goes.
+
+- **Best for.** What the provider suits best: Claude for UI & architecture, Codex for implementation & tests, Grok for security & review, Gemini for large-context research. It is a fixed hint, not a measurement.
+- **Headroom.** How much of the provider's fullest quota (session, weekly or monthly) is left, for example "Underused · 64% of weekly quota left". "Last known" means Omarchy's record is stale. "Quota not reported" means there is no record.
+
+| Word | Meaning |
+| --- | --- |
+| Has headroom | Normal, with less than 80% of the quota used. |
+| Underused | Idle, with less than 80% of the quota used or no quota reported. |
+| Near quota | 80% or more of the quota is used. Shown in the warning colour. |
+| Avoid for now | Slower than usual or Failing. |
+
+- **Use next.** Writes the provider to the [preferred-provider file](preferred-provider.md) in one click. The chosen card gets a stronger border and its button reads **✓ Next up**. The button works on Normal cards, and on Idle cards with headroom. It is off on every other card and while demo data is showing.
+- **Recommended.** A card that is Near quota, Slower than usual or Failing names the healthiest provider with headroom. Normal comes before Idle, then the most quota left. **Switch** on that card asks you to confirm, then switches to that provider. The line is left out when no provider qualifies.
 
 If the panel shows no highlight but `tracefleet-health status` does, see [A highlight is missing from the panel](troubleshooting.md#a-highlight-is-missing-from-the-panel).

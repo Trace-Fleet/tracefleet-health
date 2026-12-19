@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { report } from "./engine.js";
 import { readCalls } from "./store.js";
-import { alerting, panel, STATES, WINDOWS, withProviderStatus } from "./view.js";
+import { alerting, STATES, WINDOWS, withProviderStatus } from "./view.js";
 import { providerStatuses } from "./feeds.js";
 import { PROVIDERS } from "./providers.js";
 import { activeSource, demoPaths, feedsDir } from "./source.js";
@@ -17,7 +17,7 @@ import {
   SESSION_STATUSES,
 } from "./sessions.js";
 import { preferredProviderPath, readPreference } from "./preferred-provider.js";
-import { runSwitch } from "./switch-command.js";
+import { currentHealth, runSwitch } from "./switch-command.js";
 import { flightDirFrom, storePathFrom } from "@tracefleet-health/collector/config";
 import {
   canaryConfigPathFrom,
@@ -60,8 +60,9 @@ const USAGE = `usage: tracefleet-health <command>
                               the list snapshot's nowMs); calls without a vendor session id are clustered by
                               provider and time proximity; cost is an API estimate from the pricing table
   switch --to ID [--from ID] [--reason TEXT] [--source S] [--window W]
-                              write the preferred provider Tracefleet's chief-of-staff reads; refuses a target that is not normal
-                              in window W (15m, 1h or 1d; default 15m)
+                              write the preferred provider Tracefleet's chief-of-staff reads; takes a normal target, or an idle
+                              one with calls in the last 7 days and under 80% of its quota used, in window W
+                              (15m, 1h or 1d; default 15m)
   switch --clear [--reason TEXT] [--source S]
                               delete the preferred-provider file so the chief-of-staff returns to its default
   switch --show               print the stored preference, with stale true after 24 hours, or null
@@ -94,8 +95,8 @@ async function withFeeds(view, nowMs = Date.parse(view.at)) {
 }
 
 async function currentPanel(window) {
-  const { source, healthReport } = await currentReport(window);
-  return { source, view: await withFeeds(panel(healthReport, { window, demo: source.demo })) };
+  const { source, view } = await currentHealth(process.env, homedir(), window);
+  return { source, view: await withFeeds(view) };
 }
 
 async function currentFleet(window) {

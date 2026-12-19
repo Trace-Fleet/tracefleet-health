@@ -18,6 +18,12 @@ Button {
     horizontalPadding: 14
     verticalPadding: 8
 
+    // The window's Space shortcut would otherwise refresh instead of pressing a focused button.
+    Keys.onShortcutOverride: function (event) {
+        if (event.key === Qt.Key_Space && visualFocus)
+            event.accepted = true
+    }
+
     background: Rectangle {
         implicitWidth: 64
         implicitHeight: 36

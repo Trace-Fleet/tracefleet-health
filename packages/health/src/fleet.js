@@ -96,7 +96,7 @@ export function fleetMap(calls, { nowMs, window = "15m", demo = false } = {}) {
     severity: view.severity,
     dot: view.dot,
     totals: totalsOf(healthReport),
-    providers: inFixedOrder(view.providers).map((provider) => ({
+    providers: inFixedOrder(view.providers).map(({ headroom, useNext, recommend, ...provider }) => ({
       ...provider,
       activeSessions: sessions.perProvider.get(provider.id) ?? 0,
     })),
