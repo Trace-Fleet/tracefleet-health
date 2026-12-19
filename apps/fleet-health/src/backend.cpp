@@ -60,6 +60,34 @@ QString severityText(const QJsonValue &value) {
     const QString level = jsonText(value);
     return level == QLatin1String("warning") || level == QLatin1String("urgent") ? level : QString();
 }
+
+// Ids from one value or a comma list, in any number of entries. Blanks and
+// repeats drop out, and "all" anywhere means no filter, so the result is empty.
+QStringList selectionIds(const QStringList &values) {
+    QStringList ids;
+    for (const QString &value : values) {
+        for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString id = part.trimmed();
+            if (!id.isEmpty() && !ids.contains(id))
+                ids << id;
+        }
+    }
+    if (ids.contains(QLatin1String("all")))
+        return {};
+    ids.sort();
+    return ids;
+}
+
+const QStringList &sessionStatusIds() {
+    static const QStringList statuses{QStringLiteral("running"), QStringLiteral("stuck"),
+                                      QStringLiteral("finished"), QStringLiteral("failed")};
+    return statuses;
+}
+
+// The text a single-value caller reads: "all", or the ids joined by commas.
+QString selectionText(const QStringList &ids) {
+    return ids.isEmpty() ? QStringLiteral("all") : ids.join(QLatin1Char(','));
+}
 }
 
 Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) {
@@ -346,23 +374,72 @@ void Backend::setSessionsRange(const QString &range) {
         reloadSessionDetail();
 }
 
-void Backend::setSessionsProvider(const QString &provider) {
-    if (provider.isEmpty() || m_sessionsProvider == provider)
+QString Backend::sessionsProvider() const {
+    return selectionText(m_sessionsProviders);
+}
+
+QString Backend::sessionsStatus() const {
+    return selectionText(m_sessionsStatuses);
+}
+
+void Backend::setSessionsProviders(const QStringList &providers) {
+    const QStringList next = selectionIds(providers);
+    if (next == m_sessionsProviders)
         return;
-    m_sessionsProvider = provider;
+    m_sessionsProviders = next;
     emit sessionsChanged();
     reloadSessions();
     if (!m_selectedSessionId.isEmpty())
         reloadSessionDetail();
 }
 
-void Backend::setSessionsStatus(const QString &status) {
-    static const QStringList allowed{"all", "running", "stuck", "finished", "failed"};
-    if (!allowed.contains(status) || m_sessionsStatus == status)
+void Backend::setSessionsStatuses(const QStringList &statuses) {
+    // An unknown status changes nothing. Dropping it would widen the filter to all.
+    const QStringList ids = selectionIds(statuses);
+    for (const QString &id : ids) {
+        if (!sessionStatusIds().contains(id))
+            return;
+    }
+    QStringList next;
+    for (const QString &status : sessionStatusIds()) {
+        if (ids.contains(status))
+            next << status;
+    }
+    if (next == m_sessionsStatuses)
         return;
-    m_sessionsStatus = status;
+    m_sessionsStatuses = next;
     emit sessionsChanged();
     reloadSessions();
+}
+
+void Backend::setSessionsProvider(const QString &provider) {
+    setSessionsProviders({provider});
+}
+
+void Backend::setSessionsStatus(const QString &status) {
+    setSessionsStatuses({status});
+}
+
+void Backend::toggleSessionsProvider(const QString &id) {
+    QStringList next = m_sessionsProviders;
+    if (id == QLatin1String("all"))
+        next.clear();
+    else if (next.contains(id))
+        next.removeAll(id);
+    else
+        next << id;
+    setSessionsProviders(next);
+}
+
+void Backend::toggleSessionsStatus(const QString &id) {
+    QStringList next = m_sessionsStatuses;
+    if (id == QLatin1String("all"))
+        next.clear();
+    else if (next.contains(id))
+        next.removeAll(id);
+    else
+        next << id;
+    setSessionsStatuses(next);
 }
 
 void Backend::primaryAction() {
@@ -456,10 +533,10 @@ void Backend::reloadSessions() {
     m_sessionsFailedToStart = false;
     m_sessionsRunningEpoch = epoch;
     QStringList args{"sessions", "--range", m_sessionsRange};
-    if (m_sessionsProvider != QLatin1String("all"))
-        args << "--provider" << m_sessionsProvider;
-    if (m_sessionsStatus != QLatin1String("all"))
-        args << "--status" << m_sessionsStatus;
+    if (!m_sessionsProviders.isEmpty())
+        args << "--provider" << m_sessionsProviders.join(QLatin1Char(','));
+    if (!m_sessionsStatuses.isEmpty())
+        args << "--status" << m_sessionsStatuses.join(QLatin1Char(','));
     m_sessionsProcess.start(m_program, args);
 }
 
@@ -476,8 +553,8 @@ void Backend::reloadSessionDetail() {
     m_sessionDetailFailedToStart = false;
     m_sessionDetailRunningEpoch = epoch;
     QStringList args{"sessions", "--range", m_sessionsRange, "--id", m_selectedSessionId};
-    if (m_sessionsProvider != QLatin1String("all"))
-        args << "--provider" << m_sessionsProvider;
+    if (!m_sessionsProviders.isEmpty())
+        args << "--provider" << m_sessionsProviders.join(QLatin1Char(','));
     if (m_sessionsNowMs > 0)
         args << "--now-ms" << QString::number(m_sessionsNowMs);
     m_sessionDetailProcess.start(m_program, args);
@@ -504,8 +581,9 @@ void Backend::openSessionFromUsage(const QString &id, const QString &range, cons
     const bool movedPage = m_page != QLatin1String("sessions");
     m_page = QStringLiteral("sessions");
     m_sessionsRange = range;
-    m_sessionsProvider = provider;
-    m_sessionsStatus = QStringLiteral("all");
+    // The Usage bar names one provider, or "all"; a jump always shows every status.
+    m_sessionsProviders = selectionIds({provider});
+    m_sessionsStatuses.clear();
     emit sessionsChanged();
     if (movedPage)
         emit pageChanged();

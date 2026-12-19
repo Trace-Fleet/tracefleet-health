@@ -297,44 +297,24 @@ ApplicationWindow {
                     spacing: 8
                     visible: backend.selectedSessionId === ""
 
-                    ComboBox {
+                    FilterMenu {
                         id: sessionsVendorFilter
                         objectName: "sessionsVendorFilter"
                         Layout.preferredWidth: 180
-                        model: backend.sessionsProviderChoices
-                        textRole: "label"
-                        valueRole: "id"
-                        onActivated: backend.sessionsProvider = currentValue
-                        Binding {
-                            target: sessionsVendorFilter
-                            property: "currentIndex"
-                            value: {
-                                for (var i = 0; i < backend.sessionsProviderChoices.length; i++)
-                                    if (backend.sessionsProviderChoices[i].id === backend.sessionsProvider)
-                                        return i
-                                return 0
-                            }
-                        }
+                        choices: backend.sessionsProviderChoices
+                        selected: backend.sessionsProviders
+                        filterActive: backend.page === "sessions" && backend.selectedSessionId === ""
+                        onOptionToggled: function (id) { backend.toggleSessionsProvider(id) }
                     }
 
-                    ComboBox {
+                    FilterMenu {
                         id: sessionsStatusFilter
                         objectName: "sessionsStatusFilter"
                         Layout.preferredWidth: 160
-                        model: backend.sessionsStatusChoices
-                        textRole: "label"
-                        valueRole: "id"
-                        onActivated: backend.sessionsStatus = currentValue
-                        Binding {
-                            target: sessionsStatusFilter
-                            property: "currentIndex"
-                            value: {
-                                for (var i = 0; i < backend.sessionsStatusChoices.length; i++)
-                                    if (backend.sessionsStatusChoices[i].id === backend.sessionsStatus)
-                                        return i
-                                return 0
-                            }
-                        }
+                        choices: backend.sessionsStatusChoices
+                        selected: backend.sessionsStatuses
+                        filterActive: backend.page === "sessions" && backend.selectedSessionId === ""
+                        onOptionToggled: function (id) { backend.toggleSessionsStatus(id) }
                     }
 
                     ComboBox {

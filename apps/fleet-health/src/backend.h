@@ -29,6 +29,9 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList usageProviderChoices READ usageProviderChoices NOTIFY usageChanged)
     Q_PROPERTY(QStringList usageRanges READ usageRanges CONSTANT)
     Q_PROPERTY(QString sessionsRange READ sessionsRange WRITE setSessionsRange NOTIFY sessionsChanged)
+    // Empty means every provider or status. The string forms read "all" then, and take one id or a comma list.
+    Q_PROPERTY(QStringList sessionsProviders READ sessionsProviders WRITE setSessionsProviders NOTIFY sessionsChanged)
+    Q_PROPERTY(QStringList sessionsStatuses READ sessionsStatuses WRITE setSessionsStatuses NOTIFY sessionsChanged)
     Q_PROPERTY(QString sessionsProvider READ sessionsProvider WRITE setSessionsProvider NOTIFY sessionsChanged)
     Q_PROPERTY(QString sessionsStatus READ sessionsStatus WRITE setSessionsStatus NOTIFY sessionsChanged)
     Q_PROPERTY(QVariantMap sessions READ sessions NOTIFY sessionsChanged)
@@ -77,8 +80,10 @@ public:
     QVariantList usageProviderChoices() const { return m_usageProviderChoices; }
     QStringList usageRanges() const { return {"24h", "7d", "30d", "90d"}; }
     QString sessionsRange() const { return m_sessionsRange; }
-    QString sessionsProvider() const { return m_sessionsProvider; }
-    QString sessionsStatus() const { return m_sessionsStatus; }
+    QStringList sessionsProviders() const { return m_sessionsProviders; }
+    QStringList sessionsStatuses() const { return m_sessionsStatuses; }
+    QString sessionsProvider() const;
+    QString sessionsStatus() const;
     QVariantMap sessions() const { return m_sessions; }
     QString sessionsError() const { return m_sessionsError; }
     QString sessionsDetail() const { return m_sessionsDetail; }
@@ -109,6 +114,8 @@ public:
     void setUsageRange(const QString &range);
     void setUsageProvider(const QString &provider);
     void setSessionsRange(const QString &range);
+    void setSessionsProviders(const QStringList &providers);
+    void setSessionsStatuses(const QStringList &statuses);
     void setSessionsProvider(const QString &provider);
     void setSessionsStatus(const QString &status);
     void setMapWindow(const QString &window);
@@ -121,6 +128,9 @@ public:
     Q_INVOKABLE void reloadUsage();
     Q_INVOKABLE void reloadSessions();
     Q_INVOKABLE void reloadSessionDetail();
+    // Toggles one id in a multi-select filter. The "all" id clears it.
+    Q_INVOKABLE void toggleSessionsProvider(const QString &id);
+    Q_INVOKABLE void toggleSessionsStatus(const QString &id);
     Q_INVOKABLE void openSession(const QString &id);
     Q_INVOKABLE void openSessionFromUsage(const QString &id, const QString &range, const QString &provider);
     Q_INVOKABLE void closeSession();
@@ -204,8 +214,8 @@ private:
     QString m_usageDetail;
     QVariantList m_usageProviderChoices;
     QString m_sessionsRange = QStringLiteral("24h");
-    QString m_sessionsProvider = QStringLiteral("all");
-    QString m_sessionsStatus = QStringLiteral("all");
+    QStringList m_sessionsProviders;
+    QStringList m_sessionsStatuses;
     QVariantMap m_sessions;
     QString m_sessionsError;
     QString m_sessionsDetail;

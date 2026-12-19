@@ -1,4 +1,8 @@
 {
+  "%n selected": {
+    "one": "%n selected",
+    "other": "%n selected"
+  },
   "%n sessions": {
     "one": "%n session",
     "other": "%n sessions"

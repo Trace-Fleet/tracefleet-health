@@ -197,3 +197,37 @@ test("a window narrows the scrub range while the map still reads the history bef
   assert.equal(windowed.fleet.totals.calls, 1);
   assert.equal(windowed.range.from, new Date(T0 + MINUTE).toISOString());
 });
+
+test("sessions --provider and --status take comma-separated lists", async () => {
+  const at = new Date(NOW - MINUTE).toISOString();
+  const { env } = await setup([
+    call({ provider: "anthropic", sessionId: "a", at }),
+    call({ provider: "openai", sessionId: "o", at }),
+    call({ provider: "xai", sessionId: "x", at }),
+    call({ provider: "openai", sessionId: "f", at, ok: false }),
+  ]);
+  const snapshot = await json(["sessions", "--provider", "anthropic,openai", "--status", "running,stuck"], env);
+  assert.deepEqual(snapshot.sessions.map((s) => s.id).sort(), ["anthropic:a", "openai:o"]);
+  assert.equal(snapshot.providerFilter, "anthropic,openai");
+  assert.equal(snapshot.statusFilter, "running,stuck");
+  assert.deepEqual(snapshot.statuses, ["running", "stuck"]);
+});
+
+test("sessions without --provider or --status still lists every session", async () => {
+  const at = new Date(NOW - MINUTE).toISOString();
+  const { env } = await setup([call({ provider: "anthropic", sessionId: "a", at }), call({ provider: "xai", sessionId: "x", at })]);
+  const snapshot = await json(["sessions"], env);
+  assert.equal(snapshot.sessionCount, 2);
+  assert.equal(snapshot.providerFilter, "all");
+  assert.equal(snapshot.statusFilter, "all");
+});
+
+test("sessions rejects an unknown status in a list and a missing --status value", async () => {
+  const { env } = await setup([]);
+  const unknown = await failure(["sessions", "--status", "running,paused"], env);
+  assert.equal(unknown.code, 1);
+  assert.match(unknown.stderr, /status takes all, running, stuck, finished, failed/);
+  const missing = await failure(["sessions", "--status"], env);
+  assert.equal(missing.code, 1);
+  assert.match(missing.stderr, /--status takes all/);
+});
