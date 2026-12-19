@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QImage>
 #include <cmath>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalServer>
@@ -402,6 +403,197 @@ QStringList boardContrastProblems(const QString &name, const QByteArray &toml) {
     for (int i = 0; i < 40 && (!item(window->contentItem(), "error") || !item(window->contentItem(), "error")->isVisible()); ++i)
         QTest::qWait(25);
     check({"error", "detail"});
+
+    if (!warnings.isEmpty())
+        problems << name + " qml: " + warnings.join(" | ");
+    if (!problems.isEmpty())
+        problems.prepend(name);
+    return problems;
+}
+
+// The fixture's semantic colors go back into the Omarchy keys Theme reads.
+QByteArray omarchyColorsToml(const QJsonObject &theme) {
+    const QList<QPair<QString, QString>> keys{
+        {"background", "background"}, {"foreground", "foreground"}, {"accent", "accent"},
+        {"selection_background", "muted"}, {"color1", "red"}, {"color2", "green"}, {"color3", "yellow"},
+        {"color4", "accent"}, {"color7", "foreground"}, {"color8", "muted"}};
+    QString toml = "mode = \"" + theme.value("mode").toString() + "\"\n";
+    for (const auto &key : keys)
+        toml += key.first + " = \"" + theme.value(key.second).toString() + "\"\n";
+    return toml.toUtf8();
+}
+
+QByteArray fleetPayload() {
+    return R"({
+        "at":"2026-12-18T10:00:00.000Z","window":"15m","demo":false,
+        "title":"Fleet","summary":"1 of 4 providers failing, 1 slower than usual",
+        "state":"failing","severity":"urgent","dot":{"color":"urgent","hollow":false},
+        "totals":{"calls":22,"errors":3},
+        "providers":[
+            {"id":"openai","name":"Codex","maker":"OpenAI","model":"gpt-5.5","state":"failing","pill":"Failing",
+             "dot":{"color":"urgent","hollow":false},"sentence":"All 3 calls failed.","hint":null,
+             "status":"OpenAI status: degraded since 8:05.","learning":null,"activeSessions":1,
+             "metrics":{"calls":3,"errorRate":"100%","median":null,"slow":null,"lastSeen":"just now"}},
+            {"id":"xai","name":"Grok","maker":"xAI","model":"grok-4","state":"slower","pill":"Slower than usual",
+             "dot":{"color":"warning","hollow":false},"sentence":"Slow replies take 2.1 s, normally 1.0 s.",
+             "status":null,"learning":null,"activeSessions":0,
+             "metrics":{"calls":5,"errorRate":"0%","median":"2.1 s","slow":"2.1 s","lastSeen":"just now"}},
+            {"id":"google","name":"Gemini","maker":"Google","model":"gemini-3","state":"learning","pill":"Still learning",
+             "dot":{"color":"foreground","hollow":true},"sentence":"Replies take 0.9 s.","status":null,"learning":null,
+             "activeSessions":0,
+             "metrics":{"calls":4,"errorRate":"0%","median":"0.9 s","slow":"0.9 s","lastSeen":null}},
+            {"id":"anthropic","name":"Claude","maker":"Anthropic","model":"claude-haiku-5-5","state":"normal","pill":"Normal",
+             "dot":{"color":"good","hollow":false},"sentence":"Replies take 1.0 s, normally 1.0 s.","status":null,
+             "learning":null,"activeSessions":1,
+             "metrics":{"calls":10,"errorRate":"0%","median":"1.0 s","slow":"1.0 s","lastSeen":"just now"}}
+        ],
+        "sessions":{"counts":{"running":1,"stuck":1,"finished":3,"failed":1},"activeCount":2,"active":[
+            {"id":"anthropic:s1","provider":"anthropic","providerName":"Claude","model":"claude-haiku-5-5",
+             "status":"running","startMs":1786014000000,"lastActivityMs":1786014060000,"callCount":2,"errorCount":0},
+            {"id":"openai:s2","provider":"openai","providerName":"Codex","model":"gpt-5.5",
+             "status":"stuck","startMs":1786013000000,"lastActivityMs":1786013100000,"callCount":3,"errorCount":1}
+        ]},
+        "activity":[
+            {"atMs":1786014060000,"provider":"openai","providerName":"Codex","model":"gpt-5.5","ok":false,
+             "durationMs":1200,"ttftMs":null,"canary":false},
+            {"atMs":1786014050000,"provider":"anthropic","providerName":"Claude","model":"claude-haiku-5-5","ok":true,
+             "durationMs":null,"ttftMs":null,"canary":true}
+        ]
+    })";
+}
+
+// A replay as `tracefleet-health replay` answers it, around the given fleet map.
+QByteArray replayPayload(const QByteArray &fleet, int count, int cursor) {
+    QJsonObject range;
+    range.insert("from", QJsonValue::Null);
+    range.insert("to", QJsonValue::Null);
+    range.insert("count", count);
+    range.insert("firstAt", "2026-12-18T09:50:00.000Z");
+    range.insert("lastAt", "2026-12-18T10:00:00.000Z");
+    QJsonObject incident;
+    incident.insert("name", "flight-1.json");
+    incident.insert("reason", "error_spike");
+    incident.insert("frozenAt", "2026-12-18T10:00:00.000Z");
+    incident.insert("calls", 4);
+    incident.insert("fromAt", "2026-12-18T09:50:00.000Z");
+    incident.insert("toAt", "2026-12-18T10:00:00.000Z");
+    QJsonObject object;
+    object.insert("source", QJsonObject{{"store", "/tmp/calls.jsonl"}, {"demo", false}});
+    object.insert("range", range);
+    object.insert("cursor", cursor);
+    object.insert("at", "2026-12-18T09:55:00.000Z");
+    object.insert("window", "15m");
+    object.insert("incident", QJsonValue::Null);
+    object.insert("incidents", QJsonArray{incident});
+    object.insert("fleet", fleet.isEmpty() ? QJsonValue::Null : QJsonValue(QJsonDocument::fromJson(fleet).object()));
+    return QJsonDocument(object).toJson(QJsonDocument::Compact);
+}
+
+bool effectivelyVisible(QQuickItem *item) {
+    for (QQuickItem *cursor = item; cursor; cursor = cursor->parentItem())
+        if (!cursor->isVisible())
+            return false;
+    return true;
+}
+
+QStringList logLines(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    return QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts);
+}
+
+// Every fleet and replay text on a 24-theme page. Like the board check, it
+// grabs the window and samples the pixels under each text, so a Matte Black
+// yellow or a light theme's red is caught where it is painted.
+QStringList fleetContrastProblems(const QString &name, const QByteArray &toml) {
+    QStringList problems;
+    QTemporaryDir dir;
+    if (!dir.isValid())
+        return {"theme dir"};
+    if (!toml.isEmpty()) {
+        if (!QDir(dir.path()).mkpath("theme") || !write(dir.path() + "/theme/colors.toml", toml))
+            return {name + " theme file"};
+    }
+    Translator translator(dir.path() + "/language");
+    Theme theme(dir.path());
+    Backend backend;
+    QQmlApplicationEngine engine;
+    QStringList warnings;
+    QObject::connect(&engine, &QQmlEngine::warnings, &engine, [&](const QList<QQmlError> &errors) {
+        for (const auto &error : errors)
+            warnings << error.toString();
+    });
+    engine.rootContext()->setContextProperty("translator", &translator);
+    engine.rootContext()->setContextProperty("theme", &theme);
+    engine.rootContext()->setContextProperty("backend", &backend);
+    engine.load(QUrl("qrc:/Main.qml"));
+    auto *window = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    if (!window)
+        return {name + " window"};
+    window->resize(960, 1500);
+    if (!QTest::qWaitForWindowExposed(window))
+        return {name + " not exposed"};
+
+    const auto check = [&](const QStringList &required) {
+        QTest::qWait(30);
+        const QImage grab = window->grabWindow();
+        QHash<QString, int> roles;
+        collectBoardText(window->contentItem(), window, grab, &roles, &problems);
+        requireRoles(roles, required, &problems);
+    };
+
+    backend.setPage("fleet");
+    backend.applyFleet(fleetPayload());
+    for (int i = 0; i < 40 && items(window->contentItem(), "fleetProvider").size() < 4; ++i)
+        QTest::qWait(25);
+    check({"fleetSummary", "fleetProviderName", "fleetPill", "fleetSentence", "fleetStatus", "fleetMetricLabel",
+           "fleetMetricValue", "fleetSessionsHeading", "fleetSessionStatus", "fleetSessionName", "fleetSessionStarted",
+           "fleetSessionCalls", "fleetActivityHeading", "fleetActivityTime", "fleetActivityName", "fleetActivityOutcome",
+           "fleetActivityDuration", "fleetActivityCanary"});
+    for (auto *rail : items(window->contentItem(), "fleetRail")) {
+        const QString id = rail->property("providerId").toString();
+        const QColor color = rail->property("color").value<QColor>();
+        if (color != theme.vendorMark(id))
+            problems << name + " fleet rail " + id + " is " + color.name() + " not " + theme.vendorMark(id).name();
+        if (contrastRatio(color, theme.background()) < 3.0)
+            problems << name + " fleet rail " + id + " is under 3:1";
+    }
+    for (const QString &pill : {QString("Failing"), QString("Slower than usual"), QString("Still learning"), QString("Normal")}) {
+        bool found = false;
+        for (auto *badge : items(window->contentItem(), "fleetPill"))
+            if (effectivelyVisible(badge) && badge->property("text").toString() == pill)
+                found = true;
+        if (!found)
+            problems << name + " missing fleet pill " + pill;
+    }
+
+    backend.applyFleet(R"({"summary":"Nothing reporting","providers":[],"sessions":{"active":[]},"activity":[]})");
+    for (int i = 0; i < 40 && (!item(window->contentItem(), "fleetNoProviders") || !effectivelyVisible(item(window->contentItem(), "fleetNoProviders"))); ++i)
+        QTest::qWait(25);
+    check({"fleetSummary", "fleetNoProviders", "fleetSessionsEmpty", "fleetActivityEmpty"});
+
+    backend.applyFleet("{");
+    for (int i = 0; i < 40 && (!item(window->contentItem(), "fleetError") || !effectivelyVisible(item(window->contentItem(), "fleetError"))); ++i)
+        QTest::qWait(25);
+    check({"fleetError", "fleetDetail"});
+
+    backend.setPage("replay");
+    backend.applyReplay(replayPayload(fleetPayload(), 5, 3));
+    for (int i = 0; i < 40 && (!item(window->contentItem(), "replayPosition") || !effectivelyVisible(item(window->contentItem(), "replayPosition"))); ++i)
+        QTest::qWait(25);
+    check({"replayPosition", "fleetSummary", "fleetProviderName", "fleetPill", "fleetSentence", "fleetSessionStatus",
+           "fleetActivityOutcome"});
+
+    backend.applyReplay(replayPayload({}, 0, 0));
+    for (int i = 0; i < 40 && (!item(window->contentItem(), "fleetEmpty") || !effectivelyVisible(item(window->contentItem(), "fleetEmpty"))); ++i)
+        QTest::qWait(25);
+    check({"replayPosition", "fleetEmpty"});
+
+    backend.applyReplay("{");
+    for (int i = 0; i < 40 && (!item(window->contentItem(), "replayError") || !effectivelyVisible(item(window->contentItem(), "replayError"))); ++i)
+        QTest::qWait(25);
+    check({"replayError", "replayDetail"});
 
     if (!warnings.isEmpty())
         problems << name + " qml: " + warnings.join(" | ");
@@ -2150,6 +2342,211 @@ private slots:
         QStringList problems;
         for (const auto &theme : themes)
             problems += boardContrastProblems(theme.first, theme.second);
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+
+    void fleetBecomesTheFleetMap() {
+        Backend backend;
+        backend.applyFleet(fleetPayload());
+        QCOMPARE(backend.fleetError(), QString());
+        QCOMPARE(backend.fleet().value("summary").toString(), QString("1 of 4 providers failing, 1 slower than usual"));
+        QCOMPARE(backend.fleet().value("providers").toList().size(), 4);
+        QCOMPARE(backend.fleet().value("sessions").toMap().value("activeCount").toInt(), 2);
+        QCOMPARE(backend.fleet().value("activity").toList().size(), 2);
+    }
+
+    void junkFleetIsAnError() {
+        Backend backend;
+        backend.applyFleet(fleetPayload());
+        backend.applyFleet("not json");
+        QCOMPARE(backend.fleetError(), QString("The fleet was not JSON."));
+        QVERIFY(!backend.fleetDetail().isEmpty());
+        QVERIFY(backend.fleet().isEmpty());
+    }
+
+    void replayBecomesTheScrubberRange() {
+        Backend backend;
+        backend.applyReplay(replayPayload(fleetPayload(), 5, 3));
+        QCOMPARE(backend.replayError(), QString());
+        QCOMPARE(backend.replayCount(), 5);
+        QCOMPARE(backend.replayCursor(), 3);
+        QCOMPARE(backend.replayIncidents().size(), 1);
+        QCOMPARE(backend.replayIncidents().at(0).toMap().value("name").toString(), QString("flight-1.json"));
+        QCOMPARE(backend.replay().value("fleet").toMap().value("summary").toString(),
+                 QString("1 of 4 providers failing, 1 slower than usual"));
+    }
+
+    void junkReplayIsAnError() {
+        Backend backend;
+        backend.applyReplay(replayPayload(fleetPayload(), 5, 3));
+        backend.applyReplay("[]");
+        QCOMPARE(backend.replayError(), QString("The replay was not JSON."));
+        QCOMPARE(backend.replayCount(), 0);
+        QCOMPARE(backend.replayCursor(), 0);
+        QVERIFY(backend.replay().isEmpty());
+    }
+
+    void fleetAndReplayRunTheCliWithTheirFlags() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("health");
+        const QString log = dir.filePath("log");
+        QVERIFY(write(script, QByteArray("#!/bin/bash\n"
+                                         "echo \"$*\" >> '")
+                                  + log.toUtf8()
+                                  + "'\n"
+                                    "case \"$1\" in\n"
+                                    "  fleet) echo '{\"summary\":\"fleet ok\",\"providers\":[]}' ;;\n"
+                                    "  replay) echo '{\"range\":{\"count\":5},\"cursor\":5,\"incidents\":[]}' ;;\n"
+                                    "esac\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        RestoreEnv bin("FLEET_HEALTH_BIN", script.toUtf8());
+
+        Backend backend;
+        backend.setPage("fleet");
+        backend.reloadFleet();
+        QTRY_COMPARE(logLines(log).size(), 1);
+        QCOMPARE(logLines(log).at(0), QString("fleet --json --window 15m"));
+        QTRY_COMPARE(backend.fleet().value("summary").toString(), QString("fleet ok"));
+        backend.setMapWindow("1h");
+        QTRY_COMPARE(logLines(log).size(), 2);
+        QCOMPARE(logLines(log).at(1), QString("fleet --json --window 1h"));
+        QTRY_COMPARE(backend.fleet().value("summary").toString(), QString("fleet ok"));
+
+        backend.setPage("replay");
+        backend.reloadReplay();
+        QTRY_COMPARE(logLines(log).size(), 3);
+        QCOMPARE(logLines(log).at(2), QString("replay --window 1h"));
+        QTRY_COMPARE(backend.replayCount(), 5);
+        backend.setReplayIncident("flight-1.json");
+        QTRY_COMPARE(logLines(log).size(), 4);
+        QCOMPARE(logLines(log).at(3), QString("replay --window 1h --incident flight-1.json"));
+        QTRY_COMPARE(backend.replayCount(), 5);
+        backend.setReplayCursor(2);
+        QTRY_COMPARE(logLines(log).size(), 5);
+        QCOMPARE(logLines(log).at(4), QString("replay --window 1h --incident flight-1.json --cursor 2"));
+        backend.setReplayCursor(5);
+        QTRY_COMPARE(logLines(log).size(), 6);
+        QCOMPARE(logLines(log).at(5), QString("replay --window 1h --incident flight-1.json"));
+        QTRY_COMPARE(backend.replayCount(), 5);
+    }
+
+    void fleetAndReplayFailuresAreReadable() {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("health");
+        QVERIFY(write(script, QByteArray("#!/bin/bash\necho \"boom $1\" >&2\nexit 3\n")));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        RestoreEnv bin("FLEET_HEALTH_BIN", script.toUtf8());
+
+        Backend backend;
+        backend.reloadFleet();
+        QTRY_COMPARE(backend.fleetError(), QString("Could not read the fleet."));
+        QCOMPARE(backend.fleetDetail(), QString("boom fleet"));
+        backend.reloadReplay();
+        QTRY_COMPARE(backend.replayError(), QString("Could not replay the fleet."));
+        QCOMPARE(backend.replayDetail(), QString("boom replay"));
+    }
+
+    void fleetAndReplayRenderTheirState() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        backend.applyFleet(fleetPayload());
+        backend.setPage("fleet");
+        QTRY_COMPARE(items(window->contentItem(), "fleetProvider").size(), 4);
+        QCOMPARE(item(window->contentItem(), "fleetSummary")->property("text").toString(),
+                 QString("1 of 4 providers failing, 1 slower than usual"));
+        QStringList pills;
+        for (auto *pill : items(window->contentItem(), "fleetPill"))
+            if (effectivelyVisible(pill))
+                pills << pill->property("text").toString();
+        QCOMPARE(pills, QStringList({"Failing", "Slower than usual", "Still learning", "Normal"}));
+        QStringList statuses;
+        for (auto *status : items(window->contentItem(), "fleetSessionStatus"))
+            if (effectivelyVisible(status))
+                statuses << status->property("text").toString();
+        QCOMPARE(statuses, QStringList({"Running", "Stuck"}));
+        QStringList outcomes;
+        for (auto *outcome : items(window->contentItem(), "fleetActivityOutcome"))
+            if (effectivelyVisible(outcome))
+                outcomes << outcome->property("text").toString();
+        QCOMPARE(outcomes, QStringList({"Failed", "OK"}));
+        int canaries = 0;
+        for (auto *canary : items(window->contentItem(), "fleetActivityCanary"))
+            if (effectivelyVisible(canary))
+                ++canaries;
+        QCOMPARE(canaries, 1);
+        QCOMPARE(items(window->contentItem(), "fleetSession").size(), 2);
+
+        backend.applyFleet("{");
+        QTRY_VERIFY(effectivelyVisible(item(window->contentItem(), "fleetError")));
+        QCOMPARE(item(window->contentItem(), "fleetError")->property("text").toString(), QString("The fleet was not JSON."));
+        QVERIFY(!effectivelyVisible(item(window->contentItem(), "fleetEmpty")));
+
+        backend.applyFleet(R"({"summary":"Nothing reporting","providers":[],"sessions":{"active":[]},"activity":[]})");
+        QTRY_VERIFY(effectivelyVisible(item(window->contentItem(), "fleetNoProviders")));
+        QVERIFY(effectivelyVisible(item(window->contentItem(), "fleetSessionsEmpty")));
+        QVERIFY(effectivelyVisible(item(window->contentItem(), "fleetActivityEmpty")));
+
+        backend.setPage("replay");
+        backend.applyReplay(replayPayload(fleetPayload(), 5, 3));
+        QTRY_VERIFY(effectivelyVisible(item(window->contentItem(), "replayPosition")));
+        QVERIFY(item(window->contentItem(), "replayPosition")->property("text").toString().startsWith("Cursor 3 of 5"));
+        auto *scrubber = item(window->contentItem(), "replayScrubber");
+        QVERIFY(scrubber);
+        QCOMPARE(scrubber->property("value").toDouble(), 3.0);
+        QCOMPARE(scrubber->property("to").toDouble(), 5.0);
+        auto *incidents = item(window->contentItem(), "replayIncident");
+        QVERIFY(incidents);
+        QCOMPARE(incidents->property("count").toInt(), 2);
+        int shownCards = 0;
+        for (auto *card : items(window->contentItem(), "fleetProvider"))
+            if (effectivelyVisible(card))
+                ++shownCards;
+        QCOMPARE(shownCards, 4);
+
+        const auto shown = [&](const QString &name) {
+            for (auto *found : items(window->contentItem(), name))
+                if (effectivelyVisible(found))
+                    return found;
+            return static_cast<QQuickItem *>(nullptr);
+        };
+        backend.applyReplay(replayPayload({}, 0, 0));
+        QTRY_VERIFY(shown("fleetEmpty") != nullptr);
+        QVERIFY(item(window->contentItem(), "replayPosition")->property("text").toString().startsWith("Cursor 0 of 0"));
+        QCOMPARE(scrubber->property("to").toDouble(), 0.0);
+
+        backend.applyReplay("{");
+        QTRY_VERIFY(effectivelyVisible(item(window->contentItem(), "replayError")));
+        QCOMPARE(item(window->contentItem(), "replayError")->property("text").toString(), QString("The replay was not JSON."));
+    }
+
+    void fleetAndReplayTextReadsOnEveryOmarchyTheme() {
+        QFile fixture(QFINDTESTDATA("../../omarchy-plugin/test/fixtures/omarchy-themes.json"));
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        const QJsonArray themes = QJsonDocument::fromJson(fixture.readAll()).array();
+        QCOMPARE(themes.size(), 24);
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        QTemporaryDir icons;
+        QVERIFY(icons.isValid());
+        RestoreEnv assets("FLEET_HEALTH_ICON_ASSETS", icons.path().toUtf8());
+        QStringList problems;
+        problems += fleetContrastProblems("fallback", {});
+        for (const QJsonValue &value : themes) {
+            const QJsonObject theme = value.toObject();
+            problems += fleetContrastProblems(theme.value("name").toString(), omarchyColorsToml(theme));
+        }
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 

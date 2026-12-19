@@ -1,0 +1,9 @@
+# Replay scrubber
+
+- History is the store plus every flight snapshot. `packages/health/src/history.js` `loadHistory` reads `calls.jsonl` with `readCalls` and the snapshots with `readSnapshots` in `flight.js`. `mergeHistory` keeps the larger multiset count per `callKey`, so a call in both the store and a snapshot counts once, and a call only in a snapshot is added back.
+- `order.js` `callKey` and `orderCalls` sort by `atMs`, then by the JSON of the record. Ties are the same whatever order the input came in, and the replay test that shuffles the input relies on this.
+- `packages/health/src/replay.js` `createReplay(calls, { fromMs, toMs })`. The domain is the events in `[fromMs, toMs]`. `count` is the domain size. Cursor `c` runs from 0 to `count`. `timeAt(0)` is the first event minus 1 ms. `timeAt(c)` is `domain[c - 1].atMs`. `cursorAt(T)` counts events at or before `T`, so an event exactly at `T` is included. Out-of-range cursors throw a `RangeError`.
+- `fleetAt(atMs, { window, demo })` builds the map from every event at or before `atMs`, including events before the domain. The domain only sets the cursor range, so `--from`, `--to` and `--incident` never hide history from the map.
+- CLI: `tracefleet-health replay [--window W] [--from T] [--to T] [--at T | --cursor N | --incident NAME] [--text]`. `--incident` sets the domain to the snapshot's range (earliest call to `frozenAt`). `--at` and `--cursor` together are refused. Demo data skips the snapshots, because the demo store has none.
+- Qt: `ReplayView.qml` sends only the cursor or incident. `Backend::setReplayCursor` maps the cursor at or past the count to `-1`, which means live: the next reply follows new calls. The slider binds its value to `Math.min(cursor, to)` so a new range never clamps it to 0.
+- Related: [[codebase/fleet-map]], [[codebase/flight-recorder]], [[codebase/api-call]], [[codebase/usage-aggregation]]

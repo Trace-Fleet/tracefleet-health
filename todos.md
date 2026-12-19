@@ -1,12 +1,10 @@
 # Todos
 
 ## Next
-Nothing queued. Build order step 10 is item 1 in the Inbox.
+Nothing queued. Item 1 in the Inbox is the next open item.
 
 ## Inbox
-1. [ ] Live fleet map and replay scrubber (build order step 10)
-2. [ ] Evaluate the prior art listed in HANDOFF.md and record the result in NOTICE.md
-3. [ ] Highlight the failing rows on the Fleet Health Board, as the bar panel does (follow-up to the panel highlight)
+1. [ ] Highlight the failing rows on the Fleet Health Board, as the bar panel does (follow-up to the panel highlight)
 
 ## Done
 - [x] Repository, rules, CI and merge gate
@@ -17,3 +15,5 @@ Nothing queued. Build order step 10 is item 1 in the Inbox.
 - [x] Provider switching: confirmed Switch writes the preferred-provider file (#7, #47)
 - [x] Health panel: a single bar dot, provider cards, each provider's own status note, and failure highlighting in warning and urgent colours (build order step 8)
 - [x] Codex and Gemini polish, canary runs, and the flight recorder (build order step 9)
+- [x] Live fleet map and replay scrubber, in the terminal and the Fleet Health window (build order step 10)
+- [x] Evaluate the prior art listed in HANDOFF.md and record the result in NOTICE.md

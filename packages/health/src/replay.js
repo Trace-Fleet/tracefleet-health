@@ -1,0 +1,46 @@
+import { fleetMap } from "./fleet.js";
+import { orderCalls } from "./order.js";
+
+function countAtOrBefore(sorted, atMs) {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (sorted[mid].atMs <= atMs) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+export function createReplay(calls, { fromMs = -Infinity, toMs = Infinity } = {}) {
+  if (Number.isNaN(fromMs) || Number.isNaN(toMs)) throw new Error("replay range needs numeric bounds.");
+  const events = orderCalls(calls);
+  const domain = events.filter((call) => call.atMs >= fromMs && call.atMs <= toMs);
+  const count = domain.length;
+
+  function timeAt(cursor) {
+    if (!Number.isInteger(cursor) || cursor < 0 || cursor > count) {
+      throw new RangeError(`cursor takes a whole number from 0 to ${count}.`);
+    }
+    if (count === 0) return null;
+    return cursor === 0 ? domain[0].atMs - 1 : domain[cursor - 1].atMs;
+  }
+
+  function fleetAt(atMs, options = {}) {
+    const prefix = events.slice(0, countAtOrBefore(events, atMs));
+    return fleetMap(prefix, { ...options, nowMs: atMs });
+  }
+
+  return {
+    count,
+    firstAtMs: count === 0 ? null : domain[0].atMs,
+    lastAtMs: count === 0 ? null : domain[count - 1].atMs,
+    cursorAt: (atMs) => countAtOrBefore(domain, atMs),
+    timeAt,
+    fleetAt,
+    fleetAtCursor(cursor, options = {}) {
+      const atMs = timeAt(cursor);
+      return atMs === null ? null : fleetAt(atMs, options);
+    },
+  };
+}

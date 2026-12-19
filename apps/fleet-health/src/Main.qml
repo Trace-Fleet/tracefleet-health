@@ -45,6 +45,30 @@ ApplicationWindow {
     Shortcut { sequence: "1"; enabled: backend.page === "usage"; onActivated: backend.usageMetric = "cost" }
     Shortcut { sequence: "2"; enabled: backend.page === "usage"; onActivated: backend.usageMetric = "tokens" }
     Shortcut { sequence: "3"; enabled: backend.page === "usage"; onActivated: backend.usageMetric = "limits" }
+    Shortcut {
+        sequence: "F"
+        onActivated: {
+            backend.page = "fleet"
+            backend.reloadFleet()
+        }
+    }
+    Shortcut {
+        sequence: "R"
+        onActivated: {
+            backend.page = "replay"
+            backend.reloadReplay()
+        }
+    }
+    Shortcut {
+        sequence: "Left"
+        enabled: backend.page === "replay"
+        onActivated: backend.setReplayCursor(backend.replayCursor - 1)
+    }
+    Shortcut {
+        sequence: "Right"
+        enabled: backend.page === "replay"
+        onActivated: backend.setReplayCursor(backend.replayCursor + 1)
+    }
 
     Item {
         anchors.fill: parent
@@ -105,6 +129,38 @@ ApplicationWindow {
                         target: sessionsTab
                         property: "checked"
                         value: backend.page === "sessions"
+                    }
+                }
+                PaletteButton {
+                    id: fleetTab
+                    objectName: "fleetTab"
+                    text: qsTr("Fleet")
+                    checkable: true
+                    ButtonGroup.group: pageGroup
+                    onClicked: {
+                        backend.page = "fleet"
+                        backend.reloadFleet()
+                    }
+                    Binding {
+                        target: fleetTab
+                        property: "checked"
+                        value: backend.page === "fleet"
+                    }
+                }
+                PaletteButton {
+                    id: replayTab
+                    objectName: "replayTab"
+                    text: qsTr("Replay")
+                    checkable: true
+                    ButtonGroup.group: pageGroup
+                    onClicked: {
+                        backend.page = "replay"
+                        backend.reloadReplay()
+                    }
+                    Binding {
+                        target: replayTab
+                        property: "checked"
+                        value: backend.page === "replay"
                     }
                 }
                 Item { Layout.fillWidth: true }
@@ -312,6 +368,50 @@ ApplicationWindow {
                 }
             }
 
+            ColumnLayout {
+                objectName: "fleetPage"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 12
+                visible: backend.page === "fleet"
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    ComboBox {
+                        id: fleetWindow
+                        objectName: "fleetWindow"
+                        Layout.preferredWidth: 100
+                        model: backend.mapWindows
+                        onActivated: backend.mapWindow = currentText
+                        Binding {
+                            target: fleetWindow
+                            property: "currentIndex"
+                            value: Math.max(0, backend.mapWindows.indexOf(backend.mapWindow))
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+                }
+
+                FleetMapView {
+                    objectName: "fleetMap"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    map: backend.fleet
+                    errorText: backend.fleetError
+                    detailText: backend.fleetDetail
+                }
+            }
+
+            ReplayView {
+                objectName: "replayPage"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: backend.page === "replay"
+            }
+
         }
     }
 
@@ -343,6 +443,9 @@ ApplicationWindow {
                     { keys: "1", action: qsTr("Usage cost") },
                     { keys: "2", action: qsTr("Usage tokens") },
                     { keys: "3", action: qsTr("Usage limits") },
+                    { keys: "F", action: qsTr("Show the fleet map") },
+                    { keys: "R", action: qsTr("Show replay") },
+                    { keys: "←  →", action: qsTr("Step the replay") },
                     { keys: "?", action: qsTr("Show or hide the shortcuts") },
                     { keys: "Q", action: qsTr("Quit") }
                 ]

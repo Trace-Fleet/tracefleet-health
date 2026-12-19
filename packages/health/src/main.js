@@ -28,11 +28,23 @@ import {
   runCanaryPass,
 } from "./canary.js";
 import { listSnapshots } from "./flight.js";
+import { fleetMap } from "./fleet.js";
+import { renderFleet } from "./fleet-view.js";
+import { loadHistory } from "./history.js";
+import { createReplay } from "./replay.js";
 
 const USAGE = `usage: tracefleet-health <command>
 
   watch [--window W] [--interval S]
                               the same provider cards in the terminal, redrawn every S seconds (default 2)
+  fleet [--window W] [--watch] [--interval S] [--json]
+                              the live fleet map: each provider's state, latency and failures, its running and stuck
+                              sessions, and the latest calls; drawn once, or redrawn every S seconds with --watch;
+                              --json prints the same model as JSON
+  replay [--window W] [--from T] [--to T] [--at T | --cursor N | --incident NAME] [--text]
+                              scrub the recorded history (the store and the flight snapshots) to time T, cursor N
+                              or incident NAME, and print the fleet map at that point as JSON; --text draws it;
+                              T is an ISO time or epoch milliseconds; with no position it shows the end of the range
   status [--window W]         print the health panel as JSON, comparing the last W (15m, 1h or 1d; default 15m)
                               with the 7 days before it
   usage [--range R] [--provider P]
@@ -70,15 +82,24 @@ async function currentReport(window = "15m") {
   return { source, healthReport: report(await readCalls(source.storePath), Date.now(), WINDOWS[window].ms) };
 }
 
-async function currentPanel(window) {
-  const { source, healthReport } = await currentReport(window);
-  const view = panel(healthReport, { window, demo: source.demo });
+async function withFeeds(view) {
   const ids = new Set(alerting(view));
   const feeds = await providerStatuses(PROVIDERS.filter((p) => ids.has(p.id)), {
     dir: feedsDir(process.env, homedir()),
     nowMs: Date.parse(view.at),
   });
-  return { source, view: withProviderStatus(view, feeds) };
+  return withProviderStatus(view, feeds);
+}
+
+async function currentPanel(window) {
+  const { source, healthReport } = await currentReport(window);
+  return { source, view: await withFeeds(panel(healthReport, { window, demo: source.demo })) };
+}
+
+async function currentFleet(window) {
+  const source = await activeSource(process.env, homedir());
+  const map = fleetMap(await readCalls(source.storePath), { nowMs: Date.now(), window, demo: source.demo });
+  return { source, map: await withFeeds(map) };
 }
 
 function windowOption(args) {
@@ -145,19 +166,146 @@ function nowMsOption(args) {
   return value;
 }
 
-async function watch(args) {
-  const window = windowOption(args);
-  const intervalMs = secondsOption(args, "--interval", 2, 0.2) * 1000;
-  const color = process.stdout.isTTY && !process.env.NO_COLOR;
+function colorOutput() {
+  return Boolean(process.stdout.isTTY && !process.env.NO_COLOR);
+}
+
+async function redraw(intervalMs, frame) {
   process.on("exit", () => process.stdout.write("\x1b[?25h\n"));
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(0));
   process.stdout.write("\x1b[?25l");
   for (;;) {
-    const { source, view } = await currentPanel(window);
-    const screen = renderCards(view, { color, storePath: source.storePath });
-    process.stdout.write(`\x1b[H\x1b[2J${screen}\n`);
+    process.stdout.write(`\x1b[H\x1b[2J${await frame(colorOutput())}\n`);
     await sleep(intervalMs);
   }
+}
+
+async function watch(args) {
+  const window = windowOption(args);
+  const intervalMs = secondsOption(args, "--interval", 2, 0.2) * 1000;
+  await redraw(intervalMs, async (color) => {
+    const { source, view } = await currentPanel(window);
+    return renderCards(view, { color, storePath: source.storePath });
+  });
+}
+
+async function fleetFrame(window, { color, json }) {
+  const { source, map } = await currentFleet(window);
+  return json ? JSON.stringify(map) : renderFleet(map, { color, storePath: source.storePath });
+}
+
+async function fleet(args) {
+  const window = windowOption(args);
+  const json = flagOption(args, "--json");
+  if (!flagOption(args, "--watch")) {
+    console.log(await fleetFrame(window, { color: colorOutput(), json }));
+    return;
+  }
+  if (json) throw new Error("fleet --watch draws text; drop --json or drop --watch.");
+  await redraw(secondsOption(args, "--interval", 2, 0.2) * 1000, (color) => fleetFrame(window, { color, json: false }));
+}
+
+function timeOption(args, name) {
+  const index = args.indexOf(name);
+  if (index === -1) return null;
+  const value = args[index + 1];
+  if (typeof value !== "string" || value === "" || value.startsWith("--")) {
+    throw new Error(`${name} needs an ISO time or epoch milliseconds.`);
+  }
+  const ms = /^-?\d+$/.test(value) ? Number(value) : Date.parse(value);
+  if (!Number.isFinite(ms)) throw new Error(`${name} needs an ISO time or epoch milliseconds, got "${value}".`);
+  return ms;
+}
+
+function cursorOption(args) {
+  const index = args.indexOf("--cursor");
+  if (index === -1) return null;
+  const value = args[index + 1];
+  if (!/^\d+$/.test(value ?? "")) throw new Error("--cursor needs a whole number of events, 0 or more.");
+  return Number(value);
+}
+
+function incidentOf(snapshot) {
+  const frozenMs = Date.parse(snapshot.frozenAt);
+  const times = snapshot.calls.map((call) => call.atMs);
+  return {
+    name: snapshot.name,
+    reason: snapshot.reason,
+    frozenAt: snapshot.frozenAt,
+    fromMs: Math.min(frozenMs, ...times),
+    toMs: frozenMs,
+    calls: snapshot.calls.length,
+  };
+}
+
+function publicIncident({ fromMs, toMs, ...rest }) {
+  return { ...rest, fromAt: isoOrNull(fromMs), toAt: isoOrNull(toMs) };
+}
+
+function incidentOption(args, incidents) {
+  const index = args.indexOf("--incident");
+  if (index === -1) return null;
+  const name = args[index + 1];
+  const incident = incidents.find((item) => item.name === name);
+  if (!incident) throw new Error("--incident needs a snapshot name from tracefleet-health flight.");
+  return incident;
+}
+
+function positionOption(args, replayer, incident) {
+  const at = timeOption(args, "--at");
+  const cursor = cursorOption(args);
+  if (at !== null && cursor !== null) throw new Error("replay takes one of --at or --cursor.");
+  if (at !== null) return { atMs: at, cursor: replayer.cursorAt(at) };
+  if (cursor !== null) return { atMs: replayer.timeAt(cursor), cursor };
+  if (incident) return { atMs: incident.toMs, cursor: replayer.cursorAt(incident.toMs) };
+  return { atMs: replayer.timeAt(replayer.count), cursor: replayer.count };
+}
+
+function isoOrNull(ms) {
+  return ms === null || !Number.isFinite(ms) ? null : new Date(ms).toISOString();
+}
+
+async function replay(args) {
+  const window = windowOption(args);
+  const home = homedir();
+  const source = await activeSource(process.env, home);
+  const history = await loadHistory({
+    storePath: source.storePath,
+    flightDir: flightDirFrom(process.env, home),
+    includeSnapshots: !source.demo,
+  });
+  const incidents = history.snapshots.map(incidentOf);
+  const incident = incidentOption(args, incidents);
+  const bounds = incident
+    ? { fromMs: incident.fromMs, toMs: incident.toMs }
+    : { fromMs: timeOption(args, "--from") ?? -Infinity, toMs: timeOption(args, "--to") ?? Infinity };
+  const replayer = createReplay(history.calls, bounds);
+  const position = positionOption(args, replayer, incident);
+  const fleetAt = position.atMs === null ? null : replayer.fleetAt(position.atMs, { window, demo: source.demo });
+  if (flagOption(args, "--text")) {
+    const color = colorOutput();
+    const heading = `Replay · cursor ${position.cursor} of ${replayer.count}`;
+    console.log(fleetAt === null ? "Replay: no recorded calls yet." : renderFleet(fleetAt, { color, storePath: source.storePath, heading }));
+    return;
+  }
+  console.log(
+    JSON.stringify({
+      source: { store: source.storePath, demo: source.demo, storeCalls: history.storeCount, snapshots: history.snapshots.length },
+      range: {
+        from: isoOrNull(bounds.fromMs),
+        to: isoOrNull(bounds.toMs),
+        count: replayer.count,
+        firstAt: isoOrNull(replayer.firstAtMs),
+        lastAt: isoOrNull(replayer.lastAtMs),
+      },
+      cursor: position.cursor,
+      at: isoOrNull(position.atMs),
+      window,
+      incident: incident === null ? null : publicIncident(incident),
+      incidents: incidents.map(publicIncident),
+      fleet: fleetAt,
+    }),
+  );
 }
 
 async function canary(args) {
@@ -193,6 +341,8 @@ const COMMANDS = {
   flight: async () => {
     console.log(JSON.stringify(await listSnapshots(flightDirFrom(process.env, homedir()))));
   },
+  fleet,
+  replay,
   status: async (args) => {
     const { view } = await currentPanel(windowOption(args));
     const preference = await readPreference(preferredProviderPath(process.env, homedir()));
