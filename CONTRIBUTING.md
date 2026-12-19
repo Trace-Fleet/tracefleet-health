@@ -12,6 +12,16 @@ pnpm test
 
 `mise.toml` pins Node 26.14.0 and pnpm 12.26.0. `package.json` requires Node `>=26.14.0`.
 
+### Claude Code brain hooks
+
+The brain-vault hooks in `.claude/hooks/` run only after you opt in on your checkout:
+
+```sh
+cp .claude/settings.local.example.json .claude/settings.local.json
+```
+
+If `.claude/settings.local.json` already exists, merge its `hooks` block into it instead. The copy is gitignored, and Claude Code asks you to trust the folder before it runs the hooks. A committed project settings file would run them for every developer who trusts the folder, so the registration is not committed as active config. An opted-in checkout makes `repo-sec-check` report CFG067 (info) for that file; that finding is expected there.
+
 ## Pull requests
 
 Open work as a draft. Do not mark a pull request ready, and do not merge it, until the merge gate below passes on that head commit.

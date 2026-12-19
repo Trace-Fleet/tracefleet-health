@@ -11,7 +11,7 @@ This file records what was copied, what was only used as prior art, and the lice
 The scaffold was copied from [`Trace-Fleet/tracefleet`](https://github.com/Trace-Fleet/tracefleet) at commit `4b249cf` (`chore: add CODEOWNERS naming @il00k (#12)`). Same owner, same MIT license. Copied files:
 
 - `.agents/skills/`, except `execute`, `schedule`, `fleet-check`, `pr-sampler`, `noodle` and `verify-alias-sync`, which are specific to tracefleet's noodle setup and alias-sync app.
-- `.claude/settings.json` and `.claude/hooks/`.
+- `.claude/hooks/` and the hook registration in `.claude/settings.local.example.json` (formerly `.claude/settings.json`).
 - `brain/principles.md`, `brain/principles/`, `brain/plans/index.md`, `brain/standing-rules.md`, `brain/standing-rules/`.
 - `tools/check-comments.js`, `tools/check-comments.test.js`.
 - `.github/scripts/check-regression-test.sh`, `.github/workflows/codeql.yml`, `comments.yml`, `regression-test.yml`, `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/`.
