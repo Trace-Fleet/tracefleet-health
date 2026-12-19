@@ -72,12 +72,20 @@ const USAGE = `usage: tracefleet-health <command>
                               in the environment, record the outcome in the store, and print it as JSON; --dry-run
                               prints the plan and sends nothing; nothing is sent unless canary.json sets enabled true
   canary watch                run canary run every intervalMinutes from canary.json until stopped
+  t3-projects [--json]        print T3 Code's active projects, newest first, the T3 provider and model each card starts, and
+                              problem: null, noCli, noData, unreadable, noProjects or stopped
+  t3-launch --provider ID --project ID|PATH [--prompt TEXT] [--dry-run] [--json]
+                              start a brand-new T3 Code thread on provider ID (anthropic, openai, google or xai) with the
+                              prompt from stdin or --prompt, and print its thread id and link; it only ever runs
+                              t3 thread start, so it cannot message or change an existing thread; --dry-run prints the
+                              command and starts nothing
   flight                      list the flight recorder snapshots in TRACEFLEET_FLIGHT_DIR, else $XDG_STATE_HOME/tracefleet-health/flight
 
 Reads TRACEFLEET_HEALTH_STORE, else $XDG_STATE_HOME/tracefleet-health/calls.jsonl, else ~/.local/state/tracefleet-health/calls.jsonl.
 The preferred-provider file is TRACEFLEET_PREFERRED_PROVIDER_FILE, else $XDG_STATE_HOME/tracefleet/preferred-provider.json, else ~/.local/state/tracefleet/preferred-provider.json. A preference older than 24 hours is stale and ignored.
 usage also reads $XDG_STATE_HOME/omarchy/agents/usage/*.json for vendor limits (read-only), with TraceFleet
 read-only fallbacks when those records are missing, empty, stale, or waiting for auth.
+t3-projects and t3-launch read T3CODE_HOME, else ~/.t3, and run TRACEFLEET_T3_BIN, else t3 on PATH.
 Per-provider billing mode overrides: $XDG_CONFIG_HOME/tracefleet-health/billing.json.`;
 
 async function currentReport(window = "15m") {
@@ -386,6 +394,14 @@ const COMMANDS = {
   },
   switch: async (args) => {
     await runSwitch(args, { env: process.env, home: homedir() });
+  },
+  "t3-projects": async (args) => {
+    const { runT3Projects } = await import("./t3-launcher.js");
+    console.log(JSON.stringify(await runT3Projects(args, { env: process.env, home: homedir() })));
+  },
+  "t3-launch": async (args) => {
+    const { runT3Launch } = await import("./t3-launcher.js");
+    console.log(JSON.stringify(await runT3Launch(args, { env: process.env, home: homedir(), stdin: process.stdin })));
   },
   demo: async (args) => {
     const phaseMs = secondsOption(args, "--phase-seconds", 20, 0) * 1000;

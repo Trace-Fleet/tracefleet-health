@@ -22,7 +22,7 @@ In `~/.local/state/tracefleet-health/calls.jsonl`, or under `$XDG_STATE_HOME` if
 
 ## Does it send anything over the internet?
 
-Only to check a provider's public status page, and only when that provider's card is Failing or Slower than usual. It checks at most once every 5 minutes per provider and gives up after 2 seconds. Your calls and their details never leave your machine.
+Only to check a provider's public status page, and only when that provider's card is Failing or Slower than usual. It checks at most once every 5 minutes per provider and gives up after 2 seconds. Your calls and their details never leave your machine. **New T3 task** hands your prompt to T3 Code, and T3 Code sends it to the provider.
 
 ## Do I need Grafana, Tempo, or any other dashboard?
 
@@ -63,6 +63,14 @@ Override a provider's billing mode in `~/.config/tracefleet-health/billing.json`
 ## Can I jump from a Usage bar to its sessions?
 
 Yes. Click a bar on the Usage chart, or focus it and press Enter or Space. A bar with one session opens that session's timeline. A bar with several opens a short list sorted by the active metric (cost or tokens), and you pick one with a click or Enter. Bars with no sessions do nothing. Escape, a click elsewhere, or changing the range, provider, metric, or tab closes the list.
+
+## Can New T3 task disturb a thread that is already running?
+
+It never messages, changes or stops an existing thread. It only runs `t3 thread start`, which creates a new one. Two threads in the same project can still edit the same files when T3 Code runs them in the project folder. See [New T3 task](t3-tasks.md#what-it-can-and-cannot-touch).
+
+## Where does my New T3 task prompt go?
+
+To T3 Code on this machine, which sends it to the provider you picked. tracefleet-health does not store it.
 
 ## Why does a Board card say "Quota not reported"?
 

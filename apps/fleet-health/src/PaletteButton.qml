@@ -5,6 +5,7 @@ Button {
     id: control
 
     property bool accented: false
+    property bool enterPresses: true
     readonly property bool filled: accented || checked
     readonly property bool marked: visualFocus || down || hovered
     readonly property int edge: !enabled ? 0 : (marked ? 2 : (filled ? 0 : 1))
@@ -22,6 +23,14 @@ Button {
     Keys.onShortcutOverride: function (event) {
         if (event.key === Qt.Key_Space && visualFocus)
             event.accepted = true
+    }
+    Keys.onReturnPressed: function (event) { pressWithEnter(event) }
+    Keys.onEnterPressed: function (event) { pressWithEnter(event) }
+
+    function pressWithEnter(event) {
+        event.accepted = enterPresses
+        if (enterPresses && !event.isAutoRepeat)
+            click()
     }
 
     background: Rectangle {

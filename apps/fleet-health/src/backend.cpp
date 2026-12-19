@@ -1,12 +1,16 @@
 #include "backend.h"
 
+#include <QClipboard>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
+#include <algorithm>
 
 namespace {
 QString statusProgram() {
@@ -85,6 +89,33 @@ QVariantMap recommendFrom(const QJsonValue &value) {
             {"name", name},
             {"headroom", headroomFrom(object.value("headroom"))},
             {"reason", jsonText(object.value("reason"))}};
+}
+
+// The T3 provider instance behind each card, so a reply can't name another one.
+QString taskInstance(const QString &provider) {
+    if (provider == QLatin1String("anthropic"))
+        return QStringLiteral("claudeAgent");
+    if (provider == QLatin1String("openai"))
+        return QStringLiteral("codex");
+    if (provider == QLatin1String("google"))
+        return QStringLiteral("antigravity");
+    if (provider == QLatin1String("xai"))
+        return QStringLiteral("cursor");
+    return {};
+}
+
+// The link, or nothing unless it is a web link to this machine.
+QString localWebUrl(const QJsonValue &value) {
+    const QUrl url(jsonText(value), QUrl::StrictMode);
+    const bool web = url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https");
+    const bool local = url.host() == QLatin1String("localhost") || QHostAddress(url.host()).isLoopback();
+    return url.isValid() && web && local && url.userInfo().isEmpty() ? url.toString(QUrl::FullyEncoded) : QString();
+}
+
+QString processDetail(QProcess &process) {
+    const QByteArray out = process.readAllStandardOutput();
+    const QByteArray err = process.readAllStandardError();
+    return QString::fromUtf8(err.isEmpty() ? out : err).trimmed();
 }
 
 // Ids from one value or a comma list, in any number of entries. Blanks and
@@ -292,6 +323,28 @@ Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) 
         }
         applyReplay(out);
     });
+
+    connect(&m_taskProjectsProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            failTaskProjects(m_taskProjectsProcess.errorString());
+    });
+    connect(&m_taskProjectsProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        if (status == QProcess::NormalExit && code == 0)
+            applyTaskProjects(m_taskProjectsProcess.readAllStandardOutput());
+        else
+            failTaskProjects(processDetail(m_taskProjectsProcess));
+    });
+
+    connect(&m_taskProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            failTask(m_taskProcess.errorString());
+    });
+    connect(&m_taskProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        if (status == QProcess::NormalExit && code == 0)
+            applyTaskThread(m_taskProcess.readAllStandardOutput());
+        else
+            failTask(processDetail(m_taskProcess));
+    });
 }
 
 Backend::~Backend() {
@@ -302,6 +355,16 @@ Backend::~Backend() {
     m_sessionDetailProcess.disconnect();
     m_fleetProcess.disconnect();
     m_replayProcess.disconnect();
+    m_taskProjectsProcess.disconnect();
+    m_taskProcess.disconnect();
+    if (m_taskProjectsProcess.state() != QProcess::NotRunning) {
+        m_taskProjectsProcess.kill();
+        m_taskProjectsProcess.waitForFinished(1000);
+    }
+    if (m_taskProcess.state() != QProcess::NotRunning) {
+        m_taskProcess.kill();
+        m_taskProcess.waitForFinished(1000);
+    }
     if (m_fleetProcess.state() != QProcess::NotRunning) {
         m_fleetProcess.kill();
         m_fleetProcess.waitForFinished(1000);
@@ -979,4 +1042,100 @@ void Backend::failReplay(const QString &error, const QString &detail) {
     m_replayCount = 0;
     m_replayCursor = 0;
     emit replayChanged();
+}
+
+bool Backend::canStartTask(const QString &provider) const {
+    return !taskInstance(provider).isEmpty();
+}
+
+void Backend::loadTaskProjects() {
+    if (m_taskPhase == QLatin1String("loading") || m_taskPhase == QLatin1String("dispatching"))
+        return;
+    m_taskPhase = QStringLiteral("loading");
+    m_taskProblem.clear();
+    m_taskDetail.clear();
+    m_taskThread.clear();
+    emit taskChanged();
+    m_taskProjectsProcess.start(m_program, {"t3-projects", "--json"});
+}
+
+void Backend::startTask(const QString &provider, const QString &project, const QString &prompt) {
+    if (m_taskPhase != QLatin1String("ready") && m_taskPhase != QLatin1String("failed"))
+        return;
+    const bool known = std::any_of(m_taskProjects.cbegin(), m_taskProjects.cend(), [&](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("id")).toString() == project;
+    });
+    if (!known || !m_taskTargets.contains(provider) || prompt.trimmed().isEmpty())
+        return;
+    m_taskPhase = QStringLiteral("dispatching");
+    m_taskDetail.clear();
+    emit taskChanged();
+    m_taskProcess.start(m_program, {"t3-launch", "--provider", provider, "--project=" + project, "--json"});
+    m_taskProcess.write(prompt.toUtf8());
+    m_taskProcess.closeWriteChannel();
+}
+
+void Backend::copyTaskThreadId() const {
+    QGuiApplication::clipboard()->setText(m_taskThread.value(QStringLiteral("threadId")).toString());
+}
+
+void Backend::applyTaskProjects(const QByteArray &json) {
+    const QJsonDocument document = QJsonDocument::fromJson(json);
+    if (!document.isObject()) {
+        failTaskProjects(QString());
+        return;
+    }
+    const QJsonObject object = document.object();
+    m_taskProjects.clear();
+    for (const QJsonValue &value : object.value("projects").toArray()) {
+        const QJsonObject project = value.toObject();
+        const QString id = jsonText(project.value("id"));
+        const QString title = jsonText(project.value("title"));
+        if (!id.isEmpty() && !title.isEmpty())
+            m_taskProjects.append(QVariantMap{{"id", id}, {"title", title}, {"path", jsonText(project.value("path"))}});
+    }
+    m_taskTargets.clear();
+    const QJsonObject targets = object.value("providers").toObject();
+    for (auto it = targets.begin(); it != targets.end(); ++it) {
+        const QJsonObject target = it.value().toObject();
+        const QString instance = jsonText(target.value("instance"));
+        const QString model = jsonText(target.value("model"));
+        if (!instance.isEmpty() && instance == taskInstance(it.key()) && !model.isEmpty())
+            m_taskTargets.insert(it.key(), QVariantMap{{"instance", instance}, {"model", model}});
+    }
+    m_taskProblem = jsonText(object.value("problem"));
+    if (m_taskProblem.isEmpty() && m_taskProjects.isEmpty())
+        m_taskProblem = QStringLiteral("noProjects");
+    m_taskDetail.clear();
+    m_taskPhase = QStringLiteral("ready");
+    emit taskChanged();
+}
+
+void Backend::applyTaskThread(const QByteArray &json) {
+    const QJsonObject object = QJsonDocument::fromJson(json).object();
+    const QString threadId = jsonText(object.value("threadId"));
+    if (threadId.isEmpty()) {
+        failTask(tr("The answer had no thread ID. Check T3 before you try again."));
+        return;
+    }
+    m_taskThread = {{"threadId", threadId}, {"url", localWebUrl(object.value("url"))}};
+    m_taskProblem.clear();
+    m_taskDetail.clear();
+    m_taskPhase = QStringLiteral("started");
+    emit taskChanged();
+}
+
+void Backend::failTaskProjects(const QString &detail) {
+    m_taskProjects.clear();
+    m_taskTargets.clear();
+    m_taskProblem = QStringLiteral("failed");
+    m_taskDetail = detail;
+    m_taskPhase = QStringLiteral("ready");
+    emit taskChanged();
+}
+
+void Backend::failTask(const QString &detail) {
+    m_taskDetail = detail;
+    m_taskPhase = QStringLiteral("failed");
+    emit taskChanged();
 }
