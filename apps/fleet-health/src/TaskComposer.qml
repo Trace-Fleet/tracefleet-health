@@ -45,7 +45,7 @@ Popup {
 
     function focusCurrent() {
         if (!started)
-            prompt.forceActiveFocus(Qt.TabFocusReason)
+            prompt.focusField(Qt.TabFocusReason)
         else if (openThread.visible)
             openThread.forceActiveFocus(Qt.TabFocusReason)
         else
@@ -172,99 +172,17 @@ Popup {
                 text: qsTr("Project")
                 font.pixelSize: 12
             }
-            ComboBox {
-                id: picker
+            PaletteComboBox {
                 objectName: "taskProject"
+                rowName: "taskProjectRow"
+                menuName: "taskProjectMenu"
                 Layout.fillWidth: true
-                implicitHeight: 40
                 enabled: !composer.dispatching && count > 0
-                model: backend.taskProjects
-                textRole: "title"
-                valueRole: "id"
-                displayText: composer.project ? composer.project.title : "–"
-                onActivated: composer.projectId = currentValue
+                entries: backend.taskProjects
+                selected: composer.projectId
+                subtitleOf: function (entry) { return entry.path }
+                onPicked: function (key) { composer.projectId = key }
                 Accessible.name: qsTr("Project")
-
-                Binding {
-                    target: picker
-                    property: "currentIndex"
-                    value: backend.taskProjects.findIndex(function (entry) { return entry.id === composer.projectId })
-                }
-
-                background: Rectangle {
-                    radius: theme.radius
-                    color: theme.background
-                    border.width: picker.visualFocus || picker.popup.visible ? 2 : 1
-                    border.color: picker.visualFocus || picker.popup.visible ? theme.foreground : theme.secondary
-                }
-                indicator: Text {
-                    x: picker.mirrored ? 12 : picker.width - width - 12
-                    y: (picker.height - height) / 2
-                    text: "▾"
-                    font: picker.font
-                    color: theme.foreground
-                }
-                contentItem: Text {
-                    leftPadding: picker.mirrored ? 28 : 12
-                    rightPadding: picker.mirrored ? 12 : 28
-                    text: picker.displayText
-                    textFormat: Text.PlainText
-                    font: picker.font
-                    color: theme.foreground
-                    elide: Text.ElideRight
-                    verticalAlignment: Text.AlignVCenter
-                }
-                delegate: ItemDelegate {
-                    id: projectRow
-                    required property var modelData
-                    required property int index
-                    objectName: "taskProjectRow"
-                    width: ListView.view ? ListView.view.width : 0
-                    highlighted: picker.highlightedIndex === index
-                    Accessible.name: modelData.title
-                    background: Rectangle {
-                        radius: theme.radius
-                        color: theme.background
-                        border.width: projectRow.highlighted ? 2 : 0
-                        border.color: theme.foreground
-                    }
-                    contentItem: Column {
-                        Text {
-                            width: parent.width
-                            text: projectRow.modelData.title
-                            textFormat: Text.PlainText
-                            font: picker.font
-                            color: theme.foreground
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            width: parent.width
-                            text: projectRow.modelData.path
-                            textFormat: Text.PlainText
-                            font.pixelSize: 11
-                            color: theme.boardNote
-                            elide: Text.ElideMiddle
-                        }
-                    }
-                }
-                popup: Popup {
-                    objectName: "taskProjectMenu"
-                    y: picker.height + 4
-                    width: picker.width
-                    padding: 6
-                    background: Rectangle {
-                        color: theme.background
-                        border.width: 1
-                        border.color: theme.foreground
-                        radius: theme.radius
-                    }
-                    contentItem: ListView {
-                        implicitHeight: Math.min(contentHeight, 220)
-                        clip: true
-                        model: picker.delegateModel
-                        currentIndex: picker.highlightedIndex
-                    }
-                }
             }
             Label {
                 objectName: "taskProjectPath"
@@ -281,58 +199,18 @@ Popup {
                 text: qsTr("Prompt")
                 font.pixelSize: 12
             }
-            ScrollView {
-                id: promptScroll
+            PaletteTextArea {
+                id: prompt
+                areaName: "taskPrompt"
+                placeholderName: "taskPlaceholder"
+                hint: qsTr("What should %1 do?").arg(composer.providerName)
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.minimumHeight: 56
                 Layout.preferredHeight: 150
-                contentWidth: availableWidth
-                background: Rectangle {
-                    radius: theme.radius
-                    color: theme.background
-                    border.width: prompt.activeFocus ? 2 : 1
-                    border.color: prompt.activeFocus ? theme.foreground : theme.secondary
-
-                    Label {
-                        objectName: "taskPlaceholder"
-                        x: 10
-                        y: 10
-                        width: parent.width - 20
-                        visible: prompt.text === "" && prompt.preeditText === ""
-                        text: qsTr("What should %1 do?").arg(composer.providerName)
-                        elide: Text.ElideRight
-                        color: theme.boardNote
-                    }
-                }
-
-                TextArea {
-                    id: prompt
-                    objectName: "taskPrompt"
-                    focus: true
-                    padding: 10
-                    topPadding: 10
-                    bottomPadding: 10
-                    background: null
-                    readOnly: composer.dispatching
-                    textFormat: TextEdit.PlainText
-                    wrapMode: TextEdit.Wrap
-                    color: theme.foreground
-                    selectionColor: theme.colors ? theme.controlFill(true) : theme.foreground
-                    selectedTextColor: theme.colors ? theme.controlInk(true) : theme.background
-                    Accessible.name: qsTr("Prompt")
-
-                    Keys.onPressed: function (event) {
-                        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && event.modifiers & Qt.ControlModifier) {
-                            composer.submit()
-                            event.accepted = true
-                        } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
-                            const forward = event.key === Qt.Key_Tab
-                            prompt.nextItemInFocusChain(forward).forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
-                            event.accepted = true
-                        }
-                    }
-                }
+                readOnly: composer.dispatching
+                Accessible.name: qsTr("Prompt")
+                onSubmitted: composer.submit()
             }
             Note {
                 objectName: "taskHint"

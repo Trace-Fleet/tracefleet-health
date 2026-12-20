@@ -81,6 +81,38 @@ function taskProblem(code) {
         return qsTr("T3 Code is not running. Start it before you start the task.")
     case "failed":
         return qsTr("Could not read T3 projects.")
+    case "noThreads":
+        return qsTr("T3 Code has no threads to hand off.")
+    case "threadsFailed":
+        return qsTr("Could not read T3 threads.")
     }
     return ""
+}
+
+function threadBlocked(code) {
+    switch (code) {
+    case "running":
+        return qsTr("Still running. Let it finish, or stop it in T3 Code.")
+    case "resumes":
+        return qsTr("It resumes by itself when its usage limit resets. Stop that in T3 Code first.")
+    case "shared":
+        return qsTr("Another thread is running in the same worktree.")
+    case "missing":
+        return qsTr("Its worktree folder no longer exists.")
+    case "git":
+        return qsTr("Its worktree is on main or master, detached, or in the middle of a merge or rebase.")
+    }
+    return ""
+}
+
+function reviewKind(id) {
+    switch (id) {
+    case "diff-review":
+        return qsTr("Diff review")
+    case "security-review":
+        return qsTr("Security review")
+    case "second-opinion":
+        return qsTr("Second opinion")
+    }
+    return id
 }

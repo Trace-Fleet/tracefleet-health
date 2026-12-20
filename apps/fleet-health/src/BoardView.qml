@@ -22,6 +22,7 @@ Item {
     }
 
     TaskComposer { id: taskComposer }
+    HandoffDialog { id: handoffDialog }
 
     component ProviderMark: Item {
         id: mark
@@ -457,6 +458,17 @@ Item {
                                     text: qsTr("New T3 task")
                                     Accessible.name: qsTr("New T3 task on %1").arg(modelData.name || "")
                                     onClicked: taskComposer.openFor(newTask, card.providerId, modelData.name || "", modelData.role || "")
+                                }
+
+                                PaletteButton {
+                                    id: passWork
+                                    objectName: "passWork"
+                                    property string providerId: card.providerId
+                                    visible: backend.canStartTask(card.providerId)
+                                    enabled: !handoffDialog.busy || handoffDialog.providerId === card.providerId
+                                    text: qsTr("Hand off / review")
+                                    Accessible.name: qsTr("Hand off work to %1, or ask it for a review").arg(modelData.name || "")
+                                    onClicked: handoffDialog.openFor(passWork, card.providerId, modelData.name || "", modelData.role || "")
                                 }
 
                                 PaletteButton {

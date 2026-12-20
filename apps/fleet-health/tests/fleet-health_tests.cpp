@@ -1089,6 +1089,148 @@ QStringList composerContrastProblems(const QString &name, const QByteArray &toml
         problems.prepend(name);
     return problems;
 }
+
+QByteArray handoffThreadsPayload(const QByteArray &problem = "null") {
+    return R"({"threads":[{"threadId":"t-run","title":"Busy work","project":"recipes","path":"/w/busy","branch":"feat/busy","eligible":false,"blocked":"running"},
+        {"threadId":"t-1","title":"Fix the parser","project":"tracefleet","path":"/w/parser","branch":"feat/parser","eligible":true,"blocked":null},
+        {"threadId":"t-2","title":"Add a page","project":"recipes","path":"/w/page","branch":"feat/page","eligible":true,"blocked":null}],"problem":)"
+        + problem
+        + R"(,"providers":{"anthropic":{"instance":"claudeAgent","model":"claude-opus-5-5"},"openai":{"instance":"codex","model":"gpt-6.3-astra"},"google":{"instance":"antigravity","model":"gemini-4-carbon"},"xai":{"instance":"cursor","model":"default"}}})";
+}
+
+QByteArray reviewTargetsPayload() {
+    return R"({"targets":[{"provider":"anthropic","cli":"claude","available":true},{"provider":"openai","cli":"codex","available":true},
+        {"provider":"google","cli":"gemini","available":false},{"provider":"xai","cli":"grok","available":true}],
+        "kinds":["diff-review","security-review","second-opinion"],
+        "worktrees":[{"path":"/w/busy","title":"Busy work","branch":"feat/busy"},{"path":"/w/repo","title":"recipes","branch":null}],"problem":null})";
+}
+
+const QByteArray HANDED_OFF = R"({"threadId":"t-9","link":"http://127.0.0.1:3773/e/t-9","branch":"feat/parser","commitSha":"0123456789abcdef0123","createdCommit":true,"handoffPath":"/state/handoffs/note.md"})";
+const QByteArray HANDED_OFF_ELSEWHERE = R"({"threadId":"t-9","link":"https://example.com/t-9"})";
+const QByteArray REVIEWED = R"({"outputPath":"/state/delegations/review.md","output":"Looks risky.\n\n1. a.txt:2","branch":"feat/busy","truncated":false})";
+
+// A health CLI for the hand off dialog. `handoff` and `review` are the script's
+// answers to t3-handoff and delegate, which read their text on stdin.
+QString handoffHealth(const QString &directory, const QByteArray &handoff, const QByteArray &review) {
+    const QString script = directory + "/health";
+    const QByteArray folder = directory.toUtf8();
+    write(directory + "/threads.json", handoffThreadsPayload());
+    write(directory + "/targets.json", reviewTargetsPayload());
+    write(directory + "/handed.json", HANDED_OFF);
+    write(directory + "/reviewed.json", REVIEWED);
+    write(script, "#!/bin/bash\ncd '" + folder + "'\ncase \"$1\" in\nt3-threads) cat threads.json ;;\ndelegate-targets) cat targets.json ;;\n"
+                      "t3-handoff) printf '%s\\n' \"$*\" >> log; cat > next; " + handoff + " ;;\n"
+                      "delegate) printf '%s\\n' \"$*\" >> log; cat > question; " + review + " ;;\n*) exit 1 ;;\nesac\n");
+    QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    return script;
+}
+
+QQuickItem *passWorkButton(QQuickWindow *window, const QString &provider) {
+    for (auto *button : items(window->contentItem(), "passWork"))
+        if (button->property("providerId").toString() == provider)
+            return button;
+    return nullptr;
+}
+
+QObject *handoffDialog(QQuickWindow *window) { return window->findChild<QObject *>("handoffDialog"); }
+
+bool handoffOpen(QQuickWindow *window) { return handoffDialog(window) && handoffDialog(window)->property("visible").toBool(); }
+
+QQuickItem *handoffContent(QQuickWindow *window) {
+    return handoffDialog(window) ? handoffDialog(window)->property("contentItem").value<QQuickItem *>() : nullptr;
+}
+
+QQuickItem *handoffItem(QQuickWindow *window, const QString &name) {
+    QQuickItem *content = handoffContent(window);
+    return content ? item(content, name) : nullptr;
+}
+
+QString handoffText(QQuickWindow *window, const QString &name) {
+    QQuickItem *found = handoffItem(window, name);
+    return found && effectivelyVisible(found) ? found->property("text").toString() : QString();
+}
+
+bool flowsReady(const QList<CommandFlow *> &flows) {
+    return QTest::qWaitFor([&] {
+        return std::all_of(flows.begin(), flows.end(), [](CommandFlow *flow) { return flow->phase() == "ready"; });
+    });
+}
+
+// Every text of the hand off dialog against the surface behind it, in each state it can show.
+QStringList handoffContrastProblems(const QString &name, const QByteArray &toml) {
+    QStringList problems;
+    QTemporaryDir dir;
+    if (!toml.isEmpty() && (!QDir(dir.path()).mkpath("theme") || !write(dir.path() + "/theme/colors.toml", toml)))
+        return {name + " theme file"};
+    const QByteArray refuse = "echo 'HEAD is detached.' >&2; exit 1";
+    RestoreEnv bin("FLEET_HEALTH_BIN", handoffHealth(dir.path(), refuse, refuse).toUtf8());
+    Translator translator(dir.path() + "/language");
+    Theme theme(dir.path());
+    Backend backend;
+    QQmlApplicationEngine engine;
+    QStringList warnings;
+    auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+    if (!window)
+        return {name + " window"};
+    backend.applyStatus(routingStatusPayload());
+    if (!QTest::qWaitFor([&] { return passWorkButton(window, "xai") != nullptr; }))
+        return {name + " has no hand off button"};
+    QMetaObject::invokeMethod(passWorkButton(window, "xai"), "clicked");
+    if (!flowsReady({backend.handoff(), backend.review()}))
+        return {name + " never listed threads"};
+    QObject *dialog = handoffDialog(window);
+    settlePopup(dialog);
+
+    const auto collect = [&](QQuickItem *from, const QStringList &required) {
+        QTest::qWait(30);
+        const QImage grab = window->grabWindow();
+        QHash<QString, int> roles;
+        collectBoardText(from, window, grab, &roles, &problems);
+        requireRoles(roles, required, &problems);
+    };
+    const auto check = [&](const QStringList &required) { collect(handoffContent(window), required); };
+    const auto checkMenu = [&](const QString &picker, const QString &row) {
+        QObject *menu = handoffItem(window, picker)->property("popup").value<QObject *>();
+        QMetaObject::invokeMethod(menu, "open");
+        settlePopup(menu);
+        collect(menu->property("contentItem").value<QQuickItem *>(), {row});
+        QMetaObject::invokeMethod(menu, "close");
+    };
+    const auto failed = [&](CommandFlow *flow) { return QTest::qWaitFor([&] { return flow->phase() == "failed"; }); };
+
+    check({"handoffTitle", "handoffTab", "reviewTab", "handoffTarget", "handoffRole", "handoffSafety", "handoffThread",
+           "handoffThreadLine", "handoffNextHint", "handoffHint", "startHandoff", "closeHandoff"});
+    checkMenu("handoffThread", "handoffThreadRow");
+    dialog->setProperty("threadId", "t-run");
+    check({"handoffThreadLine"});
+    backend.handoff()->applyChoices(handoffThreadsPayload("\"stopped\""));
+    check({"handoffProblem"});
+    backend.startHandoff("t-1", "xai", "next");
+    if (!failed(backend.handoff()))
+        return {name + " handoff never failed"};
+    handoffItem(window, "handoffNext")->setProperty("text", "Finish it");
+    check({"handoffError", "handoffDetail", "handoffNext"});
+    backend.handoff()->applyResult(HANDED_OFF);
+    check({"handoffDone", "handoffThreadId", "handoffCommit", "handoffNotePath", "openHandoffThread", "copyHandoffResult"});
+
+    dialog->setProperty("tab", "review");
+    check({"handoffTitle", "handoffTarget", "reviewWorktree", "reviewWorktreeLine", "reviewKind", "reviewQuestionHint"});
+    checkMenu("reviewWorktree", "reviewWorktreeRow");
+    backend.startReview("xai", "diff-review", "/w/busy", "");
+    if (!failed(backend.review()))
+        return {name + " review never failed"};
+    check({"handoffError", "handoffDetail"});
+    backend.review()->applyResult(REVIEWED);
+    check({"reviewDone", "reviewOutput", "reviewPath", "copyHandoffResult"});
+    backend.review()->applyChoices(reviewTargetsPayload());
+    dialog->setProperty("providerId", "google");
+    check({"handoffProblem"});
+    if (!warnings.isEmpty())
+        problems << "qml: " + warnings.join(" | ");
+    if (!problems.isEmpty())
+        problems.prepend(name);
+    return problems;
+}
 } // namespace
 
 class FleetHealthTests : public QObject {
@@ -5005,6 +5147,306 @@ private slots:
         QCOMPARE(official.size(), 24);
         for (const QJsonValue &value : official)
             problems += composerContrastProblems("official " + value.toObject().value("name").toString(), omarchyColorsToml(value.toObject()));
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+
+    void handoffAndReviewSendOnlyOfferedChoicesWithTheirTextOnStdin() {
+        QTemporaryDir dir;
+        RestoreEnv bin("FLEET_HEALTH_BIN", handoffHealth(dir.path(), "sleep 0.2; cat handed.json", "sleep 0.2; cat reviewed.json").toUtf8());
+        Backend backend;
+        backend.startHandoff("t-1", "xai", "too early");
+        backend.startReview("xai", "diff-review", "/w/busy", "too early");
+        QCOMPARE(backend.handoff()->phase(), QString("idle"));
+        QCOMPARE(backend.review()->phase(), QString("idle"));
+        backend.handoff()->load();
+        backend.review()->load();
+        QVERIFY(flowsReady({backend.handoff(), backend.review()}));
+
+        for (const QString &thread : {QString("t-run"), QString("t-9"), QString()})
+            backend.startHandoff(thread, "xai", "hi");
+        for (const QString &provider : {QString("mistral"), QString("cursor"), QString()})
+            backend.startHandoff("t-1", provider, "hi");
+        backend.startReview("google", "diff-review", "/w/busy", "gemini is not installed");
+        backend.startReview("mistral", "diff-review", "/w/busy", "hi");
+        backend.startReview("xai", "fix-it", "/w/busy", "hi");
+        backend.startReview("xai", "diff-review", "/etc", "hi");
+        QCOMPARE(backend.handoff()->phase(), QString("ready"));
+        QCOMPARE(backend.review()->phase(), QString("ready"));
+
+        const QString text = "--x $(whoami) `id` \"a\" 'b'\nline two; rm -rf x\næøå 🥔";
+        backend.startHandoff("t-1", "xai", text);
+        backend.startReview("openai", "security-review", "/w/busy", text);
+        QCOMPARE(backend.handoff()->phase(), QString("running"));
+        QCOMPARE(backend.review()->phase(), QString("running"));
+        backend.startHandoff("t-2", "openai", "a second click");
+        backend.handoff()->load();
+        QTRY_COMPARE(backend.handoff()->phase(), QString("done"));
+        QTRY_COMPARE(backend.review()->phase(), QString("done"));
+        QCOMPARE(QString::fromUtf8(fileText(dir.filePath("next"))), text);
+        QCOMPARE(QString::fromUtf8(fileText(dir.filePath("question"))), text);
+        QStringList log = logLines(dir.filePath("log"));
+        log.sort();
+        QCOMPARE(log, QStringList({"delegate --provider openai --kind security-review --path=/w/busy --prompt=- --json",
+                                   "t3-handoff --thread=t-1 --provider xai --next=- --json"}));
+        QCOMPARE(backend.handoff()->result().value("commitSha").toString(), QString("0123456789abcdef0123"));
+        QCOMPARE(backend.review()->result().value("outputPath").toString(), QString("/state/delegations/review.md"));
+    }
+
+    void handoffRepliesKeepOnlyLocalLinksAndReportJunk() {
+        Backend backend;
+        backend.handoff()->applyResult(HANDED_OFF_ELSEWHERE);
+        QCOMPARE(backend.handoff()->phase(), QString("done"));
+        QCOMPARE(backend.handoff()->result().value("link").toString(), QString());
+        backend.handoff()->applyResult(HANDED_OFF);
+        QCOMPARE(backend.handoff()->result().value("link").toString(), QString("http://127.0.0.1:3773/e/t-9"));
+        for (const QByteArray &junk : {QByteArray("{"), QByteArray("{}"), QByteArray(R"({"threadId":7})")}) {
+            backend.handoff()->applyResult(junk);
+            QCOMPARE(backend.handoff()->phase(), QString("failed"));
+            QVERIFY(!backend.handoff()->detail().isEmpty());
+        }
+        backend.review()->applyResult(HANDED_OFF);
+        QCOMPARE(backend.review()->phase(), QString("failed"));
+        backend.handoff()->applyChoices("[");
+        QCOMPARE(backend.handoff()->problem(), QString("threadsFailed"));
+
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        Backend missing;
+        missing.handoff()->load();
+        QTRY_COMPARE(missing.handoff()->problem(), QString("threadsFailed"));
+        QVERIFY(!missing.handoff()->detail().isEmpty());
+    }
+
+    void closingTheWindowLetsAHandoffFinishAndStopsAReview() {
+        QTemporaryDir dir;
+        RestoreEnv bin("FLEET_HEALTH_BIN",
+                       handoffHealth(dir.path(), "sleep 0.5; touch handoff-finished", "sleep 0.5; touch review-finished").toUtf8());
+        {
+            Backend backend;
+            backend.handoff()->applyChoices(handoffThreadsPayload());
+            backend.review()->applyChoices(reviewTargetsPayload());
+            backend.startHandoff("t-1", "xai", "keep going");
+            backend.startReview("xai", "diff-review", "/w/busy", "");
+            QTRY_COMPARE(logLines(dir.filePath("log")).size(), 2);
+        }
+        QTRY_VERIFY(QFileInfo::exists(dir.filePath("handoff-finished")));
+        QCOMPARE(fileText(dir.filePath("next")), QByteArray("keep going"));
+        QTest::qWait(300);
+        QVERIFY(!QFileInfo::exists(dir.filePath("review-finished")));
+    }
+
+    void handoffDialogWorksFromTheKeyboard() {
+        QTemporaryDir dir;
+        RestoreEnv bin("FLEET_HEALTH_BIN", handoffHealth(dir.path(), "sleep 0.3; cat handed.json", "sleep 0.3; cat reviewed.json").toUtf8());
+        QVERIFY(write(dir.path() + "/language", "en\n"));
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        UrlCatcher browser;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.applyStatus(routingStatusPayload());
+        QTRY_COMPARE(items(window->contentItem(), "passWork").size(), 4);
+
+        auto *cardButton = passWorkButton(window, "xai");
+        cardButton->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(handoffOpen(window));
+        QVERIFY(flowsReady({backend.handoff(), backend.review()}));
+        QCOMPARE(handoffText(window, "handoffTitle"), QString("Hand off work to Grok"));
+        QCOMPARE(handoffText(window, "handoffTarget"), QString("cursor  ·  default"));
+        QTRY_COMPARE(handoffText(window, "handoffThreadLine"), QString("feat/parser  ·  tracefleet"));
+        auto *next = handoffItem(window, "handoffNext");
+        auto *submit = handoffItem(window, "startHandoff");
+        QTRY_VERIFY(next->hasActiveFocus());
+        QVERIFY(submit->isEnabled());
+
+        QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
+        auto *picker = handoffItem(window, "handoffThread");
+        QTRY_VERIFY(picker->hasActiveFocus());
+        QObject *menu = picker->property("popup").value<QObject *>();
+        QTest::keyClick(window, Qt::Key_Space);
+        QTRY_VERIFY(menu->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_Up);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(handoffText(window, "handoffThreadLine"), QString("Still running. Let it finish, or stop it in T3 Code."));
+        QVERIFY(!submit->isEnabled());
+        QTRY_VERIFY(!menu->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_Space);
+        QTRY_VERIFY(menu->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(submit->isEnabled());
+
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(next->hasActiveFocus());
+        for (const char key : {'q', ' ', 's'})
+            QTest::keyClick(window, key);
+        QCOMPARE(next->property("text").toString(), QString("q s"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!handoffOpen(window));
+        QTRY_VERIFY(cardButton->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Space);
+        QTRY_VERIFY(handoffOpen(window));
+        QVERIFY(flowsReady({backend.handoff(), backend.review()}));
+        QCOMPARE(next->property("text").toString(), QString("q s"));
+
+        QTRY_VERIFY(next->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(submit->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.handoff()->phase(), QString("running"));
+        QVERIFY(!submit->isEnabled());
+        QTRY_VERIFY(!passWorkButton(window, "openai")->isEnabled());
+        QTRY_COMPARE(backend.handoff()->phase(), QString("done"));
+        QCOMPARE(fileText(dir.filePath("next")), QByteArray("q s"));
+        QCOMPARE(handoffText(window, "handoffDone"), QString("Handed off to Grok."));
+        QCOMPARE(handoffText(window, "handoffThreadId"), QString("Thread ID: t-9"));
+        QCOMPARE(handoffText(window, "handoffCommit"), QString("Saved as commit 0123456789ab on feat/parser."));
+        QCOMPARE(handoffText(window, "handoffNotePath"), QString("Note: /state/handoffs/note.md"));
+        QTRY_VERIFY(handoffItem(window, "openHandoffThread")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(browser.opened, QList<QUrl>{QUrl("http://127.0.0.1:3773/e/t-9")});
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTest::keyClick(window, Qt::Key_Space);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("t-9"));
+
+        auto *reviewTab = handoffItem(window, "reviewTab");
+        reviewTab->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Space);
+        QTRY_COMPARE(handoffText(window, "handoffTitle"), QString("Ask Grok for a review"));
+        QCOMPARE(handoffText(window, "handoffTarget"), QString("grok is installed"));
+        QCOMPARE(handoffText(window, "reviewWorktreeLine"), QString("feat/busy  ·  /w/busy"));
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(handoffItem(window, "reviewWorktree")->hasActiveFocus());
+        const auto kinds = items(handoffContent(window), "reviewKind");
+        QCOMPARE(kinds.size(), 3);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(kinds.at(1)->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(kinds.at(1)->property("checked").toBool() && !kinds.at(0)->property("checked").toBool());
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(handoffItem(window, "reviewQuestion")->hasActiveFocus());
+        QTest::keyClick(window, 'x');
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(backend.review()->phase(), QString("running"));
+        QTRY_COMPARE(backend.review()->phase(), QString("done"));
+        QCOMPARE(fileText(dir.filePath("question")), QByteArray("x"));
+        QCOMPARE(handoffText(window, "reviewDone"), QString("Grok reviewed feat/busy."));
+        QCOMPARE(handoffText(window, "reviewOutput"), QString("Looks risky.\n\n1. a.txt:2"));
+        QCOMPARE(handoffText(window, "reviewPath"), QString("Report: /state/delegations/review.md"));
+        QTRY_VERIFY(handoffItem(window, "copyHandoffResult")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("/state/delegations/review.md"));
+        QCOMPARE(handoffText(window, "copyHandoffResult"), QString("Copied"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!handoffOpen(window));
+
+        QCOMPARE(backend.page(), QString("board"));
+        QCOMPARE(logLines(dir.filePath("log")), QStringList({"t3-handoff --thread=t-1 --provider xai --next=- --json",
+                                                            "delegate --provider xai --kind security-review --path=/w/busy --prompt=- --json"}));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void handoffDialogShowsAResultThatArrivedWhileClosedAndAMissingCli() {
+        QTemporaryDir dir;
+        RestoreEnv bin("FLEET_HEALTH_BIN", handoffHealth(dir.path(), "exit 1", "sleep 0.3; echo 'Not signed in.' >&2; exit 1").toUtf8());
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.applyStatus(routingStatusPayload());
+        QTRY_VERIFY(passWorkButton(window, "openai"));
+        const auto open = [&](const QString &provider) { return QMetaObject::invokeMethod(passWorkButton(window, provider), "clicked"); };
+        QVERIFY(open("openai"));
+        QVERIFY(flowsReady({backend.handoff(), backend.review()}));
+        handoffDialog(window)->setProperty("tab", "review");
+        handoffItem(window, "reviewQuestion")->setProperty("text", "Is it safe?");
+        QVERIFY(QMetaObject::invokeMethod(handoffItem(window, "startHandoff"), "clicked"));
+        QCOMPARE(backend.review()->phase(), QString("running"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!handoffOpen(window));
+        QTRY_COMPARE(backend.review()->phase(), QString("failed"));
+        QVERIFY(open("openai"));
+        QTRY_COMPARE(handoffText(window, "handoffError"), QString("Could not finish the review."));
+        QCOMPARE(handoffText(window, "handoffDetail"), QString("Not signed in."));
+        QCOMPARE(handoffItem(window, "reviewQuestion")->property("text").toString(), QString("Is it safe?"));
+        QVERIFY(handoffItem(window, "startHandoff")->isEnabled());
+
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!handoffOpen(window));
+        QVERIFY(open("google"));
+        QVERIFY(flowsReady({backend.handoff(), backend.review()}));
+        QCOMPARE(handoffText(window, "handoffTitle"), QString("Hand off work to Gemini"));
+        handoffDialog(window)->setProperty("tab", "review");
+        QTRY_COMPARE(handoffText(window, "handoffTarget"), QString("gemini is not installed"));
+        QVERIFY(handoffText(window, "handoffProblem").contains("gemini"));
+        QVERIFY(!handoffItem(window, "startHandoff")->isEnabled());
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void handoffDialogFitsTheSmallestWindow() {
+        QTemporaryDir dir;
+        const QByteArray refuse = "printf 'The worktree is on main and cannot move. %.0s' {1..22} >&2; exit 1";
+        RestoreEnv bin("FLEET_HEALTH_BIN", handoffHealth(dir.path(), refuse, refuse).toUtf8());
+        for (const QByteArray language : {"en", "da"}) {
+            QVERIFY(write(dir.path() + "/language", language + "\n"));
+            Translator translator(dir.path() + "/language");
+            Theme theme(dir.path());
+            Backend backend;
+            QQmlApplicationEngine engine;
+            QStringList warnings;
+            auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+            QVERIFY(window);
+            window->resize(640, 460);
+            backend.applyStatus(routingStatusPayload());
+            QTRY_VERIFY(passWorkButton(window, "xai"));
+            QVERIFY(QMetaObject::invokeMethod(passWorkButton(window, "xai"), "clicked"));
+            QVERIFY(flowsReady({backend.handoff(), backend.review()}));
+            backend.handoff()->applyChoices(handoffThreadsPayload("\"stopped\""));
+            const auto fits = [&](const QString &state, const QStringList &names) {
+                QTest::qWait(100);
+                auto *content = handoffContent(window);
+                for (const QString &name : names) {
+                    auto *found = handoffItem(window, name);
+                    QVERIFY2(found && effectivelyVisible(found), qPrintable(state + " does not show " + name));
+                    const QRectF box = found->mapRectToItem(content, QRectF(0, 0, found->width(), found->height()));
+                    QVERIFY2(box.top() >= -0.5 && box.bottom() <= content->height() + 0.5 && box.height() > 8 && box.right() <= content->width() + 0.5,
+                             qPrintable(QString("%1 %2: %3 spans %4 to %5 of %6").arg(QString(language), state, name).arg(box.top()).arg(box.bottom()).arg(content->height())));
+                }
+            };
+            fits("ready", {"handoffTitle", "handoffThread", "handoffProblem", "handoffNext", "startHandoff", "closeHandoff"});
+            backend.startHandoff("t-1", "xai", "");
+            QTRY_COMPARE(backend.handoff()->phase(), QString("failed"));
+            fits("failed", {"handoffTitle", "handoffNext", "handoffError", "startHandoff", "closeHandoff"});
+            handoffDialog(window)->setProperty("tab", "review");
+            fits("review", {"handoffTitle", "reviewWorktree", "reviewQuestion", "startHandoff", "closeHandoff"});
+            backend.startReview("xai", "diff-review", "/w/busy", "");
+            QTRY_COMPARE(backend.review()->phase(), QString("failed"));
+            fits("review failed", {"handoffTitle", "reviewQuestion", "handoffError", "startHandoff", "closeHandoff"});
+            backend.review()->applyResult(REVIEWED);
+            fits("reviewed", {"handoffTitle", "reviewOutput", "reviewPath", "copyHandoffResult", "closeHandoff"});
+        }
+    }
+
+    void handoffDialogTextReadsOnEveryOmarchyTheme() {
+        QStringList problems = handoffContrastProblems("fallback", {});
+        problems += handoffContrastProblems("matte-black", "mode = \"dark\"\naccent = \"#e68e0d\"\nforeground = \"#bebebe\"\n"
+                                                           "background = \"#121212\"\nselection_background = \"#515151\"\n"
+                                                           "color1 = \"#D35F5F\"\ncolor2 = \"#FFC107\"\ncolor3 = \"#b91c1c\"\n"
+                                                           "color7 = \"#bebebe\"\ncolor8 = \"#8a8a8d\"\n");
+        QFile fixture(QFINDTESTDATA("../../omarchy-plugin/test/fixtures/omarchy-themes.json"));
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        const QJsonArray official = QJsonDocument::fromJson(fixture.readAll()).array();
+        QCOMPARE(official.size(), 24);
+        for (const QJsonValue &value : official)
+            problems += handoffContrastProblems("official " + value.toObject().value("name").toString(), omarchyColorsToml(value.toObject()));
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 };
