@@ -1,9 +1,9 @@
-import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, readFile, realpath, stat } from "node:fs/promises";
-import { delimiter, isAbsolute, join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
+import { findBinary, plainDetail, readAll, runCommand } from "./command.js";
 
 export const T3_TARGETS = {
   anthropic: { instance: "claudeAgent", model: "claude-opus-5-5" },
@@ -13,8 +13,7 @@ export const T3_TARGETS = {
 };
 
 const LAUNCH_TIMEOUT_MS = 60_000;
-const OUTPUT_MAX = 64 * 1024;
-const DETAIL_MAX = 600;
+const T3_OUTPUT_MAX = 16 * 1024 * 1024;
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const THREAD_ID = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,199}$/;
@@ -60,7 +59,7 @@ export async function resolveTargets(dataDir) {
   );
 }
 
-async function isDirectory(path) {
+export async function isDirectory(path) {
   try {
     return (await stat(path)).isDirectory();
   } catch {
@@ -68,33 +67,36 @@ async function isDirectory(path) {
   }
 }
 
-function validPath(path) {
+export function validPath(path) {
   return typeof path === "string" && isAbsolute(path) && !CONTROL.test(path);
 }
 
-async function readProjects(dataDir) {
+export async function queryT3(dataDir, sql) {
   const path = join(dataDir, "statev2.sqlite");
   try {
     await access(path, constants.F_OK);
   } catch {
-    return { projects: [], problem: "noData" };
+    return { rows: [], problem: "noData" };
   }
-  let rows;
   try {
     const db = new DatabaseSync(path, { readOnly: true, timeout: 2000 });
     try {
-      rows = db
-        .prepare(
-          `SELECT project_id AS id, title, workspace_root AS path FROM projection_projects
-           WHERE deleted_at IS NULL AND archived_at IS NULL ORDER BY updated_at DESC`,
-        )
-        .all();
+      return { rows: db.prepare(sql).all(), problem: null };
     } finally {
       db.close();
     }
   } catch {
-    return { projects: [], problem: "unreadable" };
+    return { rows: [], problem: "unreadable" };
   }
+}
+
+export async function readProjects(dataDir) {
+  const { rows, problem } = await queryT3(
+    dataDir,
+    `SELECT project_id AS id, title, workspace_root AS path FROM projection_projects
+     WHERE deleted_at IS NULL AND archived_at IS NULL ORDER BY updated_at DESC`,
+  );
+  if (problem !== null) return { projects: [], problem };
   const usable = await Promise.all(
     rows.map(async ({ id, path }) => typeof id === "string" && id !== "" && !CONTROL.test(id) && validPath(path) && (await isDirectory(path))),
   );
@@ -102,23 +104,11 @@ async function readProjects(dataDir) {
   return { projects, problem: projects.length === 0 ? "noProjects" : null };
 }
 
-async function findT3(env) {
-  const wanted = env.TRACEFLEET_T3_BIN || "t3";
-  const candidates = wanted.includes("/")
-    ? [wanted]
-    : (env.PATH ?? "").split(delimiter).filter(isAbsolute).map((dir) => join(dir, wanted));
-  for (const candidate of candidates) {
-    try {
-      await access(candidate, constants.X_OK);
-      if ((await stat(candidate)).isFile()) return candidate;
-    } catch {
-      continue;
-    }
-  }
-  return null;
+export function findT3(env) {
+  return findBinary(env.TRACEFLEET_T3_BIN || "t3", env);
 }
 
-async function runningServer(dataDir) {
+export async function runningServer(dataDir) {
   const runtime = await readJson(join(dataDir, "server-runtime.json"));
   if (!Number.isInteger(runtime?.pid) || runtime.pid <= 0) return null;
   try {
@@ -171,8 +161,9 @@ async function chooseProject(value, projects) {
   return realpath(wanted);
 }
 
-export function startArgs({ instance, model, project }) {
-  return ["thread", "start", "--provider", instance, "--model", model, "--json", "--", project, "-"];
+export function startArgs({ instance, model, project, title }) {
+  const named = title === undefined ? [] : [`--title=${title}`];
+  return ["thread", "start", "--provider", instance, "--model", model, ...named, "--json", "--", project, "-"];
 }
 
 export function parseThreadId(stdout) {
@@ -186,45 +177,28 @@ export function parseThreadId(stdout) {
   return id !== undefined && THREAD_ID.test(id) ? id : null;
 }
 
-function plainDetail(text) {
-  return text
-    .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
-    .replace(/[\u0000-\u001f\u007f]+/g, " ")
-    .trim()
-    .slice(0, DETAIL_MAX);
+export async function runT3(binary, args, { env, input, timeoutMs = LAUNCH_TIMEOUT_MS, silent, late }) {
+  if (binary === null) throw new Error("The t3 command was not found. Install T3 Code, or put t3 on PATH.");
+  let result;
+  try {
+    result = await runCommand(binary, args, { env, input, timeoutMs, maxBytes: T3_OUTPUT_MAX });
+  } catch (error) {
+    throw new Error(`The t3 command could not run (${error.code ?? "unknown error"}).`);
+  }
+  if (result.timedOut) throw new Error(`T3 did not answer in time. ${late}`);
+  if (result.code !== 0) throw new Error(plainDetail(result.stderr) || plainDetail(result.stdout) || silent);
+  return result.stdout;
 }
 
-function runT3(binary, args, { env, input, timeoutMs }) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(binary, args, { env, shell: false, stdio: ["pipe", "pipe", "pipe"] });
-    const output = { stdout: "", stderr: "" };
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGKILL");
-      child.stdout.destroy();
-      child.stderr.destroy();
-    }, timeoutMs);
-    for (const name of ["stdout", "stderr"]) {
-      child[name].setEncoding("utf8");
-      child[name].on("data", (chunk) => {
-        output[name] = (output[name] + chunk).slice(0, OUTPUT_MAX);
-      });
-    }
-    child.on("error", (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({ ...output, code, timedOut });
-    });
-    child.stdin.on("error", () => {});
-    child.stdin.end(input);
-  });
+export async function launchThread(binary, args, { env, dataDir, prompt, timeoutMs }) {
+  const late = "The thread may exist, so check T3 before you try again.";
+  const stdout = await runT3(binary, args, { env, input: prompt, timeoutMs, late, silent: "T3 refused the task without saying why." });
+  const threadId = parseThreadId(stdout);
+  if (threadId === null) throw new Error(`T3 answered without a thread id. ${late}`);
+  return { threadId, url: await readThreadUrl(dataDir, threadId) };
 }
 
-export async function startT3Task({ provider, project, prompt, dryRun = false }, { env, home, timeoutMs = LAUNCH_TIMEOUT_MS }) {
+export async function startT3Task({ provider, project, prompt, dryRun = false }, { env, home, timeoutMs }) {
   if (!Object.hasOwn(T3_TARGETS, provider ?? "")) throw new Error(`--provider takes ${Object.keys(T3_TARGETS).join(", ")}.`);
   if (typeof prompt !== "string" || prompt.trim() === "") throw new Error("The prompt is empty.");
   const dataDir = t3DataDir(env, home);
@@ -232,29 +206,7 @@ export async function startT3Task({ provider, project, prompt, dryRun = false },
   const target = targets[provider];
   const args = startArgs({ ...target, project: await chooseProject(project, discovered.projects) });
   if (dryRun) return { dryRun: true, provider, ...target, command: binary, args };
-  if (binary === null) throw new Error("The t3 command was not found. Install T3 Code, or put t3 on PATH.");
-
-  let result;
-  try {
-    result = await runT3(binary, args, { env, input: prompt, timeoutMs });
-  } catch (error) {
-    throw new Error(`The t3 command could not run (${error.code ?? "unknown error"}).`);
-  }
-  if (result.timedOut) throw new Error("T3 did not answer in time. The thread may exist, so check T3 before you try again.");
-  if (result.code !== 0) {
-    throw new Error(plainDetail(result.stderr) || plainDetail(result.stdout) || "T3 refused the task without saying why.");
-  }
-  const threadId = parseThreadId(result.stdout);
-  if (threadId === null) throw new Error("T3 answered without a thread id. The thread may exist, so check T3 before you try again.");
-  return { threadId, url: await readThreadUrl(dataDir, threadId), provider, ...target };
-}
-
-async function readAll(stream) {
-  if (stream.isTTY) throw new Error("t3-launch reads the prompt from stdin, or takes --prompt TEXT.");
-  stream.setEncoding("utf8");
-  let text = "";
-  for await (const chunk of stream) text += chunk;
-  return text;
+  return { ...(await launchThread(binary, args, { env, dataDir, prompt, timeoutMs })), provider, ...target };
 }
 
 export async function runT3Projects(args, context) {
@@ -274,6 +226,6 @@ export async function runT3Launch(args, { stdin, ...context }) {
     },
   });
   const { provider, project } = values;
-  const prompt = values.prompt ?? (await readAll(stdin));
+  const prompt = values.prompt ?? (await readAll(stdin, "t3-launch reads the prompt from stdin, or takes --prompt TEXT."));
   return startT3Task({ provider, project, prompt, dryRun: values["dry-run"] }, context);
 }

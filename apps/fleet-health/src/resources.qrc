@@ -10,6 +10,9 @@
         <file alias="FleetMapView.qml">FleetMapView.qml</file>
         <file alias="ReplayView.qml">ReplayView.qml</file>
         <file alias="TaskComposer.qml">TaskComposer.qml</file>
+        <file alias="HandoffDialog.qml">HandoffDialog.qml</file>
+        <file alias="PaletteComboBox.qml">PaletteComboBox.qml</file>
+        <file alias="PaletteTextArea.qml">PaletteTextArea.qml</file>
         <file alias="ProviderState.js">ProviderState.js</file>
         <file alias="fleet-health.svg">../share/fleet-health.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>

@@ -3,12 +3,10 @@
 #include <QClipboard>
 #include <QFileInfo>
 #include <QGuiApplication>
-#include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
-#include <QUrl>
 #include <QVariantMap>
 #include <algorithm>
 
@@ -58,10 +56,6 @@ QString stateForPill(const QString &pill) {
     return QString();
 }
 
-QString jsonText(const QJsonValue &value) {
-    return value.isString() ? value.toString() : QString();
-}
-
 QString severityText(const QJsonValue &value) {
     const QString level = jsonText(value);
     return level == QLatin1String("warning") || level == QLatin1String("urgent") ? level : QString();
@@ -104,18 +98,12 @@ QString taskInstance(const QString &provider) {
     return {};
 }
 
-// The link, or nothing unless it is a web link to this machine.
-QString localWebUrl(const QJsonValue &value) {
-    const QUrl url(jsonText(value), QUrl::StrictMode);
-    const bool web = url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https");
-    const bool local = url.host() == QLatin1String("localhost") || QHostAddress(url.host()).isLoopback();
-    return url.isValid() && web && local && url.userInfo().isEmpty() ? url.toString(QUrl::FullyEncoded) : QString();
-}
-
-QString processDetail(QProcess &process) {
-    const QByteArray out = process.readAllStandardOutput();
-    const QByteArray err = process.readAllStandardError();
-    return QString::fromUtf8(err.isEmpty() ? out : err).trimmed();
+// The entry of a list of maps whose `key` is `value`, or an empty map.
+QVariantMap entryWith(const QVariant &list, const QString &key, const QString &value) {
+    for (const QVariant &entry : list.toList())
+        if (!value.isEmpty() && entry.toMap().value(key).toString() == value)
+            return entry.toMap();
+    return {};
 }
 
 // Ids from one value or a comma list, in any number of entries. Blanks and
@@ -147,7 +135,10 @@ QString selectionText(const QStringList &ids) {
 }
 }
 
-Backend::Backend(QObject *parent) : QObject(parent), m_program(statusProgram()) {
+Backend::Backend(QObject *parent)
+    : QObject(parent), m_program(statusProgram()),
+      m_handoff(m_program, QStringLiteral("t3-threads"), QStringLiteral("threadsFailed"), QStringLiteral("threadId"), CommandFlow::OnClose::Finish),
+      m_review(m_program, QStringLiteral("delegate-targets"), QStringLiteral("targetsFailed"), QStringLiteral("outputPath"), CommandFlow::OnClose::Stop) {
     refreshUsageProviderChoices();
     refreshSessionsChoices();
 
@@ -1073,6 +1064,26 @@ void Backend::startTask(const QString &provider, const QString &project, const Q
     m_taskProcess.start(m_program, {"t3-launch", "--provider", provider, "--project=" + project, "--json"});
     m_taskProcess.write(prompt.toUtf8());
     m_taskProcess.closeWriteChannel();
+}
+
+void Backend::startHandoff(const QString &thread, const QString &provider, const QString &next) {
+    const QVariantMap choices = m_handoff.choices();
+    const QVariantMap source = entryWith(choices.value("threads"), QStringLiteral("threadId"), thread);
+    const QVariantMap target = choices.value("providers").toMap().value(provider).toMap();
+    const QString instance = taskInstance(provider);
+    if (!source.value("eligible").toBool() || instance.isEmpty() || target.value("instance").toString() != instance)
+        return;
+    m_handoff.run({"t3-handoff", "--thread=" + thread, "--provider", provider, "--next=-", "--json"}, next.toUtf8());
+}
+
+void Backend::startReview(const QString &provider, const QString &kind, const QString &path, const QString &question) {
+    const QVariantMap choices = m_review.choices();
+    const QVariantMap target = entryWith(choices.value("targets"), QStringLiteral("provider"), provider);
+    if (!target.value("available").toBool() || !choices.value("kinds").toStringList().contains(kind)
+        || entryWith(choices.value("worktrees"), QStringLiteral("path"), path).isEmpty())
+        return;
+    m_review.run({"delegate", "--provider", provider, "--kind", kind, "--path=" + path, "--prompt=-", "--json"},
+                 question.toUtf8());
 }
 
 void Backend::copyTaskThreadId() const {

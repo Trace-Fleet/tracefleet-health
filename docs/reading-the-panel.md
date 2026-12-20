@@ -127,6 +127,7 @@ Each Board card also helps you decide where the next piece of work goes.
 
 - **Use next.** Writes the provider to the [preferred-provider file](preferred-provider.md) in one click. The chosen card gets a stronger border and its button reads **✓ Next up**. The button works on Normal cards, and on Idle cards with headroom. It is off on every other card and while demo data is showing.
 - **New T3 task.** Opens a composer that starts a new T3 Code thread on that card's provider. It works in every card state. See [New T3 task](t3-tasks.md).
+- **Hand off / review.** Opens a dialog that moves a stopped T3 Code thread to that card's provider on the same branch, or asks the provider for a read-only review. It works in every card state. See [Hand off and review](handoff-and-delegation.md).
 - **Recommended.** A card that is Near quota, Slower than usual or Failing names the healthiest provider with headroom. Normal comes before Idle, then the most quota left. **Switch** on that card asks you to confirm, then switches to that provider. The line is left out when no provider qualifies.
 
 If the panel shows no highlight but `tracefleet-health status` does, see [A highlight is missing from the panel](troubleshooting.md#a-highlight-is-missing-from-the-panel).

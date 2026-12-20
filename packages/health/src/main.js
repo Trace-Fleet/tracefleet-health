@@ -79,13 +79,26 @@ const USAGE = `usage: tracefleet-health <command>
                               prompt from stdin or --prompt, and print its thread id and link; it only ever runs
                               t3 thread start, so it cannot message or change an existing thread; --dry-run prints the
                               command and starts nothing
+  t3-threads [--json]         print T3 Code's threads, newest first, with each one's worktree and whether it can be handed off;
+                              blocked is null, running, resumes, missing, git or shared
+  t3-handoff --thread ID --provider ID [--notes TEXT] [--next TEXT] [--dry-run] [--json]
+                              commit a stopped thread's unfinished work on its branch, write a handoff note, and start a
+                              new thread on provider ID in the same worktree; refuses while any thread runs there, and on
+                              main, master, a detached HEAD or a half-done merge or rebase; a TEXT of - reads stdin;
+                              --dry-run checks everything, prints the note and changes nothing
+  delegate-targets [--json]   print which review CLIs are installed, the review kinds, and the worktrees to review
+  delegate --provider ID --kind K (--path PATH | --thread ID) [--base REF] [--prompt TEXT] [--dry-run] [--json]
+                              send a branch's diff (at most 48 KiB) to provider ID's own CLI for a read-only review and
+                              save the answer; K is diff-review, security-review or second-opinion; a TEXT of - reads
+                              stdin; it never writes to the worktree or touches a running thread
   flight                      list the flight recorder snapshots in TRACEFLEET_FLIGHT_DIR, else $XDG_STATE_HOME/tracefleet-health/flight
 
 Reads TRACEFLEET_HEALTH_STORE, else $XDG_STATE_HOME/tracefleet-health/calls.jsonl, else ~/.local/state/tracefleet-health/calls.jsonl.
 The preferred-provider file is TRACEFLEET_PREFERRED_PROVIDER_FILE, else $XDG_STATE_HOME/tracefleet/preferred-provider.json, else ~/.local/state/tracefleet/preferred-provider.json. A preference older than 24 hours is stale and ignored.
 usage also reads $XDG_STATE_HOME/omarchy/agents/usage/*.json for vendor limits (read-only), with TraceFleet
 read-only fallbacks when those records are missing, empty, stale, or waiting for auth.
-t3-projects and t3-launch read T3CODE_HOME, else ~/.t3, and run TRACEFLEET_T3_BIN, else t3 on PATH.
+The t3-* commands and delegate read T3CODE_HOME, else ~/.t3. The t3-* commands run TRACEFLEET_T3_BIN, else t3 on PATH.
+Handoff notes and reviews are saved in handoffs and delegations under $XDG_STATE_HOME/tracefleet, else ~/.local/state/tracefleet.
 Per-provider billing mode overrides: $XDG_CONFIG_HOME/tracefleet-health/billing.json.`;
 
 async function currentReport(window = "15m") {
@@ -402,6 +415,22 @@ const COMMANDS = {
   "t3-launch": async (args) => {
     const { runT3Launch } = await import("./t3-launcher.js");
     console.log(JSON.stringify(await runT3Launch(args, { env: process.env, home: homedir(), stdin: process.stdin })));
+  },
+  "t3-threads": async (args) => {
+    const { runT3Threads } = await import("./t3-threads.js");
+    console.log(JSON.stringify(await runT3Threads(args, { env: process.env, home: homedir() })));
+  },
+  "t3-handoff": async (args) => {
+    const { runT3Handoff } = await import("./handoff.js");
+    console.log(JSON.stringify(await runT3Handoff(args, { env: process.env, home: homedir(), stdin: process.stdin })));
+  },
+  "delegate-targets": async (args) => {
+    const { runDelegateTargets } = await import("./delegate.js");
+    console.log(JSON.stringify(await runDelegateTargets(args, { env: process.env, home: homedir() })));
+  },
+  delegate: async (args) => {
+    const { runDelegate } = await import("./delegate.js");
+    console.log(JSON.stringify(await runDelegate(args, { env: process.env, home: homedir(), stdin: process.stdin })));
   },
   demo: async (args) => {
     const phaseMs = secondsOption(args, "--phase-seconds", 20, 0) * 1000;

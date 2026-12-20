@@ -22,7 +22,7 @@ In `~/.local/state/tracefleet-health/calls.jsonl`, or under `$XDG_STATE_HOME` if
 
 ## Does it send anything over the internet?
 
-Only to check a provider's public status page, and only when that provider's card is Failing or Slower than usual. It checks at most once every 5 minutes per provider and gives up after 2 seconds. Your calls and their details never leave your machine. **New T3 task** hands your prompt to T3 Code, and T3 Code sends it to the provider.
+Only to check a provider's public status page, and only when that provider's card is Failing or Slower than usual. It checks at most once every 5 minutes per provider and gives up after 2 seconds. Your calls and their details never leave your machine. **New T3 task** hands your prompt to T3 Code, and T3 Code sends it to the provider. **Hand off** does the same with the handoff note. **Read-only review** sends a branch's diff to the provider you pick, through its own command.
 
 ## Do I need Grafana, Tempo, or any other dashboard?
 
@@ -71,6 +71,18 @@ It never messages, changes or stops an existing thread. It only runs `t3 thread 
 ## Where does my New T3 task prompt go?
 
 To T3 Code on this machine, which sends it to the provider you picked. tracefleet-health does not store it.
+
+## Can a handoff put two agents on the same files?
+
+Not through tracefleet-health. It refuses while any thread runs, waits for an answer, or will resume by itself in that worktree, and checks again right before it starts the new one. You can still start the old thread again in T3 Code afterwards, so leave it stopped. See [Hand off and review](handoff-and-delegation.md#what-happens).
+
+## Can a read-only review change my files?
+
+No. The provider's command runs in an empty folder with its tools off or sandboxed, and gets the diff as text. See [Ask for a review](handoff-and-delegation.md#ask-for-a-review).
+
+## Why does T3 Code show a new project after a handoff?
+
+`t3 thread start` has no option for an existing worktree, so the handoff adds the worktree as a project to keep the work in one folder. Remove it in T3 Code when the branch is done.
 
 ## Why does a Board card say "Quota not reported"?
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "commandflow.h"
+
 #include <QByteArray>
 #include <QObject>
 #include <QProcess>
@@ -63,6 +65,8 @@ class Backend : public QObject {
     Q_PROPERTY(QString taskProblem READ taskProblem NOTIFY taskChanged)
     Q_PROPERTY(QString taskDetail READ taskDetail NOTIFY taskChanged)
     Q_PROPERTY(QVariantMap taskThread READ taskThread NOTIFY taskChanged)
+    Q_PROPERTY(CommandFlow *handoff READ handoff CONSTANT)
+    Q_PROPERTY(CommandFlow *review READ review CONSTANT)
     Q_PROPERTY(QString iconAssetsDir READ iconAssetsDir CONSTANT)
 
 public:
@@ -119,6 +123,8 @@ public:
     QString taskProblem() const { return m_taskProblem; }
     QString taskDetail() const { return m_taskDetail; }
     QVariantMap taskThread() const { return m_taskThread; }
+    CommandFlow *handoff() { return &m_handoff; }
+    CommandFlow *review() { return &m_review; }
     QString iconAssetsDir() const;
 
     void setPage(const QString &page);
@@ -154,6 +160,9 @@ public:
     Q_INVOKABLE void loadTaskProjects();
     Q_INVOKABLE void startTask(const QString &provider, const QString &project, const QString &prompt);
     Q_INVOKABLE void copyTaskThreadId() const;
+    // Both refuse anything the last read of their choices did not offer.
+    Q_INVOKABLE void startHandoff(const QString &thread, const QString &provider, const QString &next);
+    Q_INVOKABLE void startReview(const QString &provider, const QString &kind, const QString &path, const QString &question);
     Q_INVOKABLE void applyTaskProjects(const QByteArray &json);
     Q_INVOKABLE void applyTaskThread(const QByteArray &json);
     Q_INVOKABLE void applyStatus(const QByteArray &json);
@@ -220,6 +229,8 @@ private:
     int m_replayEpoch = 0;
     int m_replayRunningEpoch = 0;
     QString m_program;
+    CommandFlow m_handoff;
+    CommandFlow m_review;
     QString m_summary;
     QString m_error;
     QString m_detail;

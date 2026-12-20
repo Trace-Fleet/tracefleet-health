@@ -5,6 +5,7 @@ import { report } from "../src/engine.js";
 import { panel, STATES, WINDOWS } from "../src/view.js";
 import { PROVIDERS } from "../src/providers.js";
 import { T3_TARGETS } from "../src/t3-launcher.js";
+import { DELEGATES, DIFF_MAX_BYTES, REVIEW_KINDS } from "../src/delegate.js";
 
 const GUIDE = new URL("../../../docs/reading-the-panel.md", import.meta.url);
 
@@ -76,4 +77,17 @@ test("the T3 task guide names every provider mapping, and the docs index links i
     assert.ok(guide.includes(`| ${name} | \`${instance}\` | \`${model}\` |`), `${name} row`);
   }
   assert.match(await readFile(DOCS_INDEX, "utf8"), /\[New T3 task\]\(t3-tasks\.md\)/);
+});
+
+test("the hand off guide names every command, review kind, CLI and limit, and the docs index links it", async () => {
+  const guide = await readFile(new URL("../../../docs/handoff-and-delegation.md", import.meta.url), "utf8");
+  for (const { id, name } of PROVIDERS) assert.ok(guide.includes(`| ${name} | \`${DELEGATES[id].cli}\` |`), `${name} row`);
+  const shown = ["t3-threads", "t3-handoff", "delegate-targets", "delegate --provider", "--dry-run", "--notes", "--next", "--base", "--prompt", `${DIFF_MAX_BYTES / 1024} KiB`, "tracefleet/handoffs/", "tracefleet/delegations/"];
+  assert.deepEqual(shown.filter((words) => !guide.includes(words)), []);
+  const app = await readFile(new URL("../../../apps/fleet-health/src/ProviderState.js", import.meta.url), "utf8");
+  for (const kind of Object.keys(REVIEW_KINDS)) {
+    const label = new RegExp(`case "${kind}":\\s+return qsTr\\("([^"]+)"\\)`).exec(app)?.[1];
+    assert.ok(label && guide.includes(`**${label}**`), kind);
+  }
+  assert.match(await readFile(DOCS_INDEX, "utf8"), /\[Hand off and review\]\(handoff-and-delegation\.md\)/);
 });
