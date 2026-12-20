@@ -183,7 +183,7 @@ export async function handOff({ thread: threadId, provider, notes = "", next = "
     const diffStat = base === null ? "" : await worktree.git.text(["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--stat=120", base.commit]);
     return handoffNote({ source, worktree, base, commitSha, createdCommit, changed, diffStat, target, notes, next, lastMessage: lastReply(shown.messages), at });
   };
-  const title = `Handoff: ${oneLine(source.title, 70)}`;
+  const title = `Handoff: ${oneLine(source.title.replace(/^(?:Handoff: )+/, ""), 70)}`;
   const common = { sourceThreadId: source.id, provider, instance: target.instance, model: target.model, branch: worktree.branch, worktreePath: worktree.path };
   if (dryRun) {
     const project = (await projectAt(dataDir, worktree.path)) ?? worktree.path;

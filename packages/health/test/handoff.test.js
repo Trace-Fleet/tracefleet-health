@@ -85,6 +85,11 @@ test("a clean worktree gets no commit, and its T3 project is reused", async () =
   assert.equal(git(fixture.worktree, "symbolic-ref", "HEAD"), "refs/heads/feat/x");
 });
 
+test("handing a thread on again does not stack its title prefix", async () => {
+  const { context } = await t3Fixture({ threads: [{ id: "t1", title: "Handoff: Fix it" }] });
+  assert.ok((await handOff({ ...GOOD, dryRun: true }, context)).args.includes("--title=Handoff: Fix it"));
+});
+
 test("a handoff never sends to, configures or stops a thread", async () => {
   const fixture = await t3Fixture();
   await handOff(GOOD, fixture.context);
