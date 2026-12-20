@@ -23,6 +23,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimeZone>
+#include <csignal>
 #include <QtTest>
 
 #include "backend.h"
@@ -1107,6 +1108,7 @@ QByteArray reviewTargetsPayload() {
 
 const QByteArray HANDED_OFF = R"({"threadId":"t-9","link":"http://127.0.0.1:3773/e/t-9","branch":"feat/parser","commitSha":"0123456789abcdef0123","createdCommit":true,"handoffPath":"/state/handoffs/note.md"})";
 const QByteArray HANDED_OFF_ELSEWHERE = R"({"threadId":"t-9","link":"https://example.com/t-9"})";
+const QByteArray REVIEWED_WITHOUT_BASE = R"({"outputPath":"/state/r.md","output":"Fine.","branch":"feat/busy","uncommittedOnly":true})";
 const QByteArray REVIEWED = R"({"outputPath":"/state/delegations/review.md","output":"Looks risky.\n\n1. a.txt:2","branch":"feat/busy","truncated":false})";
 
 // A health CLI for the hand off dialog. `handoff` and `review` are the script's
@@ -1222,6 +1224,8 @@ QStringList handoffContrastProblems(const QString &name, const QByteArray &toml)
     check({"handoffError", "handoffDetail"});
     backend.review()->applyResult(REVIEWED);
     check({"reviewDone", "reviewOutput", "reviewPath", "copyHandoffResult"});
+    backend.review()->applyResult(REVIEWED_WITHOUT_BASE);
+    check({"reviewNoBase"});
     backend.review()->applyChoices(reviewTargetsPayload());
     dialog->setProperty("providerId", "google");
     check({"handoffProblem"});
@@ -5232,6 +5236,52 @@ private slots:
         QCOMPARE(fileText(dir.filePath("next")), QByteArray("keep going"));
         QTest::qWait(300);
         QVERIFY(!QFileInfo::exists(dir.filePath("review-finished")));
+    }
+
+    void closingTheWindowStopsTheReviewsOwnChildren() {
+        for (const QByteArray trap : {"", "trap '' TERM; "}) {
+            QTemporaryDir dir;
+            RestoreEnv bin("FLEET_HEALTH_BIN",
+                           handoffHealth(dir.path(), "exit 1", trap + "sleep 30 & echo $! > child.tmp; mv child.tmp child; wait").toUtf8());
+            pid_t child = 0;
+            {
+                Backend backend;
+                backend.review()->applyChoices(reviewTargetsPayload());
+                backend.startReview("xai", "diff-review", "/w/busy", "");
+                QTRY_VERIFY(QFileInfo::exists(dir.filePath("child")));
+                child = fileText(dir.filePath("child")).trimmed().toInt();
+                QVERIFY(child > 0 && ::kill(child, 0) == 0);
+            }
+            QTRY_VERIFY2(::kill(child, 0) != 0, "the review's child outlived the window");
+        }
+    }
+
+    void aFailedReviewLoadDoesNotBlameT3Threads() {
+        QTemporaryDir dir;
+        RestoreEnv bin("FLEET_HEALTH_BIN", handoffHealth(dir.path(), "exit 1", "exit 1").toUtf8());
+        QVERIFY(QFile::remove(dir.filePath("targets.json")));
+        QVERIFY(write(dir.path() + "/language", "en\n"));
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        backend.applyStatus(routingStatusPayload());
+        QTRY_VERIFY(passWorkButton(window, "xai"));
+        QVERIFY(QMetaObject::invokeMethod(passWorkButton(window, "xai"), "clicked"));
+        QVERIFY(flowsReady({backend.handoff(), backend.review()}));
+        QCOMPARE(handoffText(window, "handoffProblem"), QString());
+        handoffDialog(window)->setProperty("tab", "review");
+        QTRY_COMPARE(handoffText(window, "handoffProblem"), QString("Could not read what can be reviewed."));
+        QVERIFY(handoffText(window, "handoffDetail").contains("targets.json"));
+        QVERIFY(!handoffItem(window, "startHandoff")->isEnabled());
+
+        backend.handoff()->applyChoices("[");
+        handoffDialog(window)->setProperty("tab", "handoff");
+        QTRY_COMPARE(handoffText(window, "handoffProblem"), QString("Could not read T3 threads."));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 
     void handoffDialogWorksFromTheKeyboard() {

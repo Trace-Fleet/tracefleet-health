@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handOff, handoffsDir } from "../src/handoff.js";
 import { t3Threads } from "../src/t3-threads.js";
 import { PROVIDERS } from "../src/providers.js";
-import { git, t3Fixture } from "./t3-fixture.js";
+import { git, openedFile, t3Fixture, until } from "./t3-fixture.js";
 
 const MAIN = fileURLToPath(new URL("../src/main.js", import.meta.url));
 const GOOD = { thread: "t1", provider: "openai" };
@@ -61,14 +61,14 @@ test("a handoff commits the unfinished work and starts one thread in the same wo
   assert.equal(start.branch, null, "T3 only reuses the folder while its HEAD is detached");
   assert.equal(start.head, result.commitSha);
 
-  const note = await readFile(result.handoffPath, "utf8");
+  const { mode, text: note } = await openedFile(result.handoffPath);
   assert.equal(start.input, note);
   for (const part of ["`t1`", "Fix it", "`claudeAgent`", "`claude-opus-5-5`", `\`${worktree}\``, "`feat/x`", "`main` at", result.commitSha, "?? new file.txt", "a.txt", "Best fit: implementation & tests", "Tests are red.", "Finish $(whoami) `parser`.\nThen ship.", "> Parser half done."]) {
     assert.ok(note.includes(part), `the note misses ${part}`);
   }
   assert.ok(!note.includes("ignored.txt"));
   const dir = handoffsDir(context.env, context.home);
-  assert.equal((await stat(result.handoffPath)).mode & 0o777, 0o600);
+  assert.equal(mode, 0o600);
   assert.equal((await stat(dir)).mode & 0o777, 0o700);
   assert.deepEqual(await readdir(dir), [result.handoffPath.slice(dir.length + 1)]);
   assert.match(result.handoffPath, /\/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-fix-it\.md$/);
@@ -242,6 +242,31 @@ test("a dry run checks and shows everything, and changes nothing", async () => {
   assert.ok((await fixture.calls()).every(({ args }) => ["show", "list"].includes(args[1])));
   await assert.rejects(stat(handoffsDir(fixture.context.env, fixture.context.home)), { code: "ENOENT" });
   await refuses(await t3Fixture({ show: { status: "running" } }), /still running/, { ...GOOD, dryRun: true });
+});
+
+test("a dry run's note tells a pending checkpoint from a clean worktree", async () => {
+  const fixture = await t3Fixture();
+  const { context, worktree } = fixture;
+  const noteOf = async () => (await handOff({ ...GOOD, dryRun: true }, context)).note;
+  assert.match(await noteOf(), /the worktree was already clean/);
+  await dirty(fixture);
+  const head = git(worktree, "rev-parse", "HEAD");
+  const note = await noteOf();
+  assert.ok(!note.includes("already clean"));
+  assert.ok(note.includes(`- Checkpoint commit: not made yet. A real handoff first commits the 2 uncommitted files below on top of \`${head}\``), note);
+});
+
+test("a stop signal during the launch lets the handoff finish and put the branch back", async () => {
+  const { context, worktree, started } = await t3Fixture({ slowMs: 600 });
+  const child = spawn(process.execPath, [MAIN, "t3-handoff", "--thread", "t1", "--provider", "xai", "--json"], { env: context.env });
+  let stdout = "";
+  child.stdout.on("data", (chunk) => (stdout += chunk));
+  const closed = new Promise((resolve) => child.on("close", resolve));
+  await until(async () => (await started()).length === 1, "the launch");
+  child.kill("SIGTERM");
+  assert.equal(await closed, 0);
+  assert.equal(JSON.parse(stdout).threadId, "new-1");
+  assert.equal(git(worktree, "symbolic-ref", "HEAD"), "refs/heads/feat/x");
 });
 
 test("only known providers and listed threads are accepted", async () => {

@@ -337,7 +337,7 @@ Popup {
         Small {
             objectName: "handoffHint"
             visible: !dialog.done && !dialog.failed
-            text: dialog.flow.phase === "loading" ? qsTr("Reading T3 threads…")
+            text: dialog.flow.phase === "loading" ? (dialog.handing ? qsTr("Reading T3 threads…") : qsTr("Reading what can be reviewed…"))
                   : dialog.running ? (dialog.handing ? qsTr("Saving the work and starting the thread…")
                                                      : qsTr("%1 is reading the diff. This can take a few minutes.").arg(dialog.providerName))
                   : dialog.handing ? qsTr("Ctrl+Enter hands off. Esc closes this and keeps the draft.")
@@ -406,6 +406,13 @@ Popup {
                 Layout.minimumHeight: 80
                 Layout.preferredHeight: 260
                 Accessible.name: qsTr("Review")
+            }
+            Small {
+                objectName: "reviewNoBase"
+                visible: backend.review.result.uncommittedOnly === true
+                text: qsTr("No base branch was found, so only uncommitted changes were reviewed.")
+                font.bold: true
+                color: theme.colors ? theme.severityInk("warning") : theme.foreground
             }
             Small {
                 objectName: "reviewPath"

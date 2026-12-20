@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { readAll } from "./command.js";
+import { holdSignals, readAll } from "./command.js";
 import { ensurePrivateDir, fileSlug, fileStamp, tracefleetStateDir, writePrivateFile } from "./private-file.js";
 import { PROVIDERS } from "./providers.js";
 import { findT3, launchThread, readProjects, resolveTargets, runT3, startArgs, T3_TARGETS, t3DataDir } from "./t3-launcher.js";
@@ -13,6 +13,13 @@ const TEXT_MAX = 20_000;
 const MESSAGE_MAX = 6_000;
 const LISTING_MAX = 12_000;
 const TITLE_MAX = 120;
+
+const CHECKPOINTS = {
+  committed: (sha) => `\`${sha}\` (a WIP commit of everything that was uncommitted)`,
+  clean: (sha) => `\`${sha}\` (the worktree was already clean)`,
+  uncommittable: (sha) => `\`${sha}\` (git had nothing it could commit, so the changes below are still in the worktree)`,
+  planned: (sha, count) => `not made yet. A real handoff first commits the ${count} uncommitted ${count === 1 ? "file" : "files"} below on top of \`${sha}\``,
+};
 
 export function handoffsDir(env, home) {
   return join(tracefleetStateDir(env, home), "handoffs");
@@ -35,7 +42,7 @@ function quote(text) {
   return clip(text.trim(), MESSAGE_MAX).split("\n").map((line) => `> ${line}`).join("\n");
 }
 
-export function handoffNote({ source, worktree, base, commitSha, createdCommit, changed, diffStat, target, notes, next, lastMessage, at }) {
+export function handoffNote({ source, worktree, base, commitSha, checkpoint, changed, diffStat, target, notes, next, lastMessage, at }) {
   const { name, role } = PROVIDERS.find(({ id }) => id === target.provider);
   const branch = oneLine(worktree.branch, 250);
   return `# Handoff: ${oneLine(source.title)}
@@ -58,7 +65,7 @@ You are taking over this work from another agent. It has stopped, and you are th
 - Worktree: \`${worktree.path}\`
 - Branch: \`${branch}\`
 - Base: ${base === null ? "not determined" : `\`${oneLine(base.ref)}\` at \`${base.commit}\``}
-- Checkpoint commit: \`${commitSha}\` (${createdCommit ? "a WIP commit of everything that was uncommitted" : "the worktree was already clean"})
+- Checkpoint commit: ${CHECKPOINTS[checkpoint](commitSha, changed.length)}
 
 ## Target
 
@@ -140,17 +147,6 @@ async function landedElsewhere(binary, threadId, { env, worktree }) {
   return (await realpath(thread.worktreePath).catch(() => thread.worktreePath)) === worktree.path ? null : thread.worktreePath;
 }
 
-async function holdSignals(action) {
-  const ignore = () => {};
-  const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
-  for (const signal of signals) process.on(signal, ignore);
-  try {
-    return await action();
-  } finally {
-    for (const signal of signals) process.off(signal, ignore);
-  }
-}
-
 function lastReply(messages) {
   const reply = messages.findLast((message) => message.role === "assistant" && typeof message.text === "string");
   return reply === undefined ? "" : reply.text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
@@ -179,15 +175,15 @@ export async function handOff({ thread: threadId, provider, notes = "", next = "
   const from = source.provider ?? (oneLine(source.instance ?? "", 40) || "unknown");
   const [base, changed] = await Promise.all([baseOf(worktree), statusLines(worktree)]);
   const at = new Date(nowMs).toISOString();
-  const describe = async (commitSha, createdCommit) => {
+  const describe = async (commitSha, checkpoint) => {
     const diffStat = base === null ? "" : await worktree.git.text(["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--stat=120", base.commit]);
-    return handoffNote({ source, worktree, base, commitSha, createdCommit, changed, diffStat, target, notes, next, lastMessage: lastReply(shown.messages), at });
+    return handoffNote({ source, worktree, base, commitSha, checkpoint, changed, diffStat, target, notes, next, lastMessage: lastReply(shown.messages), at });
   };
   const title = `Handoff: ${oneLine(source.title.replace(/^(?:Handoff: )+/, ""), 70)}`;
   const common = { sourceThreadId: source.id, provider, instance: target.instance, model: target.model, branch: worktree.branch, worktreePath: worktree.path };
   if (dryRun) {
     const project = (await projectAt(dataDir, worktree.path)) ?? worktree.path;
-    return { dryRun: true, ...common, commitSha: worktree.head, wouldCommit: changed, command: binary, args: startArgs({ ...target, project, title }), note: await describe(worktree.head, false) };
+    return { dryRun: true, ...common, commitSha: worktree.head, wouldCommit: changed, command: binary, args: startArgs({ ...target, project, title }), note: await describe(worktree.head, changed.length > 0 ? "planned" : "clean") };
   }
 
   const dir = handoffsDir(env, home);
@@ -196,7 +192,7 @@ export async function handOff({ thread: threadId, provider, notes = "", next = "
     return await holdSignals(async () => {
       const createdCommit = changed.length > 0 && (await commitAll(worktree, `wip(handoff): checkpoint from ${from} to ${provider}`));
       const commitSha = (await worktree.git.text(["rev-parse", "HEAD"])).trim();
-      const note = await describe(commitSha, createdCommit);
+      const note = await describe(commitSha, createdCommit ? "committed" : changed.length > 0 ? "uncommittable" : "clean");
       const handoffPath = await writePrivateFile(dir, `${fileStamp(nowMs)}-${fileSlug(source.title)}.md`, note);
       try {
         const project = await ensureProject(binary, { dataDir, env, worktree, title: `${oneLine(source.projectTitle, 60)} · ${oneLine(worktree.branch, 60)}` });

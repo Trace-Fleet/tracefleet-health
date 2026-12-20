@@ -28,8 +28,9 @@ public:
     // What happens to a running command when the window closes.
     enum class OnClose { Stop, Finish };
 
-    // `resultKey` is the field every good answer has.
-    CommandFlow(const QString &program, const QString &loadCommand, const QString &resultKey, OnClose onClose,
+    // `loadProblem` is the problem code of a failed load, and `resultKey` the
+    // field every good answer has.
+    CommandFlow(const QString &program, const QString &loadCommand, const QString &loadProblem, const QString &resultKey, OnClose onClose,
                 QObject *parent = nullptr);
     ~CommandFlow() override;
 
@@ -51,11 +52,13 @@ signals:
     void changed();
 
 private:
+    void stopRun();
     void failChoices(const QString &detail);
     void failRun(const QString &detail);
 
     QString m_program;
     QString m_loadCommand;
+    QString m_loadProblem;
     QString m_resultKey;
     OnClose m_onClose;
     QProcess m_loadProcess;

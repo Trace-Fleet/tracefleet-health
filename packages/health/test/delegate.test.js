@@ -2,21 +2,25 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { delegate, DELEGATES, delegateTargets, delegationsDir, DIFF_MAX_BYTES, REVIEW_KINDS } from "../src/delegate.js";
 import { PROVIDER_IDS } from "../src/preferred-provider.js";
-import { git, script, t3Fixture } from "./t3-fixture.js";
+import { git, openedFile, script, t3Fixture, until } from "./t3-fixture.js";
+
+const MAIN = fileURLToPath(new URL("../src/main.js", import.meta.url));
 
 const CLI_STUB = `
 const { writeFileSync, readFileSync, readdirSync } = require("node:fs");
 const { basename, join } = require("node:path");
 const reply = JSON.parse(readFileSync(join(__dirname, "reply.json"), "utf8"));
 const input = readFileSync(0, "utf8");
-writeFileSync(join(__dirname, "seen.json"), JSON.stringify({ cli: basename(process.argv[1]), args: process.argv.slice(2), input, cwd: process.cwd(), files: readdirSync(".") }));
+writeFileSync(join(__dirname, "seen.json"), JSON.stringify({ cli: basename(process.argv[1]), pid: process.pid, args: process.argv.slice(2), input, cwd: process.cwd(), files: readdirSync(".") }));
 process.stderr.write(reply.stderr ?? "");
 process.stdout.write(reply.stdout ?? "");
 process.exitCode = reply.code ?? 0;
+if (reply.stubborn) process.on("SIGTERM", () => {});
 if (reply.hang) setInterval(() => {}, 1000);
 `;
 
@@ -41,12 +45,12 @@ async function reviewFixture(options = {}) {
 
 async function treeState(worktree) {
   const gitDir = git(worktree, "rev-parse", "--absolute-git-dir");
-  const hash = async (path) => createHash("sha256").update(await readFile(path)).digest("hex");
-  const index = await stat(join(gitDir, "index"), { bigint: true });
+  const digest = ({ bytes }) => createHash("sha256").update(bytes).digest("hex");
+  const index = await openedFile(join(gitDir, "index"));
   return {
-    index: await hash(join(gitDir, "index")),
+    index: digest(index),
     indexWritten: index.mtimeNs,
-    file: await hash(join(worktree, "a.txt")),
+    file: digest(await openedFile(join(worktree, "a.txt"))),
     files: await readdir(worktree),
     gitDir: (await readdir(gitDir)).sort(),
     refs: git(worktree, "for-each-ref"),
@@ -88,7 +92,7 @@ test("a review reads the branch and leaves the worktree, index and threads alone
   assert.deepEqual(ran.files, []);
   assert.ok(!ran.cwd.startsWith(worktree));
   await assert.rejects(stat(ran.cwd), { code: "ENOENT" });
-  for (const part of [REVIEW_KINDS["security-review"], "Is $(id) safe?", "Branch: feat/x", before.head, "Compared with: main at", " work", "MM a.txt", "?? untracked.env", "+committed", "+staged", "+unstaged"]) {
+  for (const part of [REVIEW_KINDS["security-review"], "Is $(id) safe?", "Branch: feat/x", before.head, "Compared with: `main` at", " work", "MM a.txt", "?? untracked.env", "+committed", "+staged", "+unstaged"]) {
     assert.ok(ran.input.includes(part), `the prompt misses ${part}`);
   }
   assert.ok(!ran.input.includes("untracked-contents"));
@@ -103,15 +107,17 @@ test("a review reads the branch and leaves the worktree, index and threads alone
     worktreePath: worktree,
     base: "main",
     truncated: false,
+    uncommittedOnly: false,
     summary: "Looks risky.\n\n1. a.txt:2",
     output: "Looks risky.\n\n1. a.txt:2",
   });
   assert.ok(durationMs >= 0);
   const dir = delegationsDir(context.env, context.home);
   assert.match(outputPath, /\/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-xai-security-review\.md$/);
-  assert.equal((await stat(outputPath)).mode & 0o777, 0o600);
+  const report = await openedFile(outputPath);
+  assert.equal(report.mode, 0o600);
   assert.equal((await stat(dir)).mode & 0o777, 0o700);
-  assert.ok((await readFile(outputPath, "utf8")).includes("Looks risky."));
+  assert.ok(report.text.includes("Looks risky."));
 });
 
 test("a long diff is cut at the cap, on a whole character, and the prompt says so", async () => {
@@ -186,4 +192,86 @@ test("a CLI that fails, hangs or says nothing is reported and saves nothing", as
   await answer({ stdout: "partial", hang: true });
   await assert.rejects(delegate(review(worktree), { ...context, timeoutMs: 500 }), /did not finish within/);
   await assert.rejects(stat(delegationsDir(context.env, context.home)), { code: "ENOENT" });
+});
+
+test("the base is found whatever the default branch is called", async () => {
+  const { repo, worktree, context } = await reviewFixture();
+  const planned = () => delegate(review(worktree, { dryRun: true }), context);
+  const remote = (name) => git(repo, "update-ref", `refs/remotes/${name}`, git(worktree, "rev-parse", "HEAD~1"));
+  for (const name of ["trunk", "develop"]) {
+    git(repo, "branch", "-m", name);
+    const local = await planned();
+    assert.deepEqual([local.base, local.uncommittedOnly], [name, false]);
+    assert.ok(local.prompt.includes("+committed"));
+  }
+  git(repo, "branch", "-m", "house-style");
+  for (const name of ["origin/develop", "origin/trunk"]) {
+    remote(name);
+    assert.equal((await planned()).base, name);
+  }
+  remote("fork/oddly-named");
+  git(repo, "symbolic-ref", "refs/remotes/fork/HEAD", "refs/remotes/fork/oddly-named");
+  assert.equal((await planned()).base, "fork/oddly-named");
+});
+
+test("an upstream is the base only when it is another branch", async () => {
+  const { repo, worktree, context } = await reviewFixture();
+  const planned = () => delegate(review(worktree, { dryRun: true }), context);
+  const track = (name) => {
+    git(repo, "config", "remote.origin.url", "https://example.invalid/x");
+    git(repo, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*");
+    git(repo, "config", "branch.feat/x.remote", "origin");
+    git(repo, "config", "branch.feat/x.merge", `refs/heads/${name}`);
+  };
+  git(repo, "update-ref", "refs/remotes/origin/release/9", git(worktree, "rev-parse", "HEAD~1"));
+  track("release/9");
+  assert.equal((await planned()).base, "origin/release/9");
+
+  git(repo, "update-ref", "refs/remotes/origin/feat/x", git(worktree, "rev-parse", "HEAD"));
+  track("feat/x");
+  const pushed = await planned();
+  assert.equal(pushed.base, "main");
+  assert.ok(pushed.prompt.includes("+committed"));
+});
+
+test("a review without a base says that commits are missing from it", async () => {
+  const { repo, worktree, context, seen } = await reviewFixture();
+  git(repo, "branch", "-m", "house-style");
+  const result = await delegate(review(worktree), context);
+  assert.deepEqual([result.base, result.uncommittedOnly], [null, true]);
+  const { input } = await seen();
+  assert.ok(input.includes("+unstaged") && !input.includes("+committed"));
+  for (const text of [input, (await openedFile(result.outputPath)).text]) assert.match(text, /No base branch was found, so only uncommitted changes are included/);
+
+  git(worktree, "commit", "-qam", "all of it");
+  await assert.rejects(delegate(review(worktree), context), /nothing to review.*No base branch was found.*--base/s);
+});
+
+test("stopping a review stops the provider's CLI too", async () => {
+  const running = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (const [signal, reply] of [["SIGTERM", {}], ["SIGINT", {}], ["SIGTERM", { stubborn: true }]]) {
+    const { bin, worktree, context, answer, seen } = await reviewFixture();
+    await answer({ stdout: "partial", hang: true, ...reply });
+    const parent = spawn(process.execPath, [MAIN, "delegate", "--provider", "xai", "--kind", "diff-review", "--path", worktree], { env: context.env });
+    const closed = new Promise((resolve) => parent.on("close", resolve));
+    await until(async () => (await readdir(bin)).includes("seen.json") && (await seen().catch(() => null)) !== null, "the CLI");
+    const { pid, cwd } = await seen();
+    try {
+      assert.ok(running(pid));
+      parent.kill(signal);
+      assert.notEqual(await closed, 0);
+      await until(() => !running(pid), "the CLI to stop");
+      await assert.rejects(stat(cwd), { code: "ENOENT" });
+      await assert.rejects(stat(delegationsDir(context.env, context.home)), { code: "ENOENT" });
+    } finally {
+      if (running(pid)) process.kill(pid, "SIGKILL");
+    }
+  }
 });

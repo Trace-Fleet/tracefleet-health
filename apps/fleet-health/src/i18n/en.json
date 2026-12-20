@@ -223,5 +223,8 @@
   "Reviewing…": "Reviewing…",
   "Start review": "Start review",
   "Copy report path": "Copy report path",
-  "The answer could not be read. Check T3 before you try again.": "The answer could not be read. Check T3 before you try again."
+  "The answer could not be read. Check T3 before you try again.": "The answer could not be read. Check T3 before you try again.",
+  "Could not read what can be reviewed.": "Could not read what can be reviewed.",
+  "Reading what can be reviewed…": "Reading what can be reviewed…",
+  "No base branch was found, so only uncommitted changes were reviewed.": "No base branch was found, so only uncommitted changes were reviewed."
 }

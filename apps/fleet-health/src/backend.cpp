@@ -137,8 +137,8 @@ QString selectionText(const QStringList &ids) {
 
 Backend::Backend(QObject *parent)
     : QObject(parent), m_program(statusProgram()),
-      m_handoff(m_program, QStringLiteral("t3-threads"), QStringLiteral("threadId"), CommandFlow::OnClose::Finish),
-      m_review(m_program, QStringLiteral("delegate-targets"), QStringLiteral("outputPath"), CommandFlow::OnClose::Stop) {
+      m_handoff(m_program, QStringLiteral("t3-threads"), QStringLiteral("threadsFailed"), QStringLiteral("threadId"), CommandFlow::OnClose::Finish),
+      m_review(m_program, QStringLiteral("delegate-targets"), QStringLiteral("targetsFailed"), QStringLiteral("outputPath"), CommandFlow::OnClose::Stop) {
     refreshUsageProviderChoices();
     refreshSessionsChoices();
 

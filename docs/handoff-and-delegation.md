@@ -40,7 +40,7 @@ If the computer loses power in those seconds, the worktree can stay detached. Ru
 1. Open the **Read-only review** tab. It says whether the provider's command is installed.
 2. Pick a branch. The list has the worktrees of T3 Code's threads, then its project folders.
 3. Pick **Diff review**, **Security review** or **Second opinion**, and add a question if you have one.
-4. Select **Start review** or press Ctrl+Enter. It can take a few minutes, and stops after 10.
+4. Select **Start review** or press Ctrl+Enter. It can take a few minutes, and stops after 10. Closing the window stops it, and the provider's command with it.
 
 The review goes to your own signed-in tool and counts against that subscription:
 
@@ -57,7 +57,9 @@ The Gemini arguments come from `gemini --help` in version 0.74.1. They have not 
 
 ### What is sent
 
-The branch name, the commit, `git status`, the last 5 commit titles, your question, and the diff against the branch's base, uncommitted changes included. The diff is cut at 48 KiB, and the dialog says when that happened. Untracked files are sent by name only. A secret inside a tracked file is part of the diff, so check before you send one.
+The branch name, the commit, `git status`, the last 5 commit titles, your question, and the diff against the branch's base, uncommitted changes included. The base is the first of these that exists: the branch's upstream when that is another branch, a remote's default branch, then `main`, `master`, `trunk` or `develop`, each from `origin` first. If none exists, only uncommitted changes are sent, and the prompt, the report and the dialog say so. Use `--base` in the terminal to name one.
+
+The diff is cut at 48 KiB, and the dialog says when that happened. Untracked files are sent by name only. A secret inside a tracked file is part of the diff, so check before you send one.
 
 ## Where the files are
 

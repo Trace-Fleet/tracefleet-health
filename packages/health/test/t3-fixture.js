@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, open, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -12,6 +12,25 @@ export function git(cwd, ...args) {
 export async function script(path, body) {
   await writeFile(path, `#!${process.execPath}\n${body}`);
   await chmod(path, 0o755);
+}
+
+export async function openedFile(path) {
+  const file = await open(path, "r");
+  try {
+    const { mode, mtimeNs } = await file.stat({ bigint: true });
+    const bytes = await file.readFile();
+    return { mode: Number(mode) & 0o777, mtimeNs, bytes, text: bytes.toString("utf8") };
+  } finally {
+    await file.close();
+  }
+}
+
+export async function until(check, what) {
+  const deadline = Date.now() + 10_000;
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 
 const T3_STUB = `
@@ -43,6 +62,7 @@ if (verb === "show") {
   db.prepare("INSERT INTO projection_projects VALUES ('added', 'Added', ?, '2026-12-30', NULL, NULL)").run(args.at(-1));
   db.close();
 } else if (verb === "start") {
+  if (state.slowMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, state.slowMs);
   if (state.refuse) { process.stderr.write(state.refuse); process.exit(1); }
   reply({ threadId: "new-1", projectId: args.at(-2), runId: null });
 }

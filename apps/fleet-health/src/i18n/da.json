@@ -194,5 +194,8 @@
   "Reviewing…": "Gennemgår…",
   "Start review": "Start review",
   "Copy report path": "Kopiér rapportens sti",
-  "The answer could not be read. Check T3 before you try again.": "Svaret kunne ikke læses. Tjek T3, før du prøver igen."
+  "The answer could not be read. Check T3 before you try again.": "Svaret kunne ikke læses. Tjek T3, før du prøver igen.",
+  "Could not read what can be reviewed.": "Kunne ikke læse, hvad der kan gennemgås.",
+  "Reading what can be reviewed…": "Læser, hvad der kan gennemgås…",
+  "No base branch was found, so only uncommitted changes were reviewed.": "Der blev ikke fundet en base-branch, så kun ændringer uden commit blev gennemgået."
 }

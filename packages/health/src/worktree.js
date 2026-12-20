@@ -7,6 +7,7 @@ const GIT_TIMEOUT_MS = 30_000;
 const COMMIT_TIMEOUT_MS = 120_000;
 const STATUS_MAX = 8 * 1024 * 1024;
 const PROTECTED = new Set(["main", "master"]);
+const DEFAULT_BRANCHES = ["main", "master", "trunk", "develop"];
 const CONFLICT = /^(?:DD|AU|UD|UA|DU|AA|UU) /;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const KEPT_GIT_ENV = /^GIT_(?:AUTHOR|COMMITTER|CONFIG|SSH)/;
@@ -121,13 +122,26 @@ async function commitOf(git, ref) {
   return found.code === 0 ? found.stdout.trim() : null;
 }
 
-export async function baseOf({ git }, wanted) {
+async function otherUpstream(git, branch) {
+  if (branch === null) return null;
+  const found = await git.read(["for-each-ref", "--format=%(upstream:short)%00%(upstream:remoteref)", `refs/heads/${branch}`]);
+  const [name, remoteRef] = found.stdout.trim().split("\0");
+  return name && remoteRef !== `refs/heads/${branch}` ? name : null;
+}
+
+async function defaultRefs(git, branch) {
+  const [upstream, heads] = await Promise.all([otherUpstream(git, branch), git.read(["for-each-ref", "--format=%(symref:short)", "refs/remotes/*/HEAD"])]);
+  const remoteHeads = heads.stdout.split("\n").filter(Boolean);
+  const originFirst = [...remoteHeads.filter((ref) => ref.startsWith("origin/")), ...remoteHeads.filter((ref) => !ref.startsWith("origin/"))];
+  return [upstream, ...originFirst, ...DEFAULT_BRANCHES.flatMap((name) => [`origin/${name}`, name])].filter((ref) => ref !== null);
+}
+
+export async function baseOf({ git, branch }, wanted) {
   if (wanted !== undefined && (wanted === "" || CONTROL.test(wanted) || (await commitOf(git, wanted)) === null)) {
     throw new Error("--base does not name a commit, branch or tag in this worktree.");
   }
-  const remote = await git.read(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
-  const refs = wanted === undefined ? [remote.stdout.trim(), "origin/main", "origin/master", "main", "master"] : [wanted];
-  for (const ref of refs.filter(Boolean)) {
+  const refs = wanted === undefined ? await defaultRefs(git, branch) : [wanted];
+  for (const ref of refs) {
     const tip = await commitOf(git, ref);
     if (tip === null) continue;
     const base = await git.read(["merge-base", "HEAD", tip]);

@@ -85,6 +85,8 @@ function taskProblem(code) {
         return qsTr("T3 Code has no threads to hand off.")
     case "threadsFailed":
         return qsTr("Could not read T3 threads.")
+    case "targetsFailed":
+        return qsTr("Could not read what can be reviewed.")
     }
     return ""
 }

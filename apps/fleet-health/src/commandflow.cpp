@@ -7,6 +7,12 @@
 #include <QJsonObject>
 #include <QUrl>
 
+#include <csignal>
+#include <unistd.h>
+#ifdef Q_OS_LINUX
+#include <sys/prctl.h>
+#endif
+
 QString jsonText(const QJsonValue &value) {
     return value.isString() ? value.toString() : QString();
 }
@@ -24,10 +30,21 @@ QString processDetail(QProcess &process) {
     return QString::fromUtf8(err.isEmpty() ? out : err).trimmed();
 }
 
-CommandFlow::CommandFlow(const QString &program, const QString &loadCommand, const QString &resultKey, OnClose onClose,
+CommandFlow::CommandFlow(const QString &program, const QString &loadCommand, const QString &loadProblem, const QString &resultKey, OnClose onClose,
                          QObject *parent)
-    : QObject(parent), m_program(program), m_loadCommand(loadCommand), m_resultKey(resultKey), m_onClose(onClose),
+    : QObject(parent), m_program(program), m_loadCommand(loadCommand), m_loadProblem(loadProblem), m_resultKey(resultKey), m_onClose(onClose),
       m_runProcess(new QProcess(this)) {
+    if (m_onClose == OnClose::Stop) {
+        // Its own group, so stopping reaches the provider's CLI as well. The
+        // window's terminal no longer signals it, so it asks to be told when
+        // the window dies without closing it.
+        m_runProcess->setChildProcessModifier([] {
+            ::setpgid(0, 0);
+#ifdef Q_OS_LINUX
+            ::prctl(PR_SET_PDEATHSIG, SIGTERM);
+#endif
+        });
+    }
     connect(&m_loadProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart)
             failChoices(m_loadProcess.errorString());
@@ -65,8 +82,20 @@ CommandFlow::~CommandFlow() {
         m_runProcess->setParent(nullptr);
         return;
     }
-    m_runProcess->kill();
-    m_runProcess->waitForFinished(1000);
+    stopRun();
+}
+
+void CommandFlow::stopRun() {
+    const auto group = static_cast<pid_t>(m_runProcess->processId());
+    if (group <= 0 || ::kill(-group, SIGTERM) != 0)
+        m_runProcess->terminate();
+    const bool ended = m_runProcess->waitForFinished(2000);
+    if (group > 0)
+        ::kill(-group, SIGKILL);
+    if (!ended) {
+        m_runProcess->kill();
+        m_runProcess->waitForFinished(1000);
+    }
 }
 
 bool CommandFlow::canRun() const {
@@ -128,7 +157,7 @@ void CommandFlow::applyResult(const QByteArray &json) {
 
 void CommandFlow::failChoices(const QString &detail) {
     m_choices.clear();
-    m_problem = QStringLiteral("threadsFailed");
+    m_problem = m_loadProblem;
     m_detail = detail;
     m_phase = QStringLiteral("ready");
     emit changed();

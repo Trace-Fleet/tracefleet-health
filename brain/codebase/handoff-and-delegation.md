@@ -8,5 +8,8 @@
 - Review CLIs, each checked by running it: `claude --safe-mode` still offers Chrome tools without `--no-chrome`. `grok --tools ""` is ignored, so allow `read_file` and then disallow it with `search_tool,use_tool`. `grok --sandbox` loses stdin. `codex --sandbox read-only` still has ChatGPT apps unless `--disable apps`. Check Grok with `--output-format streaming-messages-json`, whose first line lists the tools.
 - This machine has no git identity, so `commitAll` falls back to a `tracefleet-health` author.
 - In the app, `CommandFlow` owns load and run for both tabs. A handoff survives the window closing (`OnClose::Finish`), a review does not.
+- Stopping a review has two layers. `CommandFlow` gives it its own process group and kills the group, with `PR_SET_PDEATHSIG` for a window that dies without closing. `command.js` forwards stop signals to its children, except inside `holdSignals`, which keeps a handoff's commit and launch whole.
+- `baseOf` takes an upstream only when it is another branch. A pushed branch tracks its own remote copy, and that base would hide every pushed commit.
+- In tests, check a file's mode and text through `openedFile`. `stat` then `readFile` on one path fails CodeQL (`js/file-system-race`).
 - `moc` 6 lost `FleetHealthTests` over a raw string holding `https://` inside the class. Keep such payloads outside it. The symptom is an undefined vtable at link time.
 - Related: [[codebase/t3-launcher]], [[codebase/provider-routing]], [[codebase/fleet-health-board]]
