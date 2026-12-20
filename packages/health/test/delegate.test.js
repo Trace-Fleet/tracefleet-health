@@ -20,6 +20,12 @@ writeFileSync(join(__dirname, "seen.json"), JSON.stringify({ cli: basename(proce
 process.stderr.write(reply.stderr ?? "");
 process.stdout.write(reply.stdout ?? "");
 process.exitCode = reply.code ?? 0;
+if (reply.family) {
+  const { spawn } = require("node:child_process");
+  const ignoring = reply.family === "stubborn" ? 'process.on("SIGTERM", () => {});' : "";
+  const child = spawn(process.execPath, ["-e", ignoring + 'require("node:fs").writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000);', join(__dirname, "family.pid")], { stdio: reply.pipes ? "inherit" : "ignore" });
+  child.unref();
+}
 if (reply.stubborn) process.on("SIGTERM", () => {});
 if (reply.hang) setInterval(() => {}, 1000);
 `;
@@ -247,31 +253,59 @@ test("a review without a base says that commits are missing from it", async () =
   await assert.rejects(delegate(review(worktree), context), /nothing to review.*No base branch was found.*--base/s);
 });
 
-test("stopping a review stops the provider's CLI too", async () => {
-  const running = (pid) => {
+function running(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function hangingReview(reply) {
+  const fixture = await reviewFixture();
+  const { bin, worktree, context, answer, seen } = fixture;
+  await answer({ stdout: "partial", hang: true, ...reply });
+  const parent = spawn(process.execPath, [MAIN, "delegate", "--provider", "xai", "--kind", "diff-review", "--path", worktree], { env: context.env });
+  const familyPid = async () => Number(await readFile(join(bin, "family.pid"), "utf8").catch(() => ""));
+  await until(async () => (await seen().catch(() => null)) !== null && (!reply.family || (await familyPid()) > 0), "the CLI");
+  const { pid, cwd } = await seen();
+  return { ...fixture, parent, cwd, pids: reply.family ? [pid, await familyPid()] : [pid] };
+}
+
+for (const [name, signal, reply] of [
+  ["the CLI", "SIGTERM", {}],
+  ["the CLI on Ctrl+C", "SIGINT", {}],
+  ["a CLI that ignores the signal", "SIGTERM", { stubborn: true }],
+  ["the CLI's children", "SIGTERM", { family: "plain" }],
+  ["the CLI's children that hold its output open", "SIGTERM", { family: "plain", pipes: true }],
+  ["the CLI's children that ignore the signal", "SIGTERM", { family: "stubborn" }],
+  ["a whole family that ignores the signal", "SIGTERM", { family: "stubborn", stubborn: true, pipes: true }],
+]) {
+  test(`signalling only tracefleet-health stops ${name}`, async () => {
+    const { parent, cwd, pids, context } = await hangingReview(reply);
     try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  for (const [signal, reply] of [["SIGTERM", {}], ["SIGINT", {}], ["SIGTERM", { stubborn: true }]]) {
-    const { bin, worktree, context, answer, seen } = await reviewFixture();
-    await answer({ stdout: "partial", hang: true, ...reply });
-    const parent = spawn(process.execPath, [MAIN, "delegate", "--provider", "xai", "--kind", "diff-review", "--path", worktree], { env: context.env });
-    const closed = new Promise((resolve) => parent.on("close", resolve));
-    await until(async () => (await readdir(bin)).includes("seen.json") && (await seen().catch(() => null)) !== null, "the CLI");
-    const { pid, cwd } = await seen();
-    try {
-      assert.ok(running(pid));
+      assert.ok(pids.every(running));
       parent.kill(signal);
-      assert.notEqual(await closed, 0);
-      await until(() => !running(pid), "the CLI to stop");
+      await until(() => parent.exitCode !== null || parent.signalCode !== null, "tracefleet-health to stop");
+      assert.notEqual(parent.exitCode, 0);
+      await until(() => !pids.some(running), "every process of the review to stop");
       await assert.rejects(stat(cwd), { code: "ENOENT" });
       await assert.rejects(stat(delegationsDir(context.env, context.home)), { code: "ENOENT" });
     } finally {
-      if (running(pid)) process.kill(pid, "SIGKILL");
+      for (const pid of [...pids, parent.pid].filter(running)) process.kill(pid, "SIGKILL");
     }
+  });
+}
+
+test("a review that times out takes the CLI's children with it", async () => {
+  const { bin, worktree, context, answer } = await reviewFixture();
+  await answer({ stdout: "partial", hang: true, family: "plain" });
+  await assert.rejects(delegate(review(worktree), { ...context, timeoutMs: 1500 }), /did not finish within/);
+  const pid = Number(await readFile(join(bin, "family.pid"), "utf8"));
+  try {
+    await until(() => !running(pid), "the CLI's child to stop");
+  } finally {
+    if (running(pid)) process.kill(pid, "SIGKILL");
   }
 });

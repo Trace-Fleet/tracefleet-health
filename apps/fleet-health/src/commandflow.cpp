@@ -35,9 +35,9 @@ CommandFlow::CommandFlow(const QString &program, const QString &loadCommand, con
     : QObject(parent), m_program(program), m_loadCommand(loadCommand), m_loadProblem(loadProblem), m_resultKey(resultKey), m_onClose(onClose),
       m_runProcess(new QProcess(this)) {
     if (m_onClose == OnClose::Stop) {
-        // Its own group, so stopping reaches the provider's CLI as well. The
-        // window's terminal no longer signals it, so it asks to be told when
-        // the window dies without closing it.
+        // Its own group, so stopping reaches all of it. The window's terminal
+        // no longer signals it, so it asks to be told when the window dies
+        // without closing it.
         m_runProcess->setChildProcessModifier([] {
             ::setpgid(0, 0);
 #ifdef Q_OS_LINUX
@@ -89,7 +89,9 @@ void CommandFlow::stopRun() {
     const auto group = static_cast<pid_t>(m_runProcess->processId());
     if (group <= 0 || ::kill(-group, SIGTERM) != 0)
         m_runProcess->terminate();
-    const bool ended = m_runProcess->waitForFinished(2000);
+    // tracefleet-health needs up to a second to force a CLI that ignores the
+    // signal. Killing it sooner would leave that CLI behind.
+    const bool ended = m_runProcess->waitForFinished(3000);
     if (group > 0)
         ::kill(-group, SIGKILL);
     if (!ended) {

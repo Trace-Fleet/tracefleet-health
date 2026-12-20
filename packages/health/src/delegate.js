@@ -160,7 +160,7 @@ export async function delegate({ provider, kind, path, thread, base, prompt = ""
   const empty = await mkdtemp(join(tmpdir(), "tracefleet-review-"));
   let result;
   try {
-    result = await runCommand(binary, args, { env, cwd: empty, input, timeoutMs, maxBytes: OUTPUT_MAX_BYTES });
+    result = await runCommand(binary, args, { env, cwd: empty, input, timeoutMs, maxBytes: OUTPUT_MAX_BYTES, ownGroup: true });
   } catch (error) {
     throw new Error(`The ${cli} command could not run (${error.code ?? "unknown error"}).`);
   } finally {
