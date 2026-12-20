@@ -14,6 +14,7 @@
 - [[codebase/flight-recorder]]
 - [[codebase/gemini-cli-otlp]]
 - [[codebase/grok-otlp]]
+- [[codebase/handoff-and-delegation]]
 - [[codebase/lgtm-tempo-live-store]]
 - [[codebase/omarchy-plugin]]
 - [[codebase/otlp-fanout]]

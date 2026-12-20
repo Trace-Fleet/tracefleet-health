@@ -6,6 +6,7 @@ tracefleet-health watches the AI tools you use and tells you when one of them ge
 - [Reading the panel](reading-the-panel.md): what the dot, the cards and every label mean.
 - [Preferred provider](preferred-provider.md): the file Tracefleet's chief-of-staff reads after you choose a provider with Switch or Use next.
 - [New T3 task](t3-tasks.md): start a new T3 Code thread on a provider from its card.
+- [Hand off and review](handoff-and-delegation.md): move a stopped thread to another provider on the same branch, or get a read-only review from an underused one.
 - [Canary runs](canary.md): optional scheduled test prompts per provider, with a daily budget.
 - [Flight recorder](flight-recorder.md): the recent calls frozen to disk on a crash, an error spike, a red provider, a token burn, or a signal.
 - [Fleet map and replay](fleet-map.md): the live map of every provider, its sessions and recent calls, and the replay that scrubs the history back to any time or incident.
