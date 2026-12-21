@@ -10,17 +10,17 @@ Aligned with `Trace-Fleet/tracefleet`. Contributor table of record: repository `
 - `codeql.yml` — `javascript-typescript`, `actions`, `python`; `security-extended`
 - `shellcheck.yml` — `.github/scripts/list-shellcheck-files.sh` → ShellCheck `-S error` (tracked `*.sh` incl. `ops/install.sh`, shebang `sh`/`bash` incl. `env -S` / CRLF)
 - `dependency-review.yml` — dependency review action on PRs to `main`
-- `semgrep.yml` — Semgrep on PRs (skips Dependabot PRs; Renovate PRs run it)
+- `semgrep.yml` — Semgrep on PRs (skips Dependabot PRs)
 - `workflow-lint.yml` — actionlint + offline zizmor (SARIF upload) on every PR and push to `main`, plus weekly
 
-## Renovate
+## Dependabot
 
-- `renovate.json` extends `config:recommended`, with a Dependency Dashboard, `minimumReleaseAge` 5 days, a Monday schedule, and `prConcurrentLimit` 5
-- npm, GitHub Actions and mise minor/patch updates are one grouped PR each; major updates are separate PRs
-- Toolchain groups override those: `matchDepNames` `node` → "Node toolchain" (`mise.toml`, `engines.node` with `rangeStrategy` bump, workflow `node-version`), `pnpm` → "pnpm toolchain" (`mise.toml`, `packageManager`, workflow pnpm `version`). Renovate detects the workflow inputs natively (`github-actions` manager, depType `uses-with`), so no custom manager. Majors go to `renovate/major-<group>` branches
-- `.github/dependabot.yml` is removed, so Dependabot version updates are off. Dependabot security alerts (read-only) and Dependabot security updates stay repo settings and are unchanged
+- `.github/dependabot.yml` covers npm and GitHub Actions: weekly, 7-day cooldown (the zizmor `dependabot-cooldown` minimum), 5 open PRs each, one grouped minor/patch PR each, majors separate, CodeQL in its own group
+- For SHA-pinned steps Dependabot names each `github/codeql-action/<path>` as its own dependency, so the `codeql-action` group (all update types, listed before the catch-all) keeps `init`, `analyze` and `upload-sarif` on one SHA
+- Bumped by hand: Node and pnpm pins (`mise.toml`, `package.json`, `test.yml`), the Semgrep container image, the actionlint and zizmor binaries. See `CONTRIBUTING.md`
+- `Cursor Bugbot` is a required check on `main`, and on 2026-12-17 it refused to run on Dependabot PR #32 because an individual Bugbot plan only reviews the plan owner's PRs
 
-## Labels (Renovate / language)
+## Labels (Dependabot / language)
 
 - `dependencies` (`#0366d6`) — Pull requests that update a dependency file
 - `javascript` (`#168700`) — Pull requests that update javascript code
