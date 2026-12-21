@@ -40,7 +40,7 @@ On pull requests to `main`:
 | `.github/workflows/codeql.yml` | CodeQL for `javascript-typescript`, `actions`, and `python`, query suite `security-extended` |
 | `.github/workflows/shellcheck.yml` | ShellCheck via `.github/scripts/list-shellcheck-files.sh` on tracked `*.sh` (including `ops/install.sh`) and shebang `sh`/`bash` scripts (`env -S`, CRLF), severity `error` |
 | `.github/workflows/dependency-review.yml` | Dependency review on pull request dependency changes |
-| `.github/workflows/semgrep.yml` | Semgrep on pull requests (skipped for Dependabot PRs; Renovate PRs run it) |
+| `.github/workflows/semgrep.yml` | Semgrep on pull requests (skipped for Dependabot PRs) |
 | `.github/workflows/workflow-lint.yml` | actionlint plus offline zizmor (SARIF to code scanning) on every pull request and push to `main`; also weekly on `main` |
 
 The workflow-lint zizmor job uploads SARIF and stays green even when findings exist. Treat open code-scanning alerts as the signal, not the Actions check mark.
@@ -49,9 +49,16 @@ The comment check fails first-party code under `apps`, `packages`, `tools`, `ada
 
 ### Dependency updates
 
-Mend Renovate opens dependency update PRs from [`renovate.json`](renovate.json). It extends `config:recommended`, waits 5 days after a release before proposing it (`minimumReleaseAge`), and keeps a Dependency Dashboard issue. It runs before 6am UTC on Mondays. Minor and patch updates for npm, GitHub Actions, and mise tools each arrive as one grouped PR. Major updates get their own PRs. Toolchain pins move together instead. A "Node toolchain" PR updates Node in `mise.toml`, `engines.node`, and the workflow `node-version` inputs. A "pnpm toolchain" PR updates pnpm in `mise.toml`, `packageManager`, and the workflow `pnpm/action-setup` `version` inputs. A major Node or pnpm bump gets its own toolchain PR. Renovate commits use the `chore(deps)` prefix, not `fix(deps)`, so the regression-test check does not apply to them.
+Dependabot opens dependency update PRs from [`.github/dependabot.yml`](.github/dependabot.yml). It checks npm and GitHub Actions weekly and waits 7 days after a release before proposing it (`cooldown`). Minor and patch updates arrive as one grouped PR per ecosystem. Major updates get their own PRs, except that all `github/codeql-action/*` steps move together so they stay on one SHA. Actions stay pinned to a full commit SHA with the version in a same-line comment, and Dependabot updates both. Dependabot commits use the `chore` prefix, not `fix`, so the regression-test check does not apply to them.
 
-Dependabot version updates are off, because `.github/dependabot.yml` was removed. GitHub's read-only Dependabot security alerts stay enabled. Dependabot security updates are a repository setting, not a file in this repository, and this change does not touch them.
+Dependabot does not update these pins. Bump them by hand:
+
+- Node: `mise.toml`, `engines.node` in `package.json`, and `node-version` in `.github/workflows/test.yml`. Change all three in one PR.
+- pnpm: `mise.toml`, `packageManager` in `package.json`, and the `pnpm/action-setup` `version` in `.github/workflows/test.yml`. Change all three in one PR.
+- The `semgrep/semgrep` container image tag and digest in `.github/workflows/semgrep.yml`.
+- The actionlint and zizmor versions and checksums in `.github/workflows/workflow-lint.yml`.
+
+Dependabot security alerts and security updates are repository settings, not part of this file. The cooldown does not delay security updates.
 
 ## Merge gate
 
