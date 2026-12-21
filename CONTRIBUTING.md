@@ -10,7 +10,7 @@ pnpm install
 pnpm test
 ```
 
-`mise.toml` pins Node 26.14.0 and pnpm 12.26.0. `package.json` requires Node `>=26.14.0`.
+`mise.toml` pins Node 26.15.0 and pnpm 12.29.0. `package.json` requires Node `>=26.15.0`.
 
 ### Claude Code brain hooks
 

@@ -28,7 +28,7 @@ The [help docs](docs/README.md) cover installing, reading the panel, an FAQ and 
 
 ## Run
 
-[mise](https://mise.jdx.dev/) reads [`mise.toml`](mise.toml), which pins Node 26.14.0 and pnpm 12.26.0.
+[mise](https://mise.jdx.dev/) reads [`mise.toml`](mise.toml), which pins Node 26.15.0 and pnpm 12.29.0.
 
 ```sh
 mise install

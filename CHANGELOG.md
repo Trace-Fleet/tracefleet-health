@@ -36,6 +36,7 @@ There are no release tags. Everything below is unreleased.
 
 ### Changed
 
+- Development and CI toolchain: Node 26.14.0 to 26.15.0 and pnpm 12.26.0 to 12.29.0. `package.json` now requires Node `>=26.15.0`.
 - `tracefleet-health switch --to` accepts an idle provider that has calls in the last 7 days and has used less than 80% of every quota it reports. It still refuses slower, failing, still learning and not reporting providers, and demo data. On a struggling card, `switchTo` lists normal providers with the most quota left first.
 - Fleet Health: Enter presses a button that has keyboard focus, like Space.
 - Fleet Health: Space presses a button that has keyboard focus. Before, the window's refresh shortcut took the key.
