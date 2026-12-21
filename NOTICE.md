@@ -99,4 +99,4 @@ Evaluated for Build order step 10 (live fleet map and replay scrubber) from the 
 
 ## Dependencies
 
-There are no `dependencies` in `package.json`. `pnpm@12.26.0` (MIT) is the package manager in the lockfile.
+There are no `dependencies` in `package.json`. `pnpm@12.29.0` (MIT) is the package manager in the lockfile.

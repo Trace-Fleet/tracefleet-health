@@ -2,8 +2,8 @@
   "name": "tracefleet-health",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.26.0",
-  "engines": { "node": ">=26.14.0" },
+  "packageManager": "pnpm@12.29.0",
+  "engines": { "node": ">=26.15.0" },
   "scripts": {
     "test": "pnpm -r --if-present run test && node --test tools/check-comments.test.js tools/check-oss-docs.test.js ops/install.test.js .claude/skills/verify-collector/test/ && bash .claude/hooks/auto-index-brain.test.sh && bash .github/scripts/list-shellcheck-files.test.sh"
   }
