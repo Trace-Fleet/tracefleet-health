@@ -24,7 +24,9 @@ Optional canary runs, the flight recorder, the live fleet map (`tracefleet-healt
 
 ## Help
 
-The [help docs](docs/README.md) cover installing, reading the panel, an FAQ and troubleshooting.
+New here? Follow the [Quick start](docs/quick-start.md). It takes about 5 minutes.
+
+The [help docs](docs/README.md) cover installing, reading the panel, an FAQ and troubleshooting. The [GitHub Wiki](https://github.com/Trace-Fleet/tracefleet-health/wiki) has Quick Tips for the Board's buttons and a Full Help page.
 
 ## Run
 
