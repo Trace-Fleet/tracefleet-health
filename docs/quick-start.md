@@ -25,7 +25,7 @@ ss -ltn 'sport = :4320'
 If a `LISTEN` line appears, go to step 2. If not, no calls arrive until you do one of these:
 
 - Start your relay. This repository does not include one.
-- Send calls straight to the collector. Change every `127.0.0.1:4320` to `127.0.0.1:4318` in the files below that exist. Running the installer again changes them back.
+- Send calls straight to the collector. Change every `127.0.0.1:4320` to `127.0.0.1:4318` in the files below that exist. Running the installer again changes most of them back.
 	- Claude Code: `~/.claude/settings.json` (two entries)
 	- Codex: `~/.codex/config.toml` (two entries)
 	- Grok Build: `~/.grok/config.toml`
