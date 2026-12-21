@@ -25,7 +25,12 @@ ss -ltn 'sport = :4320'
 If a `LISTEN` line appears, go to step 2. If not, no calls arrive until you do one of these:
 
 - Start your relay. This repository does not include one.
-- Point each agent straight at the collector, `http://127.0.0.1:4318`. The [Collector section of the README](../README.md#collector) lists the settings. The next `./ops/install.sh` run sets most of them back to `4320`.
+- Send calls straight to the collector. Change every `127.0.0.1:4320` to `127.0.0.1:4318` in the files below that exist. Running the installer again changes them back.
+	- Claude Code: `~/.claude/settings.json` (two entries)
+	- Codex: `~/.codex/config.toml` (two entries)
+	- Grok Build: `~/.grok/config.toml`
+	- Gemini CLI: `~/.gemini/settings.json`
+	- Antigravity CLI: `~/.config/uwsm/env.d/50-tracefleet-health`
 
 ## 2. Find the dot
 

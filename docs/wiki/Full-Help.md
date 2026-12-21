@@ -94,7 +94,7 @@ The **Read-only review** tab sends a branch's diff to the provider's own command
 3. Add a question if you have one.
 4. Select **Start review** or press Ctrl+Enter.
 
-The command runs in an empty temporary folder with its tools off or sandboxed, so it can run while a thread works. It stops after 10 minutes, or when you close the window.
+The command runs in an empty temporary folder with its tools off or sandboxed, so it can run while a thread works. It stops after 10 minutes, or when you close the Fleet Health window. Closing only the dialog leaves it running.
 
 Before you send a review, check the diff for secrets. The diff goes to the provider, cut at 48 KiB. Untracked files are sent by name only.
 
@@ -129,7 +129,7 @@ More: [Fleet map and replay](https://github.com/Trace-Fleet/tracefleet-health/bl
 | The dot is missing | Run `omarchy plugin list`. If `tracefleet.health` is missing or disabled, run `./ops/install.sh` again. |
 | `tracefleet-health` or `fleet-health` is not found | Check that `~/.local/bin` is on your `PATH`. If only `fleet-health` is missing, its build failed. Install `cmake` and Qt 6, then run `./ops/install.sh` again. |
 | The Board looks out of date | Press `Space`. The Board does not refresh by itself. |
-| **Use next** is off | The card is not **Normal**, or it is **Idle** with 80% or more of a quota used, or a demo is running. |
+| **Use next** is off | The button works only on a **Normal** card, or on an **Idle** card with less than 80% of every reported quota used. It is off on every card while demo data is showing. |
 | The panel says "demo data" | Press Ctrl+C in the terminal that runs `tracefleet-health demo`, or wait for it to end. |
 | **New T3 task** reports a problem | See [When it does not work](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/t3-tasks.md#when-it-does-not-work). |
 

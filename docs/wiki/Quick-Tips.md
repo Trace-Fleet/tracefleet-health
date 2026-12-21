@@ -33,10 +33,12 @@ The pill in the corner compares your calls in the selected window (15m, 1h, or 1
 | --- | --- | --- |
 | **Normal** | Replies and failures are in the usual range. | Use it. |
 | **Idle** | It has calls in the last 7 days, but none in this window. | Nothing is wrong. Use it, or widen the window. |
-| **Slower than usual** | 10% or more of calls fail, or replies take at least 1.5 times as long as normal. | Send new work elsewhere if you can. |
-| **Failing** | 25% or more of calls fail, or replies take at least 2 times as long as normal. | Switch. |
+| **Slower than usual** | 10% or more of calls fail, or a speed measure is at least 1.5 times its normal value. | Send new work elsewhere if you can. |
+| **Failing** | 25% or more of calls fail, or a speed measure is at least 2 times its normal value. | Switch. |
 | **Still learning** | It has fewer than 20 successful calls to compare with. | Keep using it. |
 | **Not reporting** | It has no calls in the last 7 days. | Use it once, or check its telemetry. |
+
+Two speed measures count: slow replies (the time that 1 in 20 replies exceeds) and the typical time to start answering. They count only when the window has at least 3 calls. The typical reply time never changes the pill. Failures count even with one call.
 
 The headroom line below the sentence combines health and quota:
 
