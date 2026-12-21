@@ -15,8 +15,8 @@ Aligned with `Trace-Fleet/tracefleet`. Contributor table of record: repository `
 
 ## Dependabot
 
-- `.github/dependabot.yml` covers npm and GitHub Actions: weekly, 7-day cooldown (the zizmor `dependabot-cooldown` minimum), 5 open PRs each, one grouped minor/patch PR each, majors separate
-- For SHA-pinned steps Dependabot names each `github/codeql-action/<path>` as its own dependency, so the `codeql-action-major` group keeps `init`, `analyze` and `upload-sarif` on one SHA
+- `.github/dependabot.yml` covers npm and GitHub Actions: weekly, 7-day cooldown (the zizmor `dependabot-cooldown` minimum), 5 open PRs each, one grouped minor/patch PR each, majors separate, CodeQL in its own group
+- For SHA-pinned steps Dependabot names each `github/codeql-action/<path>` as its own dependency, so the `codeql-action` group (all update types, listed before the catch-all) keeps `init`, `analyze` and `upload-sarif` on one SHA
 - Bumped by hand: Node and pnpm pins (`mise.toml`, `package.json`, `test.yml`), the Semgrep container image, the actionlint and zizmor binaries. See `CONTRIBUTING.md`
 - `Cursor Bugbot` is a required check on `main`, and on 2026-12-17 it refused to run on Dependabot PR #32 because an individual Bugbot plan only reviews the plan owner's PRs
 

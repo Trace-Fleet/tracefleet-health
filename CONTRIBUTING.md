@@ -49,7 +49,7 @@ The comment check fails first-party code under `apps`, `packages`, `tools`, `ada
 
 ### Dependency updates
 
-Dependabot opens dependency update PRs from [`.github/dependabot.yml`](.github/dependabot.yml). It checks npm and GitHub Actions weekly and waits 7 days after a release before proposing it (`cooldown`). Minor and patch updates arrive as one grouped PR per ecosystem. Major updates get their own PRs, except that all `github/codeql-action/*` steps move together so they stay on one SHA. Actions stay pinned to a full commit SHA with the version in a same-line comment, and Dependabot updates both. Dependabot commits use the `chore` prefix, not `fix`, so the regression-test check does not apply to them.
+Dependabot opens dependency update PRs from [`.github/dependabot.yml`](.github/dependabot.yml). It checks npm and GitHub Actions weekly and waits 7 days after a release before proposing it (`cooldown`). All `github/codeql-action/*` updates, major ones included, arrive in one PR of their own so the steps stay on one SHA. Other minor and patch updates arrive as one grouped PR per ecosystem, and other major updates get their own PRs. Actions stay pinned to a full commit SHA with the version in a same-line comment, and Dependabot updates both. Dependabot commits use the `chore` prefix, not `fix`, so the regression-test check does not apply to them.
 
 Dependabot does not update these pins. Bump them by hand:
 
