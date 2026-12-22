@@ -9,6 +9,44 @@ var LONG = 300
 var CONTRAST_MIN = 4.5
 var CARD_TINT = 0.045
 var PILL_TINT = 0.16
+var LIGHT_LUMINANCE = 0.179
+var PREFERENCES_MAX = 16384
+var PALETTES = ["default", "colorblind", "high-contrast"]
+var TEXT_SCALES = [100, 115, 130]
+var PREFERENCE_DEFAULTS = {
+  version: 1,
+  palette: "default",
+  textScale: 100,
+  strongBorders: false,
+  focusRings: true,
+  reducedMotion: false,
+  autoHideWhenHealthy: false
+}
+var GLYPHS = {
+  good: "\u2713",
+  warning: "\u25B2",
+  urgent: "\u25C6",
+  unavailable: "\u25C7",
+  muted: "\u25CB",
+  foreground: "\u25A1"
+}
+var STATUS_WORDS = {
+  good: "statusHealthy",
+  warning: "statusWarning",
+  urgent: "statusUrgent",
+  muted: "statusIdle",
+  foreground: "statusLearning"
+}
+var STATUS_PALETTES = {
+  colorblind: {
+    dark: { good: "#8FD3FF", warning: "#FFCF4D", urgent: "#FFB3E2", muted: "#C8C8C8" },
+    light: { good: "#004F8C", warning: "#7A4E00", urgent: "#9C0060", muted: "#505050" }
+  },
+  "high-contrast": {
+    dark: { good: "#C4F4FF", warning: "#FFEA8A", urgent: "#FFCCEF", muted: "#E0E0E0", text: "#FFFFFF" },
+    light: { good: "#002B55", warning: "#4A2F00", urgent: "#66003D", muted: "#2B2B2B", text: "#000000" }
+  }
+}
 var INK_ROLES = {
   good: ["good", "text"],
   warning: ["warning", "accent", "text"],
@@ -187,7 +225,61 @@ function switchErrorAfterExit(exitCode, stderrText, exitFallback) {
 }
 
 function glyph(dot) {
-  return dot.hollow ? "○" : "●"
+  if (dot.color === "urgent" && dot.hollow) return GLYPHS.unavailable
+  return GLYPHS.hasOwnProperty(dot.color) ? GLYPHS[dot.color] : GLYPHS.muted
+}
+
+function statusWord(health) {
+  if (!health.ok) return "statusUnavailable"
+  return STATUS_WORDS.hasOwnProperty(health.dot.color) ? STATUS_WORDS[health.dot.color] : "statusIdle"
+}
+
+function parsePreferences(raw) {
+  var source = String(raw || "")
+  var out = Object.assign({}, PREFERENCE_DEFAULTS)
+  if (source.length > PREFERENCES_MAX) return out
+  var parsed
+  try {
+    parsed = JSON.parse(source)
+  } catch (e) {
+    return out
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out
+  if (parsed.hasOwnProperty("version") && parsed.version !== 1) return out
+  if (PALETTES.indexOf(parsed.palette) !== -1) out.palette = parsed.palette
+  if (TEXT_SCALES.indexOf(parsed.textScale) !== -1) out.textScale = parsed.textScale
+  var flags = ["strongBorders", "focusRings", "reducedMotion", "autoHideWhenHealthy"]
+  for (var i = 0; i < flags.length; i++) {
+    if (typeof parsed[flags[i]] === "boolean") out[flags[i]] = parsed[flags[i]]
+  }
+  return out
+}
+
+function absolute(path) {
+  return typeof path === "string" && path.charAt(0) === "/"
+}
+
+function preferencesPath(env) {
+  var e = env || {}
+  if (typeof e.TRACEFLEET_HEALTH_PREFERENCES_FILE === "string" && e.TRACEFLEET_HEALTH_PREFERENCES_FILE !== "") return e.TRACEFLEET_HEALTH_PREFERENCES_FILE
+  var base = absolute(e.XDG_CONFIG_HOME) ? e.XDG_CONFIG_HOME : String(e.HOME || "") + "/.config"
+  return base + "/tracefleet-health/preferences.json"
+}
+
+function isLight(hex) {
+  var l = luminance(hex)
+  return l !== null && l > LIGHT_LUMINANCE
+}
+
+function paletteFor(base, mode) {
+  var modes = STATUS_PALETTES.hasOwnProperty(mode) ? STATUS_PALETTES[mode] : null
+  if (!modes) return base
+  var overrides = modes[isLight(base.popup) ? "light" : "dark"]
+  return Object.assign({}, base, overrides)
+}
+
+function barVisible(health, prefs, popupOpen) {
+  return !(prefs.autoHideWhenHealthy === true && health.ok === true && health.dot.color === "good" && popupOpen !== true)
 }
 
 function themeGreen(colorsToml) {

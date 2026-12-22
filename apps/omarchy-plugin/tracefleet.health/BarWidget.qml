@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -9,7 +10,8 @@ import "Model.js" as Model
 BarWidget {
   id: root
   moduleName: "tracefleet.health"
-  implicitWidth: button.implicitWidth
+  visible: Model.barVisible(root.health, root.prefs, root.popupOpen)
+  implicitWidth: root.visible ? button.implicitWidth : 0
   implicitHeight: button.implicitHeight
 
   property var health: Model.parseStatus(JSON.stringify({ dot: { color: "muted", hollow: true } }))
@@ -23,8 +25,14 @@ BarWidget {
   property string switchError: ""
   property var switchCommand: ["tracefleet-health", "switch", "--show"]
   property var switchQueue: []
+  property var prefs: Model.parsePreferences("")
+  readonly property string preferencesPath: Model.preferencesPath({
+    TRACEFLEET_HEALTH_PREFERENCES_FILE: Quickshell.env("TRACEFLEET_HEALTH_PREFERENCES_FILE") || "",
+    XDG_CONFIG_HOME: Quickshell.env("XDG_CONFIG_HOME") || "",
+    HOME: Quickshell.env("HOME") || ""
+  })
 
-  readonly property var inkPalette: ({
+  readonly property var inkPalette: Model.paletteFor({
     popup: Model.hexOf(Commons.Color.popups.background),
     text: Model.hexOf(Commons.Color.popups.text),
     good: root.themeGreen,
@@ -32,7 +40,7 @@ BarWidget {
     urgent: Model.hexOf(Commons.Color.urgent),
     accent: Model.hexOf(Commons.Color.accent),
     muted: Model.hexOf(Commons.Color.muted)
-  })
+  }, root.prefs.palette)
   readonly property string cardHex: Model.cardSurface(root.inkPalette)
 
   function close() { root.popupOpen = false }
@@ -47,6 +55,7 @@ BarWidget {
   }
 
   function roleColor(role, fallback) {
+    if (root.prefs.palette !== "default" && root.inkPalette.hasOwnProperty(role)) return root.inkPalette[role]
     if (role === "good") return root.themeGreen !== "" ? root.themeGreen : fallback
     if (role === "urgent") return Commons.Color.urgent
     if (role === "warning") return Commons.Color.warning
@@ -113,6 +122,21 @@ BarWidget {
     onFileChanged: reload()
   }
 
+  function applyPreferences(raw) {
+    var next = Model.parsePreferences(raw)
+    if (JSON.stringify(next) !== JSON.stringify(root.prefs)) root.prefs = next
+  }
+
+  FileView {
+    id: prefsFile
+    path: root.preferencesPath
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.applyPreferences(text())
+    onLoadFailed: root.applyPreferences("")
+    onFileChanged: reload()
+  }
+
   ShellIpc {
     target: "tracefleet.health"
     function open(): void { root.popupOpen = true }
@@ -134,10 +158,14 @@ BarWidget {
 
   Timer {
     interval: 5000
-    running: root.visible
+    running: true
     repeat: true
     triggeredOnStart: true
-    onTriggered: if (!statusProc.running) statusProc.running = true
+    onTriggered: {
+      // A file the Fleet Health window creates after the shell started may raise no watch event.
+      prefsFile.reload()
+      if (!statusProc.running) statusProc.running = true
+    }
   }
 
   Process {
@@ -202,6 +230,7 @@ BarWidget {
     foreground: root.roleColor(root.health.dot.color, root.bar ? root.bar.barForeground : Commons.Color.foreground)
     useActiveColor: false
     horizontalMargin: 4
+    Accessible.name: tr.t(Model.statusWord(root.health))
     tooltipText: root.popupOpen ? "" : (root.health.ok ? root.health.tooltip : tr.t("unavailable").arg(root.health.error))
     onPressed: root.popupOpen = !root.popupOpen
   }
@@ -233,8 +262,9 @@ BarWidget {
         confirming: root.confirming
         switchError: root.switchError
         palette: root.inkPalette
+        prefs: root.prefs
         cardHex: root.cardHex
-        colorFor: function(role) { return root.roleColor(role, Commons.Color.popups.text) }
+        colorFor: function(role) { return root.roleColor(role, root.inkPalette.text) }
         strings: tr
         onWindowChosen: function(window) { root.chooseWindow(window) }
         onCardToggled: function(id, open) { root.toggleCard(id, open) }
