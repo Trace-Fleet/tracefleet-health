@@ -51,6 +51,7 @@ UNIT="$HOME/.config/systemd/user/$UNIT_NAME"
 PLUGIN_LINK="$HOME/.config/omarchy/plugins/tracefleet.health"
 RUNTIME="$HOME/.local/share/tracefleet-health"
 RESTART_PENDING="${XDG_STATE_HOME:-$HOME/.local/state}/tracefleet-health/collector-restart-pending"
+RESTART_PLANNED=false
 FLEET_BIN="$HOME/.local/bin/fleet-health"
 case "$TREE" in
   checkout)
@@ -752,9 +753,28 @@ install_desktop() {
 }
 
 mark_restart() {
-  if ! $DRY_RUN; then
-    mkdir -p "$(dirname "$RESTART_PENDING")"
-    : >"$RESTART_PENDING"
+  RESTART_PLANNED=true
+  if $DRY_RUN; then
+    return
+  fi
+  local dir
+  dir="$(dirname "$RESTART_PENDING")"
+  if [[ ! -e "$dir" && ! -L "$dir" ]]; then
+    mkdir -p "$(dirname "$dir")"
+    mkdir -m 700 "$dir"
+  elif [[ -d "$dir" && ! -L "$dir" && -O "$dir" ]]; then
+    chmod go-rwx "$dir"
+  fi
+  : >"$RESTART_PENDING"
+}
+
+require_bundle_node() {
+  if [[ "$TREE" != bundle ]] || $DRY_RUN; then
+    return
+  fi
+  if ! timeout 600 "$MISE" exec "node@$NODE_VERSION" -- node --version >/dev/null; then
+    echo "mise cannot run node@$NODE_VERSION, which this bundle needs; nothing was changed. Run 'mise install node@$NODE_VERSION' and try again" >&2
+    exit 1
   fi
 }
 
@@ -763,6 +783,12 @@ sync_unit() {
     mark_restart
   fi
   sync_file "$UNIT" 644 unit
+}
+
+antigravity_note() {
+  if [[ " ${CHANGED[*]} " == *" $AGY_ENV "* ]]; then
+    echo "log out and back in for Antigravity to pick up its settings"
+  fi
 }
 
 install_agent_settings() {
@@ -815,6 +841,7 @@ sync_runtime() {
   fi
   if $DRY_RUN; then
     echo "would install bundle $BUNDLE_VERSION to $RUNTIME (now: $(jq -r '.version' "$RUNTIME/manifest.json" 2>/dev/null || echo absent))"
+    mark_restart
     return
   fi
   mkdir -p "$(dirname "$RUNTIME")"
@@ -1095,10 +1122,12 @@ main() {
       echo "dry run: nothing was written"
     else
       echo "installed agent telemetry settings only; start new Claude Code, Grok, Codex and Gemini CLI sessions to pick them up"
+      antigravity_note
     fi
     exit 0
   fi
   require_mise
+  require_bundle_node
   preflight_plugin
   [[ "$TREE" == bundle ]] && preflight_runtime
   prepare_desktop
@@ -1110,9 +1139,13 @@ main() {
   install_desktop
 
   if $DRY_RUN; then
-    echo "would run: systemctl --user daemon-reload (if the unit changed), systemctl --user enable --now $UNIT_NAME"
     if [[ -e "$RESTART_PENDING" ]]; then
       echo "would restart $UNIT_NAME: an earlier install replaced it and has not restarted it yet"
+    fi
+    if $RESTART_PLANNED || [[ -e "$RESTART_PENDING" ]]; then
+      echo "would run: systemctl --user daemon-reload, systemctl --user enable $UNIT_NAME, systemctl --user restart $UNIT_NAME"
+    else
+      echo "would run: systemctl --user enable --now $UNIT_NAME"
     fi
     echo "would run: omarchy bar put tracefleet.health --section right"
     echo "dry run: nothing was written"
@@ -1130,9 +1163,7 @@ main() {
   fi
   omarchy bar put tracefleet.health --section right
   echo "installed; start new Claude Code, Grok, Codex and Gemini CLI sessions to pick up the telemetry settings"
-  if [[ " ${CHANGED[*]} " == *" $AGY_ENV "* ]]; then
-    echo "log out and back in for Antigravity to pick up its settings"
-  fi
+  antigravity_note
 }
 
 main

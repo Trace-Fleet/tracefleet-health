@@ -45,6 +45,8 @@ Without `--checksums`, the installer looks for `SHA256SUMS` next to the tarball.
 4. The bundle has a `manifest.json` named `tracefleet-health` and its own `ops/install.sh`.
 5. The machine name in the file name and the `arch` in `manifest.json` both match `uname -m`. A bundle for another machine stops with `is built for <arch>, not this <machine> machine`.
 
+Before it replaces an installed bundle, the bundle's installer also checks that `mise exec node@<version> -- node --version` works for the Node version in `manifest.json`. mise downloads that Node if it is missing, and its progress shows. If mise cannot run it, the installer stops with `mise cannot run node@<version>` and leaves the installed version as it was.
+
 The bundle is unpacked into a temporary folder that is deleted when the installer exits. Then the bundle's own `ops/install.sh` runs, so the installer always matches the bundle.
 
 `SHA256SUMS` comes from the same GitHub Release as the tarball. The check catches a broken or changed download. It does not prove who built the release.

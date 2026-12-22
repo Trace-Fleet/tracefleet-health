@@ -1163,7 +1163,7 @@ test("--dry-run shows the Gemini CLI settings diff and writes nothing", async ()
   assert.equal(await readFile(path, "utf8"), before);
 });
 
-test("a Codex config already on the fanout relay is left unchanged", needsGit, async () => {
+test("a Codex config already on the fanout relay is left unchanged", async () => {
   const already = `[otel]
 environment = "dev"
 log_user_prompt = false
@@ -1755,5 +1755,103 @@ test("--telemetry-only does not combine with a bundle or a release", async () =>
       assert.equal(error.code, 2, args.join(" "));
       return true;
     });
+  }
+});
+
+async function nextBundle(fleet, version) {
+  const out = await mkdtemp(join(tmpdir(), `tfh-bundle-${version}-`));
+  await run("bash", [BUILD_BUNDLE, "--version", version, "--arch", "x86_64", "--out-dir", out, "--fleet-health-bin", fleet]);
+  return ["--bundle", join(out, `tracefleet-health-${version}-linux-x86_64.tar.gz`), "--checksums", join(out, "SHA256SUMS")];
+}
+
+test("a bundle whose pinned Node mise cannot run is refused before the installed version is touched", needsGit, async () => {
+  const { home, bin, install, calls } = await sandbox();
+  const { tarball, sums, fleet } = await releaseBundle();
+  await install("--bundle", tarball, "--checksums", sums);
+  const launcher = await readFile(join(home, ".local/bin/tracefleet-health"), "utf8");
+  const next = await nextBundle(fleet, "0.1.1");
+  const mise = await readFile(join(bin, "mise"), "utf8");
+  await writeFile(join(bin, "mise"), `#!/bin/sh\nif [ "$1" = exec ] && [ "$4" = node ] && [ "$5" = --version ]; then echo "mise ERROR failed to install $2" >&2; exit 1; fi\n${mise.replace(/^#!\/bin\/sh\n/, "")}`, { mode: 0o755 });
+  const before = (await calls()).length;
+  await assert.rejects(install(...next), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /^mise cannot run node@26\.15\.0, which this bundle needs; nothing was changed\. Run 'mise install node@26\.15\.0' and try again$/m);
+    return true;
+  });
+  assert.equal(JSON.parse(await readFile(join(home, ".local/share/tracefleet-health/manifest.json"), "utf8")).version, "0.1.0");
+  assert.equal(await readFile(join(home, ".local/bin/tracefleet-health"), "utf8"), launcher);
+  assert.equal(await exists(join(home, RESTART_MARKER)), false);
+  assert.deepEqual((await calls()).slice(before), []);
+  const preview = await install("--dry-run", ...next);
+  assert.match(preview.stdout, /^would install bundle 0\.1\.1 /m);
+});
+
+test("a dry run predicts the same restart decision as the real install", needsGit, async () => {
+  const { home, install, calls } = await sandbox();
+  const { tarball, sums, fleet } = await releaseBundle();
+  const fresh = await install("--dry-run", "--bundle", tarball, "--checksums", sums);
+  assert.match(fresh.stdout, /^would run: systemctl --user daemon-reload, systemctl --user enable tracefleet-health-collector\.service, systemctl --user restart tracefleet-health-collector\.service$/m);
+  await install("--bundle", tarball, "--checksums", sums);
+
+  const same = await install("--dry-run", "--bundle", tarball, "--checksums", sums);
+  assert.match(same.stdout, /^would run: systemctl --user enable --now tracefleet-health-collector\.service$/m);
+  assert.doesNotMatch(same.stdout, /restart/);
+
+  const next = await nextBundle(fleet, "0.1.1");
+  const upgrade = await install("--dry-run", ...next);
+  assert.match(upgrade.stdout, /^unchanged .*tracefleet-health-collector\.service$/m);
+  assert.match(upgrade.stdout, /^would run: systemctl --user daemon-reload, systemctl --user enable tracefleet-health-collector\.service, systemctl --user restart tracefleet-health-collector\.service$/m);
+  assert.doesNotMatch(upgrade.stdout, /enable --now/);
+  assert.equal(await exists(join(home, RESTART_MARKER)), false);
+
+  const before = (await calls()).length;
+  const real = await install(...next);
+  assert.match(real.stdout, /^restarted tracefleet-health-collector\.service$/m);
+  assert.ok((await calls()).slice(before).includes("systemctl --user restart tracefleet-health-collector.service"));
+});
+
+test("the collector state folder is created private, and an existing one of ours is tightened without touching its files", needsGit, async () => {
+  const { tarball, sums } = await releaseBundle();
+  const fresh = await sandbox();
+  await fresh.install("--bundle", tarball, "--checksums", sums);
+  assert.equal((await stat(join(fresh.home, ".local/state/tracefleet-health"))).mode & 0o777, 0o700);
+
+  const open = await sandbox();
+  const state = join(open.home, ".local/state/tracefleet-health");
+  await mkdir(state, { recursive: true, mode: 0o755 });
+  await run("chmod", ["755", state]);
+  await writeFile(join(state, "calls.jsonl"), "{}\n", { mode: 0o644 });
+  await open.install("--bundle", tarball, "--checksums", sums);
+  assert.equal((await stat(state)).mode & 0o777, 0o700);
+  assert.equal((await stat(join(state, "calls.jsonl"))).mode & 0o777, 0o644);
+  assert.equal(await readFile(join(state, "calls.jsonl"), "utf8"), "{}\n");
+
+  const linked = await sandbox();
+  const target = await mkdtemp(join(tmpdir(), "tfh-state-target-"));
+  await run("chmod", ["755", target]);
+  await mkdir(join(linked.home, ".local/state"), { recursive: true });
+  await run("ln", ["-s", target, join(linked.home, ".local/state/tracefleet-health")]);
+  await linked.install("--bundle", tarball, "--checksums", sums);
+  assert.equal((await stat(target)).mode & 0o777, 0o755);
+});
+
+test("--telemetry-only prints the Antigravity logout note when it writes the Antigravity settings", async () => {
+  const { home, install } = await sandbox();
+  await mkdir(join(home, ".gemini/antigravity-cli"), { recursive: true });
+  const first = await install("--telemetry-only");
+  assert.match(first.stdout, /^log out and back in for Antigravity to pick up its settings$/m);
+  const second = await install("--telemetry-only");
+  assert.doesNotMatch(second.stdout, /log out and back in/);
+});
+
+test("a test skips without git exactly when it builds a release bundle", async () => {
+  const source = await readFile(fileURLToPath(import.meta.url), "utf8");
+  const blocks = source.split(/\n(?=test\(|const |let |async function |function )/).filter((block) => block.startsWith("test("));
+  assert.ok(blocks.length > 50);
+  for (const block of blocks) {
+    const name = block.match(/^test\("([^"]+)"/)[1];
+    if (name === "a test skips without git exactly when it builds a release bundle") continue;
+    const builds = /\b(releaseBundle|bundleCopy|nextBundle)\(|BUILD_BUNDLE/.test(block);
+    assert.equal(/^test\("[^"]+", needsGit, async/.test(block), builds, name);
   }
 });
