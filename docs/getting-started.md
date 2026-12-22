@@ -10,8 +10,11 @@ You need these on the machine:
 - [mise](https://mise.jdx.dev/). It provides the Node version that the repo pins.
 - `jq`.
 - `systemd` user services. Omarchy has them.
-- `cmake` and Qt 6, to build the Fleet Health window. Without them, the installer skips the window and installs the rest.
-- A clone of the repository, for example in `~/code/tracefleet-health`.
+- Python 3.11 or later.
+- `cmake` and Qt 6, to build the Fleet Health window from a clone. Without them, the installer skips the window and installs the rest. A release bundle has the window prebuilt.
+- A clone of the repository, for example in `~/code/tracefleet-health`, or a release bundle.
+
+You can install from a release bundle instead of a clone. The installer checks the bundle's SHA-256 before it unpacks anything. See [Packaging and releases](packaging-and-releases.md#install-with-one-command). No release has been published yet.
 
 ## Install
 
@@ -97,3 +100,9 @@ While the demo runs, the panel reads demo data, and its title says so. When the 
 The uninstall removes the command, the Fleet Health window with its launcher entry, icon, and license, the service, the bar widget, the six Claude Code keys, the Grok telemetry keys, the Codex and Gemini CLI telemetry keys that the installer added, and the Antigravity login settings file. It keeps your recorded calls in `~/.local/state/tracefleet-health/`. Delete that folder if you want them gone too.
 
 Add `--dry-run` to preview the uninstall first.
+
+After a bundle install, the uninstall also removes `~/.local/share/tracefleet-health/`. You can run it without a clone:
+
+```sh
+~/.local/share/tracefleet-health/ops/install.sh --uninstall
+```

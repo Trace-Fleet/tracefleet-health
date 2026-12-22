@@ -4,6 +4,7 @@ tracefleet-health watches the AI tools you use and tells you when one of them ge
 
 - [Quick start](quick-start.md): from install to the Fleet Health window in 5 minutes.
 - [Getting started](getting-started.md): install it, see what the installer changes, and remove it.
+- [Packaging and releases](packaging-and-releases.md): the one-command install from a release bundle, the Arch `tracefleet-health-bin` package, and how a release is built.
 - [Reading the panel](reading-the-panel.md): what the dot, the cards and every label mean.
 - [Preferred provider](preferred-provider.md): the file Tracefleet's chief-of-staff reads after you choose a provider with Switch or Use next.
 - [New T3 task](t3-tasks.md): start a new T3 Code thread on a provider from its card.

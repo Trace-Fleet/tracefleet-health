@@ -5,6 +5,7 @@
 ## Help
 
 - [Quick Start](https://github.com/Trace-Fleet/tracefleet-health/wiki/Quick-Start): from install to the Fleet Health window in 5 minutes.
+- [Packaging and releases](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/packaging-and-releases.md): install a prebuilt release bundle with one command, or build the Arch package.
 - [Quick Tips](https://github.com/Trace-Fleet/tracefleet-health/wiki/Quick-Tips): what each Board button does, and how to read a card.
 - [Full Help](https://github.com/Trace-Fleet/tracefleet-health/wiki/Full-Help): preferred provider, T3 tasks, handoffs, reviews, quotas, status feeds, and troubleshooting.
 
@@ -42,6 +43,7 @@
 - [Repository README](https://github.com/Trace-Fleet/tracefleet-health/blob/main/README.md)
 - [Docs Index (`docs/README.md`)](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/README.md)
 - [Getting Started](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/getting-started.md)
+- [Packaging and releases (`docs/packaging-and-releases.md`)](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/packaging-and-releases.md): one-command install from a SHA-256-checked release bundle, the Arch `tracefleet-health-bin` package, and the release workflow. No release has been published yet.
 - [Reading the Panel](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/reading-the-panel.md)
 - [New T3 task (`docs/t3-tasks.md`)](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/t3-tasks.md)
 - [Hand off and review (`docs/handoff-and-delegation.md`)](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/handoff-and-delegation.md)
