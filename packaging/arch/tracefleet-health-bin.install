@@ -6,8 +6,9 @@ post_install() {
       mkdir -p ~/.config/omarchy/plugins
       ln -sfn /usr/share/tracefleet-health/omarchy-plugin/tracefleet.health ~/.config/omarchy/plugins/tracefleet.health
       omarchy bar put tracefleet.health --section right
-==> Agent telemetry settings are per user. See docs/packaging-and-releases.md:
-      https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/packaging-and-releases.md
+==> Point your agents at the collector. This writes only their settings, not a second copy of the app:
+      curl -fsSL https://raw.githubusercontent.com/Trace-Fleet/tracefleet-health/main/ops/install.sh | bash -s -- --telemetry-only
+    See https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/packaging-and-releases.md
 MSG
 }
 

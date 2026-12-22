@@ -145,7 +145,15 @@ cd /tmp/pkg && makepkg -si
 
 The `sha256sums` entries are `SKIP` because no release exists to pin. Before you publish the package to the AUR, run `updpkgsums` so that makepkg pins the real hashes. `makepkg` does not unpack the tarball by itself. `prepare()` first checks it against the release's `SHA256SUMS`, and then unpacks it. A mismatch stops the build.
 
-The package is system-wide, so it does not change any per-user setting. After install, pacman prints the commands to enable the collector and put the widget on the bar. After an upgrade, it prints `systemctl --user daemon-reload` and `systemctl --user try-restart tracefleet-health-collector.service`, because a running collector keeps the old code until it restarts. For the agent telemetry settings, run `ops/install.sh` from a clone or a bundle.
+The package is system-wide, so it does not change any per-user setting. After install, pacman prints the commands to enable the collector and put the widget on the bar. After an upgrade, it prints `systemctl --user daemon-reload` and `systemctl --user try-restart tracefleet-health-collector.service`, because a running collector keeps the old code until it restarts.
+
+Do not run the full `ops/install.sh` on a machine with the package. It would install a second copy of the command, the service, the app, and the widget under your home folder. That copy would hide the files from pacman, and pacman upgrades would not reach it. To point your agents at the collector, run the installer with `--telemetry-only` instead:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Trace-Fleet/tracefleet-health/main/ops/install.sh | bash -s -- --telemetry-only
+```
+
+`--telemetry-only` changes only the agent files listed in [Getting started](getting-started.md#what-the-installer-changes): `~/.claude/settings.json`, `~/.grok/config.toml`, `~/.codex/config.toml`, `~/.gemini/settings.json`, and `~/.config/uwsm/env.d/50-tracefleet-health`. It writes no command, unit, app, or plugin link, it needs no clone or bundle, and it does not download a release. Add `--dry-run` to preview it. To remove those settings again, run it with `--uninstall --telemetry-only`.
 
 After you edit `PKGBUILD`, regenerate `.SRCINFO`:
 

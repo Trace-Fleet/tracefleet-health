@@ -13,15 +13,17 @@ elif [[ -n "$REPO" && -f "$REPO/packages/health/src/main.js" ]]; then
 fi
 DRY_RUN=false
 UNINSTALL=false
+TELEMETRY_ONLY=false
 BUNDLE=""
 CHECKSUMS=""
 RELEASE=""
 RELEASES="${TRACEFLEET_HEALTH_RELEASES_URL:-https://github.com/Trace-Fleet/tracefleet-health/releases}"
-USAGE="usage: ops/install.sh [--dry-run] [--uninstall | --bundle <tarball> [--checksums <SHA256SUMS>] | --from-release [<version>|latest]]"
+USAGE="usage: ops/install.sh [--dry-run] [--telemetry-only] [--uninstall | --bundle <tarball> [--checksums <SHA256SUMS>] | --from-release [<version>|latest]]"
 while (($#)); do
   case "$1" in
     --dry-run) DRY_RUN=true ;;
     --uninstall) UNINSTALL=true ;;
+    --telemetry-only) TELEMETRY_ONLY=true ;;
     --bundle | --checksums)
       [[ $# -ge 2 && -n "$2" ]] || { echo "$USAGE" >&2; exit 2; }
       if [[ "$1" == --bundle ]]; then BUNDLE="$2"; else CHECKSUMS="$2"; fi
@@ -35,11 +37,11 @@ while (($#)); do
   esac
   shift
 done
-if { $UNINSTALL && [[ -n "$BUNDLE$RELEASE" ]]; } || { [[ -n "$BUNDLE" && -n "$RELEASE" ]]; } || { [[ -n "$CHECKSUMS" && -z "$BUNDLE" ]]; }; then
+if { { $UNINSTALL || $TELEMETRY_ONLY; } && [[ -n "$BUNDLE$RELEASE" ]]; } || { [[ -n "$BUNDLE" && -n "$RELEASE" ]]; } || { [[ -n "$CHECKSUMS" && -z "$BUNDLE" ]]; }; then
   echo "$USAGE" >&2
   exit 2
 fi
-if ! $UNINSTALL && [[ -z "$BUNDLE" && "$TREE" == none ]]; then
+if ! $UNINSTALL && ! $TELEMETRY_ONLY && [[ -z "$BUNDLE" && "$TREE" == none ]]; then
   RELEASE="${RELEASE:-latest}"
 fi
 
@@ -48,6 +50,7 @@ LAUNCHER="$HOME/.local/bin/tracefleet-health"
 UNIT="$HOME/.config/systemd/user/$UNIT_NAME"
 PLUGIN_LINK="$HOME/.config/omarchy/plugins/tracefleet.health"
 RUNTIME="$HOME/.local/share/tracefleet-health"
+RESTART_PENDING="${XDG_STATE_HOME:-$HOME/.local/state}/tracefleet-health/collector-restart-pending"
 FLEET_BIN="$HOME/.local/bin/fleet-health"
 case "$TREE" in
   checkout)
@@ -748,6 +751,48 @@ install_desktop() {
   sync_copy "$FLEET_LICENSE" 644 "$APP_LICENSE_SRC"
 }
 
+mark_restart() {
+  if ! $DRY_RUN; then
+    mkdir -p "$(dirname "$RESTART_PENDING")"
+    : >"$RESTART_PENDING"
+  fi
+}
+
+sync_unit() {
+  if [[ ! -f "$UNIT" ]] || ! cmp -s "$UNIT" <(unit); then
+    mark_restart
+  fi
+  sync_file "$UNIT" 644 unit
+}
+
+install_agent_settings() {
+  sync_file "$SETTINGS" 600 settings
+  toml_install Grok "$GROK_DIR" 644 telemetry "$GROK_KEYS"
+  toml_install Codex "$CODEX_DIR" 600 otel "$CODEX_INSTALL_KEYS"
+  if [[ -d "$GEMINI_DIR" ]]; then
+    sync_file "$(resolve_path "$GEMINI_SETTINGS")" 600 gemini_settings
+  else
+    echo "skipped Gemini CLI telemetry: $GEMINI_DIR not found"
+  fi
+  if [[ -d "$AGY_DIR" ]]; then
+    sync_file "$AGY_ENV" 644 agy_env
+  else
+    echo "skipped Antigravity telemetry: $AGY_DIR not found"
+  fi
+}
+
+uninstall_agent_settings() {
+  toml_uninstall "$GROK_CONFIG" telemetry "$GROK_KEYS"
+  toml_uninstall "$CODEX_CONFIG" otel "$CODEX_UNINSTALL_KEYS"
+  if [[ -s "$SETTINGS" ]]; then
+    sync_file "$SETTINGS" 600 settings_without_env
+  else
+    echo "absent $SETTINGS"
+  fi
+  remove_path "$AGY_ENV"
+  gemini_uninstall
+}
+
 bundle_dir_is_ours() {
   [[ -d "$1" && ! -L "$1" && -f "$1/manifest.json" && ! -L "$1/manifest.json" ]] || return 1
   [[ "$(jq -r '.name' "$1/manifest.json" 2>/dev/null)" == tracefleet-health ]]
@@ -778,6 +823,9 @@ sync_runtime() {
   chmod -R u=rwX,go=rX "$STAGE"
   if [[ -e "$RUNTIME" || -L "$RUNTIME" ]]; then
     bundle_dir_is_ours "$RUNTIME" || { echo "$RUNTIME changed during install; nothing was replaced" >&2; exit 1; }
+  fi
+  mark_restart
+  if [[ -e "$RUNTIME" ]]; then
     rm -rf "$RUNTIME"
   fi
   mv "$STAGE" "$RUNTIME"
@@ -871,8 +919,11 @@ uninstall() {
   toml_preflight "$GROK_CONFIG" --allow-dangling telemetry "$GROK_KEYS"
   toml_preflight "$CODEX_CONFIG" --allow-dangling otel "$CODEX_UNINSTALL_KEYS"
   gemini_preflight
-  toml_uninstall "$GROK_CONFIG" telemetry "$GROK_KEYS"
-  toml_uninstall "$CODEX_CONFIG" otel "$CODEX_UNINSTALL_KEYS"
+  uninstall_agent_settings
+  if $TELEMETRY_ONLY; then
+    $DRY_RUN && echo "dry run: nothing was written"
+    return 0
+  fi
   if plugin_known; then
     if $DRY_RUN; then echo "would run: omarchy plugin disable tracefleet.health"; else omarchy plugin disable tracefleet.health; fi
   else
@@ -888,19 +939,15 @@ uninstall() {
     systemctl --user daemon-reload
     echo "removed $UNIT"
   fi
+  if [[ -e "$RESTART_PENDING" ]] && ! $DRY_RUN; then
+    rm -f "$RESTART_PENDING"
+  fi
   remove_path "$LAUNCHER"
   remove_path "$FLEET_BIN"
   remove_path "$FLEET_DESKTOP"
   remove_path "$FLEET_ICON"
   remove_path "$FLEET_LICENSE"
   remove_path "$PLUGIN_LINK"
-  if [[ -s "$SETTINGS" ]]; then
-    sync_file "$SETTINGS" 600 settings_without_env
-  else
-    echo "absent $SETTINGS"
-  fi
-  remove_path "$AGY_ENV"
-  gemini_uninstall
   if [[ -e "$RUNTIME" || -L "$RUNTIME" ]] && ! bundle_dir_is_ours "$RUNTIME"; then
     echo "skipped $RUNTIME: not an installed tracefleet-health bundle"
   else
@@ -1042,40 +1089,41 @@ main() {
   toml_preflight "$CODEX_CONFIG" otel "$CODEX_INSTALL_KEYS"
   gemini_preflight
   require_tomllib
+  if $TELEMETRY_ONLY; then
+    install_agent_settings
+    if $DRY_RUN; then
+      echo "dry run: nothing was written"
+    else
+      echo "installed agent telemetry settings only; start new Claude Code, Grok, Codex and Gemini CLI sessions to pick them up"
+    fi
+    exit 0
+  fi
   require_mise
   preflight_plugin
   [[ "$TREE" == bundle ]] && preflight_runtime
   prepare_desktop
   sync_runtime
   sync_file "$LAUNCHER" 755 launcher
-  sync_file "$UNIT" 644 unit
-  sync_file "$SETTINGS" 600 settings
+  sync_unit
   sync_link
-  toml_install Grok "$GROK_DIR" 644 telemetry "$GROK_KEYS"
-  toml_install Codex "$CODEX_DIR" 600 otel "$CODEX_INSTALL_KEYS"
-  if [[ -d "$GEMINI_DIR" ]]; then
-    sync_file "$(resolve_path "$GEMINI_SETTINGS")" 600 gemini_settings
-  else
-    echo "skipped Gemini CLI telemetry: $GEMINI_DIR not found"
-  fi
-  if [[ -d "$AGY_DIR" ]]; then
-    sync_file "$AGY_ENV" 644 agy_env
-  else
-    echo "skipped Antigravity telemetry: $AGY_DIR not found"
-  fi
+  install_agent_settings
   install_desktop
 
   if $DRY_RUN; then
     echo "would run: systemctl --user daemon-reload (if the unit changed), systemctl --user enable --now $UNIT_NAME"
+    if [[ -e "$RESTART_PENDING" ]]; then
+      echo "would restart $UNIT_NAME: an earlier install replaced it and has not restarted it yet"
+    fi
     echo "would run: omarchy bar put tracefleet.health --section right"
     echo "dry run: nothing was written"
     exit 0
   fi
 
-  if [[ " ${CHANGED[*]} " == *" $UNIT "* || " ${CHANGED[*]} " == *" $RUNTIME "* ]]; then
+  if [[ -e "$RESTART_PENDING" ]]; then
     systemctl --user daemon-reload
     systemctl --user enable "$UNIT_NAME"
     systemctl --user restart "$UNIT_NAME"
+    rm -f "$RESTART_PENDING"
     echo "restarted $UNIT_NAME"
   else
     systemctl --user enable --now "$UNIT_NAME"
