@@ -36,15 +36,17 @@ If a `LISTEN` line appears, go to step 2. If not, no calls arrive until you do o
 
 Look at the right side of the Omarchy bar. One dot stands for all your providers and shows the worst state among them.
 
-| Dot | Meaning |
+| Symbol | Meaning |
 | --- | --- |
-| Green | Every provider that reports is normal. |
-| Hollow ring | At least one provider is still learning what normal is. |
-| Amber | At least one provider is slower or fails more than usual. |
-| Red | At least one provider is failing or much slower than usual. |
-| Grey | No provider is normal yet. They are idle or not reporting. |
+| ✓ Check mark, green | Every provider that reports is normal. |
+| □ Hollow square | At least one provider is still learning what normal is. |
+| ▲ Triangle, amber | At least one provider is slower or fails more than usual. |
+| ◆ Diamond, red | At least one provider is failing or much slower than usual. |
+| ○ Hollow ring, grey | No provider is normal yet. They are idle or not reporting. |
 
-A new install starts grey. Click the dot to open the panel, which has one card per provider.
+Every state has its own shape, so you never need to tell colours apart. If red and green are hard for you to see, choose the **Colorblind-safe** palette in step 5.
+
+A new install starts as a grey ring. Click the dot to open the panel, which has one card per provider.
 
 ## 3. Make an agent call
 
@@ -56,7 +58,7 @@ A new install starts grey. Click the dot to open the panel, which has one card p
 	tracefleet-health status
 	```
 
-The output is JSON. Your provider's `pill` is no longer `Not reporting`. It says `Still learning` until the provider has 20 successful calls to compare with, and the dot is a hollow ring until then.
+The output is JSON. Your provider's `pill` is no longer `Not reporting`. It says `Still learning` until the provider has 20 successful calls to compare with, and the bar shows a hollow square until then.
 
 If the provider still says `Not reporting`, see [Troubleshooting](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/troubleshooting.md#a-provider-shows-not-reporting).
 
@@ -66,7 +68,7 @@ If the provider still says `Not reporting`, see [Troubleshooting](https://github
 tracefleet-health demo
 ```
 
-The demo takes about a minute. It moves the Claude card from normal, to slower than usual, to failing, for 20 seconds each. The dot turns green, then amber, then red. Your real data is not touched, and it returns when the demo ends or when you press Ctrl+C.
+The demo takes about a minute. It moves the Claude card from normal, to slower than usual, to failing, for 20 seconds each. The bar symbol turns into a green check mark, then an amber triangle, then a red diamond. Your real data is not touched, and it returns when the demo ends or when you press Ctrl+C.
 
 To shorten each phase, use `--phase-seconds`, for example `tracefleet-health demo --phase-seconds 10`.
 
@@ -90,6 +92,8 @@ The window has five tabs:
 
 The Board does not refresh by itself. Press `Space` to read it again.
 
+Select **Display**, or press `D`, to choose a **Colorblind-safe** or **High contrast** palette, a larger text scale, stronger borders, focus rings, calmer motion, or to hide the bar symbol while everything is normal. The bar symbol is shown by default. See [Display and accessibility](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/reading-the-panel.md#display-and-accessibility).
+
 ## 6. Learn the keys
 
 Press `?` in the window to show or hide the list of shortcuts.
@@ -98,6 +102,7 @@ Press `?` in the window to show or hide the list of shortcuts.
 | --- | --- |
 | `Space` | Refresh the current tab. |
 | `B`, `U`, `S`, `F`, `R` | Go to Board, Usage, Sessions, Fleet, or Replay. |
+| `D` | Open the Display and accessibility settings. |
 | `1`, `2`, `3` | On Usage, show cost, tokens, or limits. |
 | `Esc` | On Sessions, go back from a session to the list. |
 | `←`, `→` | On Replay, step back or forward. |

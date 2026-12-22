@@ -8,6 +8,8 @@ import "ProviderState.js" as ProviderState
 // arrives meanwhile is shown the next time it opens.
 Popup {
     id: dialog
+    Binding { target: dialog.enter; property: "enabled"; value: !preferences.reducedMotion }
+    Binding { target: dialog.exit; property: "enabled"; value: !preferences.reducedMotion }
 
     property string providerId: ""
     property string providerName: ""
@@ -139,7 +141,7 @@ Popup {
     }
 
     component Small: Note {
-        font.pixelSize: 12
+        font.pixelSize: Math.round(12 * preferences.textScale / 100)
         color: theme.boardNote
     }
 
@@ -166,7 +168,7 @@ Popup {
             objectName: "handoffTitle"
             text: dialog.handing ? qsTr("Hand off work to %1").arg(dialog.providerName)
                                  : qsTr("Ask %1 for a review").arg(dialog.providerName)
-            font.pixelSize: 18
+            font.pixelSize: Math.round(18 * preferences.textScale / 100)
             font.bold: true
         }
         RowLayout {
@@ -193,7 +195,7 @@ Popup {
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 horizontalAlignment: Text.AlignRight
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * preferences.textScale / 100)
                 font.bold: true
                 color: theme.foreground
             }
@@ -247,7 +249,7 @@ Popup {
                 textFormat: Text.PlainText
                 wrapMode: blocked ? Text.Wrap : Text.NoWrap
                 elide: blocked ? Text.ElideNone : Text.ElideRight
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * preferences.textScale / 100)
                 font.bold: blocked
                 color: blocked && theme.colors ? theme.severityInk("warning") : theme.boardNote
             }
@@ -291,7 +293,7 @@ Popup {
                 text: dialog.worktree ? (dialog.worktree.branch ? dialog.worktree.branch + "  ·  " : "") + dialog.worktree.path : ""
                 textFormat: Text.PlainText
                 elide: Text.ElideMiddle
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * preferences.textScale / 100)
                 color: theme.boardNote
             }
             Flow {

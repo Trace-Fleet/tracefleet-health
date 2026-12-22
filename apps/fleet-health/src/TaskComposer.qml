@@ -7,6 +7,8 @@ import "ProviderState.js" as ProviderState
 // draft stays when the composer closes, and clears once its thread exists.
 Popup {
     id: composer
+    Binding { target: composer.enter; property: "enabled"; value: !preferences.reducedMotion }
+    Binding { target: composer.exit; property: "enabled"; value: !preferences.reducedMotion }
 
     property string providerId: ""
     property string providerName: ""
@@ -107,7 +109,7 @@ Popup {
         Note {
             objectName: "taskTitle"
             text: qsTr("New T3 task on %1").arg(composer.providerName)
-            font.pixelSize: 18
+            font.pixelSize: Math.round(18 * preferences.textScale / 100)
             font.bold: true
         }
         RowLayout {
@@ -134,7 +136,7 @@ Popup {
                     text: composer.target ? composer.target.instance + "  ·  " + composer.target.model : ""
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * preferences.textScale / 100)
                     font.bold: true
                     color: theme.foreground
                 }
@@ -145,14 +147,14 @@ Popup {
                 visible: composer.providerRole !== ""
                 text: qsTr("Best for %1").arg(ProviderState.role(composer.providerRole))
                 elide: Text.ElideRight
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * preferences.textScale / 100)
                 color: theme.boardNote
             }
         }
         Note {
             objectName: "taskSafety"
             text: qsTr("Starts a brand-new T3 thread. It never messages or interrupts a running one.")
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * preferences.textScale / 100)
             color: theme.boardNote
         }
         Note {
@@ -170,7 +172,7 @@ Popup {
 
             Note {
                 text: qsTr("Project")
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * preferences.textScale / 100)
             }
             PaletteComboBox {
                 objectName: "taskProject"
@@ -191,13 +193,13 @@ Popup {
                 text: composer.project ? composer.project.path : ""
                 textFormat: Text.PlainText
                 elide: Text.ElideMiddle
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * preferences.textScale / 100)
                 color: theme.boardNote
             }
 
             Note {
                 text: qsTr("Prompt")
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * preferences.textScale / 100)
             }
             PaletteTextArea {
                 id: prompt
@@ -218,7 +220,7 @@ Popup {
                 text: composer.phase === "loading" ? qsTr("Reading T3 projects…")
                       : composer.dispatching ? qsTr("Starting the thread…")
                       : qsTr("Ctrl+Enter starts the task. Esc closes this and keeps the draft.")
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * preferences.textScale / 100)
                 color: theme.boardNote
             }
         }

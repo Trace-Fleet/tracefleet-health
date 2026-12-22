@@ -23,6 +23,7 @@ class Theme : public QObject {
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY changed)
     Q_PROPERTY(bool light READ light NOTIFY changed)
     Q_PROPERTY(int radius READ radius NOTIFY changed)
+    Q_PROPERTY(QString palette READ palette WRITE setPalette NOTIFY changed)
 
 public:
     // Tests pass a temp directory, a fake hyprctl, and their own event socket.
@@ -35,6 +36,12 @@ public:
     QColor boardNote() const;
     QColor background() const { return color("background"); }
     QColor foreground() const { return color("foreground"); }
+    QString palette() const { return m_palette; }
+    // default, colorblind or high-contrast; anything else is ignored.
+    void setPalette(const QString &palette);
+    // The palette's own color for a status role (good, warning, urgent,
+    // muted), or `fallback` when the theme default is in use.
+    Q_INVOKABLE QColor roleInk(const QString &role, const QColor &fallback) const;
     QColor secondary() const;
     Q_INVOKABLE QColor ink(const QString &slot) const;
     Q_INVOKABLE QColor statusInk(const QString &state) const;
@@ -66,6 +73,7 @@ signals:
 
 private:
     QColor color(const QString &key) const;
+    QColor paletteColor(const QString &role) const;
     QColor firstReadable(const QStringList &keys, double minimum) const;
     void reload();
     void refreshRounding();
@@ -77,6 +85,7 @@ private:
     QTimer m_debounce;
     QString m_hyprctl;
     int m_radius = 0;
+    QString m_palette = QStringLiteral("default");
     bool m_roundingAgain = false;
     QProcess m_roundingProcess;
     QTimer m_roundingTimeout;

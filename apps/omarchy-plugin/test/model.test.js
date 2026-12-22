@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const source = readFileSync(new URL("../tracefleet.health/Model.js", import.meta.url), "utf8");
 const Model = vm.runInNewContext(
-  `${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget, switchConfirmVisible, switchErrorAfterExit, contrast, blend, hexOf, cardSurface, pillSurface, ink, inkRoles, highlightRoles, highlightInk, CARD_TINT, PILL_TINT })`,
+  `${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget, switchConfirmVisible, switchErrorAfterExit, contrast, blend, hexOf, cardSurface, pillSurface, ink, inkRoles, highlightRoles, highlightInk, CARD_TINT, PILL_TINT, parsePreferences, guardedPreferences, preferencesStep, PREFERENCES_LOAD, linkCheckSymlinked, preferencesPath, paletteFor, barVisible, statusWord, isLight })`,
 );
 const THEMES = JSON.parse(readFileSync(new URL("./fixtures/omarchy-themes.json", import.meta.url), "utf8"));
 
@@ -134,9 +134,18 @@ test("the tooltip is bounded, and markup-shaped text stays plain with control ch
   assert.equal(Model.parseStatus(status({ tooltip: 7 })).tooltip, "");
 });
 
-test("a hollow dot is a ring and a filled dot is a disc", () => {
-  assert.equal(Model.glyph({ color: "foreground", hollow: true }), "○");
-  assert.equal(Model.glyph({ color: "good", hollow: false }), "●");
+test("each status has its own shape, so no state relies on color alone", () => {
+  const shapes = {
+    healthy: Model.glyph({ color: "good", hollow: false }),
+    warning: Model.glyph({ color: "warning", hollow: false }),
+    urgent: Model.glyph({ color: "urgent", hollow: false }),
+    unavailable: Model.glyph(Model.unavailable("x").dot),
+    idle: Model.glyph({ color: "muted", hollow: false }),
+    learning: Model.glyph({ color: "foreground", hollow: true }),
+  };
+  assert.deepEqual(shapes, { healthy: "✓", warning: "▲", urgent: "◆", unavailable: "◇", idle: "○", learning: "□" });
+  assert.equal(new Set(Object.values(shapes)).size, 6);
+  assert.equal(Model.glyph({ color: "muted", hollow: true }), "○");
 });
 
 test("the normal colour is the theme's green, then color2, else nothing", () => {
@@ -405,4 +414,280 @@ test("the Idle and Not reporting pills clear 4.5:1 on their tinted pill on Matte
   }
   assert.deepEqual(failures, []);
   assert.equal(THEMES.some((theme) => theme.name === "matte-black"), true);
+});
+
+const PALETTE_MODES = ["default", "colorblind", "high-contrast"];
+
+function statusPalette(theme, mode) {
+  return Model.paletteFor(paletteOf(theme), mode);
+}
+
+test("every status ink, highlight and text clears 4.5:1 on the popup, the card and its tinted pill, for every palette on every Omarchy theme", () => {
+  const failures = [];
+  for (const mode of PALETTE_MODES) {
+    for (const theme of THEMES) {
+      const palette = statusPalette(theme, mode);
+      const card = Model.cardSurface(palette);
+      for (const [role, roleHex] of Object.entries(ROLE_HEX(palette))) {
+        const pill = Model.pillSurface(roleHex, card);
+        const pillInk = Model.ink(palette, Model.inkRoles(role), pill);
+        if (Model.contrast(pillInk, pill) < 4.5) failures.push(`${mode} ${theme.name} pill ${role} ${pillInk} on ${pill}`);
+      }
+      for (const severity of ["urgent", "warning", null]) {
+        for (const surface of [palette.popup, card]) {
+          const color = Model.highlightInk(palette, severity, surface);
+          if (Model.contrast(color, surface) < 4.5) failures.push(`${mode} ${theme.name} ${severity ?? "text"} ${color} on ${surface}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(failures, []);
+});
+
+test("the colorblind and high-contrast palettes paint every status in their own color on every theme, never the theme's red or green", () => {
+  const failures = [];
+  for (const mode of ["colorblind", "high-contrast"]) {
+    for (const theme of THEMES) {
+      const palette = statusPalette(theme, mode);
+      const card = Model.cardSurface(palette);
+      for (const role of ["good", "warning", "urgent", "muted"]) {
+        const own = palette[role];
+        if ([theme.red, theme.green].includes(own)) failures.push(`${mode} ${theme.name} ${role} is a theme color`);
+        for (const surface of [palette.popup, card, Model.pillSurface(own, card)]) {
+          if (Model.ink(palette, Model.inkRoles(role), surface) !== own) failures.push(`${mode} ${theme.name} ${role} falls back on ${surface}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(failures, []);
+});
+
+test("the colorblind palette keys healthy to blue and urgent to magenta, picked for the theme's light or dark surface", () => {
+  const dark = statusPalette(THEMES.find((t) => t.name === "tokyo-night"), "colorblind");
+  const light = statusPalette(THEMES.find((t) => t.name === "catppuccin-latte"), "colorblind");
+  assert.deepEqual([dark.good, dark.warning, dark.urgent, dark.muted], ["#8FD3FF", "#FFCF4D", "#FFB3E2", "#C8C8C8"]);
+  assert.deepEqual([light.good, light.warning, light.urgent, light.muted], ["#004F8C", "#7A4E00", "#9C0060", "#505050"]);
+  assert.equal(dark.text, THEMES.find((t) => t.name === "tokyo-night").foreground);
+  const contrastDark = statusPalette(MATTE_BLACK, "high-contrast");
+  assert.equal(contrastDark.text, "#FFFFFF");
+  assert.equal(statusPalette(THEMES.find((t) => t.name === "white"), "high-contrast").text, "#000000");
+  for (const theme of THEMES) assert.equal(Model.isLight(theme.background), theme.mode === "light", theme.name);
+});
+
+test("the theme default palette is the theme's own colors, unchanged", () => {
+  for (const theme of THEMES) assert.deepEqual(plainObject(statusPalette(theme, "default")), paletteOf(theme));
+  assert.deepEqual(plainObject(statusPalette(MATTE_BLACK, "not-a-palette")), paletteOf(MATTE_BLACK));
+});
+
+const DEFAULT_PREFERENCES = {
+  version: 1,
+  palette: "default",
+  textScale: 100,
+  strongBorders: false,
+  focusRings: true,
+  reducedMotion: false,
+  autoHideWhenHealthy: false,
+};
+
+test("preferences default to the theme palette with the bar icon shown", () => {
+  assert.deepEqual(plainObject(Model.parsePreferences("")), DEFAULT_PREFERENCES);
+  assert.equal(Model.parsePreferences("{}").autoHideWhenHealthy, false);
+});
+
+test("preferences keep every valid field and fall back per field when one is invalid", () => {
+  const all = { version: 1, palette: "colorblind", textScale: 130, strongBorders: true, focusRings: false, reducedMotion: true, autoHideWhenHealthy: true, extra: "ignored" };
+  const { extra, ...kept } = all;
+  assert.equal(extra, "ignored");
+  assert.deepEqual(plainObject(Model.parsePreferences(JSON.stringify(all))), kept);
+  const mixed = Model.parsePreferences(JSON.stringify({ palette: "neon", textScale: 120, strongBorders: "yes", reducedMotion: 1, autoHideWhenHealthy: true }));
+  assert.deepEqual(plainObject(mixed), { ...DEFAULT_PREFERENCES, autoHideWhenHealthy: true });
+  assert.equal(Model.parsePreferences(JSON.stringify({ palette: "high-contrast" })).palette, "high-contrast");
+});
+
+test("malformed, non-object, oversized or other-version preferences all read as the defaults", () => {
+  for (const raw of ["{not json", "null", "[]", "42", '"colorblind"', JSON.stringify({ version: 2, palette: "colorblind" }), JSON.stringify({ palette: "colorblind", pad: "x".repeat(16384) })]) {
+    assert.deepEqual(plainObject(Model.parsePreferences(raw)), DEFAULT_PREFERENCES, raw.slice(0, 40));
+  }
+});
+
+test("the preferences file is the override, else XDG_CONFIG_HOME when absolute, else ~/.config", () => {
+  assert.equal(Model.preferencesPath({ TRACEFLEET_HEALTH_PREFERENCES_FILE: "/tmp/p.json", XDG_CONFIG_HOME: "/x", HOME: "/home/r" }), "/tmp/p.json");
+  assert.equal(Model.preferencesPath({ XDG_CONFIG_HOME: "/x", HOME: "/home/r" }), "/x/tracefleet-health/preferences.json");
+  assert.equal(Model.preferencesPath({ XDG_CONFIG_HOME: "relative", HOME: "/home/r" }), "/home/r/.config/tracefleet-health/preferences.json");
+  assert.equal(Model.preferencesPath({ XDG_CONFIG_HOME: "", HOME: "/home/r" }), "/home/r/.config/tracefleet-health/preferences.json");
+});
+
+test("the bar icon is shown by default, and hides only when opted in, healthy, and the popup is closed", () => {
+  const healthy = Model.parseStatus(status({ dot: { color: "good", hollow: false } }));
+  const optedIn = { ...DEFAULT_PREFERENCES, autoHideWhenHealthy: true };
+  assert.equal(Model.barVisible(healthy, Model.parsePreferences(""), false), true);
+  assert.equal(Model.barVisible(healthy, optedIn, false), false);
+  assert.equal(Model.barVisible(healthy, optedIn, true), true);
+  for (const color of ["warning", "urgent", "muted", "foreground"]) {
+    assert.equal(Model.barVisible(Model.parseStatus(status({ dot: { color, hollow: false } })), optedIn, false), true, color);
+  }
+  assert.equal(Model.barVisible(Model.unavailable("tracefleet-health exited 1"), optedIn, false), true);
+  assert.equal(Model.barVisible(Model.parseStatus("not json"), optedIn, false), true);
+});
+
+test("the bar keeps polling while hidden, so a warning brings the icon back", () => {
+  const bar = readFileSync(new URL("../tracefleet.health/BarWidget.qml", import.meta.url), "utf8");
+  const statusTimer = /Timer \{\s*interval: 5000\s*running: ([^\n]+)\s*repeat: true\s*triggeredOnStart: true\s*onTriggered: \{([\s\S]*?)\n    \}/.exec(bar);
+  assert.ok(statusTimer, "status timer not found");
+  assert.equal(statusTimer[1].trim(), "true");
+  assert.match(statusTimer[2], /prefsFile\.reload\(\)/);
+  assert.match(statusTimer[2], /if \(!statusProc\.running\) statusProc\.running = true/);
+  assert.match(bar, /visible: Model\.barVisible\(root\.health, root\.prefs, root\.popupOpen\)/);
+  assert.match(bar, /implicitWidth: root\.visible \? button\.implicitWidth : 0/);
+});
+
+test("the bar watches the preferences file live and resets to defaults when it goes away", () => {
+  const bar = readFileSync(new URL("../tracefleet.health/BarWidget.qml", import.meta.url), "utf8");
+  const view = /FileView \{\s*id: prefsFile\s*path: root\.preferencesPath([\s\S]*?)\n  \}/.exec(bar);
+  assert.ok(view, "preferences FileView not found");
+  assert.match(view[1], /watchChanges: true/);
+  assert.match(view[1], /onLoaded: root\.stepPreferences\(\{ type: "loaded", raw: text\(\) \}\)/);
+  assert.match(view[1], /onLoadFailed: root\.stepPreferences\(\{ type: "failed" \}\)/);
+  assert.match(view[1], /onFileChanged: reload\(\)/);
+  assert.match(bar, /Model\.paletteFor\(\{[\s\S]*\}, root\.prefs\.palette\)/);
+});
+
+test("the bar and each card draw the status shape, with a spoken status name", () => {
+  const bar = readFileSync(new URL("../tracefleet.health/BarWidget.qml", import.meta.url), "utf8");
+  assert.match(bar, /text: Model\.glyph\(root\.health\.dot\)/);
+  assert.match(bar, /Accessible\.name: tr\.t\(Model\.statusWord\(root\.health\)\)/);
+  const card = readFileSync(new URL("../tracefleet.health/ProviderCard.qml", import.meta.url), "utf8");
+  assert.match(card, /text: Model\.glyph\(root\.card\.dot\)/);
+  assert.doesNotMatch(card, /radius: width \/ 2/);
+  const strings = JSON.parse(readFileSync(new URL("../tracefleet.health/i18n/en.json", import.meta.url), "utf8"));
+  for (const color of ["good", "warning", "urgent", "muted", "foreground"]) {
+    assert.ok(strings[Model.statusWord({ ok: true, dot: { color } })], color);
+  }
+  assert.ok(strings[Model.statusWord(Model.unavailable("x"))]);
+});
+
+test("cards paint the same surface the contrast check measures", () => {
+  const card = readFileSync(new URL("../tracefleet.health/ProviderCard.qml", import.meta.url), "utf8");
+  assert.match(card, /color: root\.cardHex/);
+  assert.match(card, /color: root\.pillSurface/);
+});
+
+test("a symlinked preferences file is refused, like Fleet Health refuses it, so the bar falls back to the defaults", () => {
+  const raw = JSON.stringify({ version: 1, palette: "colorblind", autoHideWhenHealthy: true });
+  assert.equal(Model.guardedPreferences(raw, false).palette, "colorblind");
+  assert.deepEqual(plainObject(Model.guardedPreferences(raw, true)), plainObject(Model.parsePreferences("")));
+  assert.deepEqual(plainObject(Model.guardedPreferences(raw, undefined)), plainObject(Model.parsePreferences("")));
+  const bar = readFileSync(new URL("../tracefleet.health/BarWidget.qml", import.meta.url), "utf8");
+  const check = /Process \{\s*id: prefsLinkCheck\s*command: \["test", "-L", root\.preferencesPath\]\s*onExited: function\(exitCode, exitStatus\) \{ root\.prefsCheckExit = \{ code: exitCode, status: exitStatus \} \}\s*onRunningChanged: if \(!running\) \{\s*var exit = root\.prefsCheckExit\s*root\.prefsCheckExit = null\s*root\.stepPreferences\(\{ type: "checked", symlinked: Model\.linkCheckSymlinked\(exit\) \}\)/.exec(bar);
+  assert.ok(check, "symlink check not found");
+});
+
+test("a preferences object with its own hasOwnProperty key still parses", () => {
+  const raw = JSON.stringify({ hasOwnProperty: false, version: 1, palette: "high-contrast", strongBorders: true });
+  const prefs = Model.parsePreferences(raw);
+  assert.equal(prefs.palette, "high-contrast");
+  assert.equal(prefs.strongBorders, true);
+  assert.equal(Model.parsePreferences(JSON.stringify({ hasOwnProperty: 1, version: 2, palette: "colorblind" })).palette, "default");
+});
+
+function run(events) {
+  let state = Model.PREFERENCES_LOAD;
+  const applied = [];
+  const checks = [];
+  for (const event of events) {
+    const step = Model.preferencesStep(state, event);
+    state = step.state;
+    if (step.apply) applied.push(plainObject(step.apply));
+    if (step.check !== null) checks.push(step.check);
+  }
+  return { state, applied, checks };
+}
+
+test("a load is applied only after its own symlink check answers", () => {
+  const { applied, checks } = run([{ type: "loaded", raw: "A" }, { type: "checked", symlinked: false }]);
+  assert.deepEqual(checks, [1]);
+  assert.deepEqual(applied, [{ raw: "A", symlinked: false }]);
+});
+
+test("a load that fails while a check runs keeps the defaults, and the old check cannot bring back the stale settings", () => {
+  const { applied, checks } = run([{ type: "loaded", raw: "A" }, { type: "failed" }, { type: "checked", symlinked: false }]);
+  assert.deepEqual(checks, [1]);
+  assert.deepEqual(applied, [{ raw: "", symlinked: false }]);
+});
+
+test("a newer load during a check is checked again, so an older answer never decides it", () => {
+  const { applied, checks } = run([
+    { type: "loaded", raw: "A" },
+    { type: "loaded", raw: "B" },
+    { type: "checked", symlinked: false },
+    { type: "checked", symlinked: true },
+  ]);
+  assert.deepEqual(checks, [1, 2]);
+  assert.deepEqual(applied, [{ raw: "B", symlinked: true }]);
+  assert.equal(Model.guardedPreferences("B", true).palette, "default");
+});
+
+test("the load generation only grows, and a settled load starts no further checks", () => {
+  const { state, checks } = run([
+    { type: "loaded", raw: "A" },
+    { type: "checked", symlinked: false },
+    { type: "failed" },
+    { type: "loaded", raw: "C" },
+    { type: "checked", symlinked: false },
+    { type: "checked", symlinked: false },
+  ]);
+  assert.equal(state.generation, 3);
+  assert.deepEqual(checks, [1, 3]);
+  assert.equal(state.checking, null);
+  assert.equal(state.pending, false);
+});
+
+const DEFAULTS = plainObject(Model.parsePreferences(""));
+const COLORBLIND = JSON.stringify({ version: 1, palette: "colorblind", autoHideWhenHealthy: true });
+
+function shown(applied) {
+  return applied.map((step) => plainObject(Model.guardedPreferences(step.raw, step.symlinked)));
+}
+
+test("only a clean exit of test -L decides the link; a check that never started or crashed is unknown", () => {
+  assert.equal(Model.linkCheckSymlinked({ code: 0, status: 0 }), true);
+  assert.equal(Model.linkCheckSymlinked({ code: 1, status: 0 }), false);
+  assert.equal(Model.linkCheckSymlinked(null), null);
+  assert.equal(Model.linkCheckSymlinked({ code: 11, status: 1 }), null);
+  assert.equal(Model.linkCheckSymlinked({ code: 1, status: 1 }), null);
+  assert.equal(Model.linkCheckSymlinked({ code: 2, status: 0 }), null);
+});
+
+test("a check that fails to start applies the defaults for that load and frees the next load to check again", () => {
+  const failed = run([{ type: "loaded", raw: COLORBLIND }, { type: "checked", symlinked: Model.linkCheckSymlinked(null) }]);
+  assert.deepEqual(shown(failed.applied), [DEFAULTS]);
+  assert.equal(failed.state.checking, null);
+  assert.equal(failed.state.pending, false);
+
+  const later = run([
+    { type: "loaded", raw: COLORBLIND },
+    { type: "checked", symlinked: null },
+    { type: "loaded", raw: COLORBLIND },
+    { type: "checked", symlinked: Model.linkCheckSymlinked({ code: 1, status: 0 }) },
+  ]);
+  assert.deepEqual(later.checks, [1, 2]);
+  assert.equal(shown(later.applied).at(-1).palette, "colorblind");
+});
+
+test("a crashed check never trusts the file", () => {
+  const crashed = run([{ type: "loaded", raw: COLORBLIND }, { type: "checked", symlinked: Model.linkCheckSymlinked({ code: 11, status: 1 }) }]);
+  assert.deepEqual(shown(crashed.applied), [DEFAULTS]);
+});
+
+test("a check that fails while a newer load waits decides nothing, and the newer load gets its own check", () => {
+  const { applied, checks, state } = run([
+    { type: "loaded", raw: JSON.stringify({ version: 1, palette: "high-contrast" }) },
+    { type: "loaded", raw: COLORBLIND },
+    { type: "checked", symlinked: null },
+    { type: "checked", symlinked: false },
+  ]);
+  assert.deepEqual(checks, [1, 2]);
+  assert.equal(applied.length, 1);
+  assert.equal(shown(applied)[0].palette, "colorblind");
+  assert.equal(state.checking, null);
 });

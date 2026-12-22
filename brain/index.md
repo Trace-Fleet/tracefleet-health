@@ -1,6 +1,7 @@
 # Brain
 
 ## Codebase
+- [[codebase/accessibility]]
 - [[codebase/antigravity-otlp]]
 - [[codebase/api-call]]
 - [[codebase/canary]]

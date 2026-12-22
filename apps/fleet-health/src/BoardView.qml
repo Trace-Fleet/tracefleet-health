@@ -51,7 +51,7 @@ Item {
             anchors.centerIn: parent
             visible: markImage.status !== Image.Ready
             text: mark.fallback
-            font.pixelSize: 13
+            font.pixelSize: Math.round(13 * preferences.textScale / 100)
             font.bold: true
             color: theme.foreground
         }
@@ -71,14 +71,14 @@ Item {
             objectName: "metricLabel"
             text: metric.label
             color: theme.boardNote
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * preferences.textScale / 100)
             font.bold: metric.severity !== ""
         }
         Label {
             objectName: metric.valueName
             text: metric.value
             color: theme.colors ? theme.severityInk(metric.severity) : theme.foreground
-            font.pixelSize: 15
+            font.pixelSize: Math.round(15 * preferences.textScale / 100)
             font.bold: metric.severity !== ""
             elide: Text.ElideRight
             Layout.fillWidth: true
@@ -97,7 +97,7 @@ Item {
                 objectName: "summary"
                 Layout.fillWidth: true
                 text: backend.summary
-                font.pixelSize: 22
+                font.pixelSize: Math.round(22 * preferences.textScale / 100)
                 wrapMode: Text.Wrap
                 color: theme.foreground
                 visible: text !== ""
@@ -241,8 +241,8 @@ Item {
                         Layout.fillHeight: true
                         implicitHeight: cardBody.implicitHeight + 24
                         color: theme.background
-                        border.color: selected ? theme.foreground : theme.colors.selection
-                        border.width: selected ? 2 : 1
+                        border.color: selected || preferences.strongBorders ? theme.foreground : theme.colors.selection
+                        border.width: preferences.strongBorders ? (selected ? 3 : 2) : (selected ? 2 : 1)
                         radius: theme.radius
                         clip: true
 
@@ -283,7 +283,7 @@ Item {
                                         Layout.fillWidth: true
                                         text: modelData.name || ""
                                         elide: Text.ElideRight
-                                        font.pixelSize: 18
+                                        font.pixelSize: Math.round(18 * preferences.textScale / 100)
                                         font.bold: true
                                         color: theme.foreground
                                     }
@@ -293,7 +293,7 @@ Item {
                                         visible: card.subtitle !== ""
                                         text: card.subtitle
                                         elide: Text.ElideRight
-                                        font.pixelSize: 12
+                                        font.pixelSize: Math.round(12 * preferences.textScale / 100)
                                         color: theme.boardNote
                                     }
                                     Label {
@@ -302,28 +302,42 @@ Item {
                                         visible: (modelData.role || "") !== ""
                                         text: qsTr("Best for %1").arg(ProviderState.role(modelData.role || ""))
                                         elide: Text.ElideRight
-                                        font.pixelSize: 12
+                                        font.pixelSize: Math.round(12 * preferences.textScale / 100)
                                         color: theme.foreground
                                     }
                                 }
 
                                 Rectangle {
+                                    objectName: "providerBadge"
                                     visible: (modelData.pill || "") !== ""
-                                    implicitWidth: pillLabel.implicitWidth + 16
-                                    implicitHeight: pillLabel.implicitHeight + 8
+                                    implicitWidth: pillRow.implicitWidth + 16
+                                    implicitHeight: pillRow.implicitHeight + 8
                                     radius: theme.radius
                                     color: theme.background
-                                    border.width: 1
+                                    border.width: preferences.strongBorders ? 2 : 1
                                     border.color: card.badgeColor
 
-                                    Label {
-                                        id: pillLabel
-                                        objectName: "providerPill"
+                                    Row {
+                                        id: pillRow
                                         anchors.centerIn: parent
-                                        text: ProviderState.pill(card.badgeState, modelData.pill || "")
-                                        color: card.badgeColor
-                                        font.pixelSize: 12
-                                        font.bold: true
+                                        spacing: 5
+                                        Label {
+                                            objectName: "providerGlyph"
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: ProviderState.glyph(card.badgeState)
+                                            color: card.badgeColor
+                                            font.pixelSize: Math.round(12 * preferences.textScale / 100)
+                                            Accessible.ignored: true
+                                        }
+                                        Label {
+                                            id: pillLabel
+                                            objectName: "providerPill"
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: ProviderState.pill(card.badgeState, modelData.pill || "")
+                                            color: card.badgeColor
+                                            font.pixelSize: Math.round(12 * preferences.textScale / 100)
+                                            font.bold: true
+                                        }
                                     }
                                 }
                             }
@@ -344,7 +358,7 @@ Item {
                                 visible: text !== ""
                                 text: ProviderState.headroom(modelData.headroom)
                                 wrapMode: Text.Wrap
-                                font.pixelSize: 13
+                                font.pixelSize: Math.round(13 * preferences.textScale / 100)
                                 font.bold: low
                                 color: low && theme.colors ? theme.severityInk("warning") : theme.foreground
                             }

@@ -9,6 +9,7 @@ This page covers how the Fleet Health Board chooses providers and passes work to
 - [Read-only reviews](#read-only-reviews)
 - [Status feeds](#status-feeds)
 - [Fleet map and replay](#fleet-map-and-replay)
+- [Display and accessibility](#display-and-accessibility)
 - [Troubleshooting](#troubleshooting)
 
 ## Preferred provider
@@ -118,15 +119,34 @@ The **Fleet** tab shows every provider, the sessions that are running or stuck, 
 
 More: [Fleet map and replay](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/fleet-map.md).
 
+## Display and accessibility
+
+Select **Display** in the Fleet Health window, or press `D`. Every change applies at once to the window and the Omarchy bar.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Palette** | **Theme default** | **Colorblind-safe** shows Normal in blue, Slower than usual in amber, Failing in magenta, and Idle in grey, so nothing relies on red against green. **High contrast** uses the strongest text, status and surface colours. |
+| **Text scale** | **100%** | **115%** or **130%** makes the window's text larger. |
+| **Stronger card & badge borders** | Off | Thicker, darker borders around cards and pills. |
+| **Visible keyboard focus rings** | On | A clear ring around the focused control. |
+| **Calm / reduced-motion indicators** | Off | No opening or closing animations. |
+| **Auto-hide top-bar icon when healthy** | Off | Hides the bar symbol while every provider is Normal. It returns as soon as anything changes. |
+
+Each state also has its own symbol: ✓ Normal, ▲ Slower than usual, ◆ Failing, □ Still learning, ○ Idle or Not reporting, and ◇ when the bar cannot read the health data. Every palette keeps status text at 4.5:1 contrast or more.
+
+The settings are saved in `~/.config/tracefleet-health/preferences.json`.
+
+More: [Display and accessibility](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/reading-the-panel.md#display-and-accessibility).
+
 ## Troubleshooting
 
 | Problem | What to do |
 | --- | --- |
 | A provider says **Not reporting** | Start a new session of that tool and make one call. Then check that the collector runs with `systemctl --user status tracefleet-health-collector --no-pager`, and that your relay listens with `ss -ltn 'sport = :4320'`. |
 | A provider says **Idle** | Nothing is wrong. Widen the window to 1h or 1d, or use the tool. |
-| The dot is a hollow ring | A provider is still learning. It needs 20 successful calls. |
-| The dot is a red hollow ring | The bar could not read the health data. Run `tracefleet-health status` to see the error. |
-| The dot is missing | Run `omarchy plugin list`. If `tracefleet.health` is missing or disabled, run `./ops/install.sh` again. |
+| The dot is a hollow square | A provider is still learning. It needs 20 successful calls. |
+| The dot is a hollow diamond | The bar could not read the health data. Run `tracefleet-health status` to see the error. |
+| The dot is missing | If **Auto-hide top-bar icon when healthy** is on, the dot hides while every provider is Normal. Otherwise run `omarchy plugin list`. If `tracefleet.health` is missing or disabled, run `./ops/install.sh` again. |
 | `tracefleet-health` or `fleet-health` is not found | Check that `~/.local/bin` is on your `PATH`. If only `fleet-health` is missing, its build failed. Install `cmake` and Qt 6, then run `./ops/install.sh` again. |
 | The Board looks out of date | Press `Space`. The Board does not refresh by itself. |
 | **Use next** is off | The button works only on a **Normal** card, or on an **Idle** card with less than 80% of every reported quota used. It is off on every card while demo data is showing. |

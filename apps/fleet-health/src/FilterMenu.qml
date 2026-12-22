@@ -134,6 +134,8 @@ PaletteButton {
 
     Popup {
         id: menu
+        Binding { target: menu.enter; property: "enabled"; value: !preferences.reducedMotion }
+        Binding { target: menu.exit; property: "enabled"; value: !preferences.reducedMotion }
         objectName: control.objectName + "Menu"
         parent: control
         y: control.height + 4

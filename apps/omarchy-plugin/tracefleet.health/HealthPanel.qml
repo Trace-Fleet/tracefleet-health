@@ -16,6 +16,7 @@ Column {
   property var strings
   property string switchError: ""
   property var palette
+  property var prefs
   property string cardHex: ""
 
   signal windowChosen(string window)
@@ -44,6 +45,7 @@ Column {
     PlainText {
       Layout.fillWidth: true
       text: root.view.title
+      color: root.palette.text
       font.pixelSize: Style.font.title
       font.bold: true
       wrapMode: Text.NoWrap
@@ -56,7 +58,7 @@ Column {
       value: root.window
       focusable: false
       fontSize: Style.font.bodySmall
-      foreground: Commons.Color.popups.text
+      foreground: root.palette.text
       onChanged: function(value) { root.windowChosen(value) }
     }
 
@@ -64,7 +66,7 @@ Column {
       objectName: "openApp"
       text: root.strings.t("openApp")
       fontSize: Style.font.bodySmall
-      foreground: Commons.Color.popups.text
+      foreground: root.palette.text
       horizontalPadding: Style.space(8)
       verticalPadding: Style.space(2)
       onClicked: root.openApp()
@@ -76,7 +78,7 @@ Column {
     text: root.view.ok ? root.view.summary : root.strings.t("unavailable").arg(root.view.error)
     color: !root.view.ok
       ? Model.highlightInk(root.palette, "urgent", root.palette.popup)
-      : root.view.severity ? Model.highlightInk(root.palette, root.view.severity, root.palette.popup) : Util.alpha(Commons.Color.popups.text, 0.75)
+      : root.view.severity ? Model.highlightInk(root.palette, root.view.severity, root.palette.popup) : Util.alpha(root.palette.text, root.prefs.palette === "high-contrast" ? 1 : 0.75)
     font.bold: root.view.ok && Model.highlightRoles(root.view.severity) !== null
   }
 
@@ -88,6 +90,7 @@ Column {
     PlainText {
       Layout.fillWidth: true
       text: root.strings.t("preference").arg(root.preferenceName())
+      color: root.palette.text
       font.pixelSize: Style.font.bodySmall
     }
 
@@ -95,7 +98,7 @@ Column {
       objectName: "clearPreference"
       text: root.strings.t("clearPreference")
       fontSize: Style.font.bodySmall
-      foreground: Commons.Color.popups.text
+      foreground: root.palette.text
       horizontalPadding: Style.space(8)
       verticalPadding: Style.space(2)
       onClicked: root.clearPreference()
@@ -121,6 +124,7 @@ Column {
       colorFor: root.colorFor
       strings: root.strings
       palette: root.palette
+      prefs: root.prefs
       cardHex: root.cardHex
       confirming: root.confirming[modelData.id] === true
       onToggled: root.cardToggled(modelData.id, expanded)

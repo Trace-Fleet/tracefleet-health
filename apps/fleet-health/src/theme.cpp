@@ -38,6 +38,28 @@ const QList<QStringList> &aliases() {
     return aliases;
 }
 
+// The colorblind and high-contrast palettes never lean on red against green:
+// blue for good, amber for warning, magenta for urgent, grey for idle. Each
+// clears 4.5:1 on every official Omarchy theme surface of its kind; high
+// contrast also replaces the surfaces and text with black and white.
+const QHash<QString, QHash<QString, QColor>> &paletteTable() {
+    static const QHash<QString, QHash<QString, QColor>> table{
+        {"colorblind/dark",
+         {{"good", QColor("#8FD3FF")}, {"warning", QColor("#FFCF4D")}, {"urgent", QColor("#FFB3E2")}, {"muted", QColor("#C8C8C8")}}},
+        {"colorblind/light",
+         {{"good", QColor("#004F8C")}, {"warning", QColor("#7A4E00")}, {"urgent", QColor("#9C0060")}, {"muted", QColor("#505050")}}},
+        {"high-contrast/dark",
+         {{"good", QColor("#C4F4FF")}, {"warning", QColor("#FFEA8A")}, {"urgent", QColor("#FFCCEF")}, {"muted", QColor("#E0E0E0")},
+          {"background", QColor("#000000")}, {"foreground", QColor("#FFFFFF")}, {"secondary", QColor("#E0E0E0")},
+          {"selection", QColor("#8A8A8A")}}},
+        {"high-contrast/light",
+         {{"good", QColor("#002B55")}, {"warning", QColor("#4A2F00")}, {"urgent", QColor("#66003D")}, {"muted", QColor("#2B2B2B")},
+          {"background", QColor("#FFFFFF")}, {"foreground", QColor("#000000")}, {"secondary", QColor("#2B2B2B")},
+          {"selection", QColor("#6E6E6E")}}},
+    };
+    return table;
+}
+
 double luminance(const QColor &c) {
     auto linear = [](double v) { return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4); };
     return .2126 * linear(c.redF()) + .7152 * linear(c.greenF()) + .0722 * linear(c.blueF());
@@ -176,7 +198,29 @@ Theme::Palette Theme::readThemeColors(const QString &path) {
     return palette;
 }
 
+QColor Theme::paletteColor(const QString &role) const {
+    const auto table = paletteTable().constFind(m_palette + (m_light ? "/light" : "/dark"));
+    return table == paletteTable().constEnd() ? QColor() : table->value(role);
+}
+
+void Theme::setPalette(const QString &palette) {
+    if (palette == m_palette || (palette != QLatin1String("default") && !paletteTable().contains(palette + "/dark")))
+        return;
+    m_palette = palette;
+    emit changed();
+}
+
+QColor Theme::roleInk(const QString &role, const QColor &fallback) const {
+    const QColor chosen = paletteColor(role);
+    if (!chosen.isValid())
+        return fallback;
+    return contrast(chosen, background()) >= 4.5 ? chosen : foreground();
+}
+
 QColor Theme::color(const QString &key) const {
+    if (key == QLatin1String("background") || key == QLatin1String("foreground") || key == QLatin1String("selection"))
+        if (const QColor chosen = paletteColor(key); chosen.isValid())
+            return chosen;
     if (const auto it = m_colors.constFind(key); it != m_colors.constEnd())
         return *it;
     return fallbackColors().value(key, fallbackColors().value("foreground"));
@@ -188,6 +232,8 @@ QVariantMap Theme::colors() const {
         colors.insert(it.key(), it.value());
     for (auto it = m_colors.begin(); it != m_colors.end(); ++it)
         colors.insert(it.key(), it.value());
+    for (const QString &key : {QStringLiteral("background"), QStringLiteral("foreground"), QStringLiteral("selection")})
+        colors.insert(key, color(key));
     return colors;
 }
 
@@ -240,6 +286,8 @@ QColor Theme::ink(const QString &slot) const {
 // Matte Black's yellow is color3 (`#b91c1c`, a dark red) and fails on `#121212`,
 // so it must not become the label color.
 QColor Theme::secondary() const {
+    if (const QColor chosen = paletteColor(QStringLiteral("secondary")); chosen.isValid())
+        return chosen;
     return firstReadable({"muted", "yellow", "accent", "foreground"}, 4.5);
 }
 
@@ -311,7 +359,9 @@ QColor Theme::boardNote() const {
 
 QColor Theme::statusInk(const QString &state) const {
     if (state == QLatin1String("normal"))
-        return ink(QStringLiteral("green"));
+        return roleInk(QStringLiteral("good"), ink(QStringLiteral("green")));
+    if (state == QLatin1String("idle") || state == QLatin1String("notReporting"))
+        return roleInk(QStringLiteral("muted"), foreground());
     if (state == QLatin1String("slower"))
         return severityInk(QStringLiteral("warning"));
     if (state == QLatin1String("failing"))
@@ -321,9 +371,9 @@ QColor Theme::statusInk(const QString &state) const {
 
 QColor Theme::severityInk(const QString &severity) const {
     if (severity == QLatin1String("warning"))
-        return ink(QStringLiteral("yellow"));
+        return roleInk(QStringLiteral("warning"), ink(QStringLiteral("yellow")));
     if (severity == QLatin1String("urgent"))
-        return ink(QStringLiteral("red"));
+        return roleInk(QStringLiteral("urgent"), ink(QStringLiteral("red")));
     return foreground();
 }
 

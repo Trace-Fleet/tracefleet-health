@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ProviderState.js" as ProviderState
 
 Item {
     id: root
@@ -19,14 +20,16 @@ Item {
     readonly property bool showingTimeline: selectedSessionId !== ""
     readonly property var timelineCalls: sessionDetail.calls || []
     readonly property real timelineSpanMs: Math.max(1, Number(sessionDetail.durationMs || 0))
+    readonly property real textScale: preferences.textScale / 100
     readonly property int colGap: 16
-    readonly property int providerW: 136
-    readonly property int statusW: 96
-    readonly property int durationW: 88
-    readonly property int tokensW: 104
-    readonly property int costW: 96
-    readonly property int errorsW: 72
-    readonly property int startedW: Math.max(210, Math.ceil(startedMetrics.width) + 16)
+    readonly property int providerW: Math.round(136 * textScale)
+    readonly property int statusGlyphW: Math.round(16 * textScale)
+    readonly property int statusW: Math.round(96 * textScale) + statusGlyphW + 5
+    readonly property int durationW: Math.round(88 * textScale)
+    readonly property int tokensW: Math.round(104 * textScale)
+    readonly property int costW: Math.round(96 * textScale)
+    readonly property int errorsW: Math.round(72 * textScale)
+    readonly property int startedW: Math.max(Math.round(210 * textScale), Math.ceil(startedMetrics.width * textScale) + 16)
     readonly property int fixedWidth: providerW + statusW + startedW + durationW + tokensW + costW + errorsW + colGap * 7
     readonly property int columnFloor: fixedWidth + 120
     readonly property int viewport: scroll.availableWidth > 1 ? scroll.availableWidth : width
@@ -106,12 +109,12 @@ Item {
     function statusColor(status) {
         var palette = theme.colors
         if (status === "failed")
-            return readable(palette.red || theme.accent)
+            return theme.roleInk("urgent", readable(palette.red || theme.accent))
         if (status === "stuck")
-            return readable(palette.yellow || theme.accent)
+            return theme.roleInk("warning", readable(palette.yellow || theme.accent))
         if (status === "running")
-            return readable(palette.green || theme.accent)
-        return theme.secondary
+            return theme.roleInk("good", readable(palette.green || theme.accent))
+        return theme.roleInk("muted", theme.secondary)
     }
 
     function barWidth(call, trackWidth) {
@@ -159,7 +162,7 @@ Item {
             anchors.centerIn: parent
             visible: markImage.status !== Image.Ready
             text: mark.fallback
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * preferences.textScale / 100)
             color: theme.foreground
         }
     }
@@ -209,7 +212,7 @@ Item {
                     Layout.fillWidth: true
                     visible: root.sessionsError === ""
                     text: qsTr("%n sessions", "", root.sessionCount)
-                    font.pixelSize: 26
+                    font.pixelSize: Math.round(26 * preferences.textScale / 100)
                     wrapMode: Text.Wrap
                 }
 
@@ -240,7 +243,7 @@ Item {
                             Layout.maximumWidth: root.providerW
                             text: qsTr("Provider")
                             color: theme.secondary
-                            font.pixelSize: 12
+                            font.pixelSize: Math.round(12 * preferences.textScale / 100)
                             elide: Text.ElideRight
                         }
                         Label {
@@ -250,7 +253,7 @@ Item {
                             Layout.maximumWidth: root.modelColumn
                             text: qsTr("Model")
                             color: theme.secondary
-                            font.pixelSize: 12
+                            font.pixelSize: Math.round(12 * preferences.textScale / 100)
                             elide: Text.ElideRight
                         }
                         Label {
@@ -260,7 +263,7 @@ Item {
                             Layout.maximumWidth: root.statusW
                             text: qsTr("Status")
                             color: theme.secondary
-                            font.pixelSize: 12
+                            font.pixelSize: Math.round(12 * preferences.textScale / 100)
                         }
                         Label {
                             objectName: "sessionColumnHeader"
@@ -269,7 +272,7 @@ Item {
                             Layout.maximumWidth: root.startedW
                             text: qsTr("Started")
                             color: theme.secondary
-                            font.pixelSize: 12
+                            font.pixelSize: Math.round(12 * preferences.textScale / 100)
                         }
                         Label {
                             objectName: "sessionColumnHeader"
@@ -278,7 +281,7 @@ Item {
                             Layout.maximumWidth: root.durationW
                             text: qsTr("Duration")
                             color: theme.secondary
-                            font.pixelSize: 12
+                            font.pixelSize: Math.round(12 * preferences.textScale / 100)
                             horizontalAlignment: Text.AlignRight
                         }
                         Label {
@@ -288,7 +291,7 @@ Item {
                             Layout.maximumWidth: root.tokensW
                             text: qsTr("Tokens")
                             color: theme.secondary
-                            font.pixelSize: 12
+                            font.pixelSize: Math.round(12 * preferences.textScale / 100)
                             horizontalAlignment: Text.AlignRight
                         }
                         Label {
@@ -298,7 +301,7 @@ Item {
                             Layout.maximumWidth: root.costW
                             text: qsTr("Cost")
                             color: theme.secondary
-                            font.pixelSize: 12
+                            font.pixelSize: Math.round(12 * preferences.textScale / 100)
                             horizontalAlignment: Text.AlignRight
                         }
                         Label {
@@ -308,7 +311,7 @@ Item {
                             Layout.maximumWidth: root.errorsW
                             text: qsTr("Errors")
                             color: theme.secondary
-                            font.pixelSize: 12
+                            font.pixelSize: Math.round(12 * preferences.textScale / 100)
                             horizontalAlignment: Text.AlignRight
                         }
                     }
@@ -323,6 +326,7 @@ Item {
                             Layout.preferredWidth: root.tableWidth
                             implicitHeight: sessionCells.implicitHeight + 14
                             activeFocusOnTab: true
+                            FocusRing { anchors.margins: 0 }
                             Accessible.role: Accessible.ListItem
                             Accessible.name: (modelData.model || "") + " " + backend.sessionStatusLabel(modelData.status || "")
                             Keys.onReturnPressed: backend.openSession(modelData.id || "")
@@ -371,7 +375,7 @@ Item {
                                         Layout.fillWidth: true
                                         text: backend.providerLabel(modelData.provider || "")
                                         color: theme.foreground
-                                        font.pixelSize: 14
+                                        font.pixelSize: Math.round(14 * preferences.textScale / 100)
                                         elide: Text.ElideRight
                                     }
                                 }
@@ -383,20 +387,35 @@ Item {
                                     Layout.maximumWidth: root.modelColumn
                                     text: modelData.model || ""
                                     color: theme.foreground
-                                    font.pixelSize: 14
+                                    font.pixelSize: Math.round(14 * preferences.textScale / 100)
                                     elide: Text.ElideRight
                                 }
 
                                 Label {
+                                    id: statusCell
                                     objectName: "sessionStatus"
+                                    readonly property bool flip: LayoutMirroring.enabled
                                     Layout.preferredWidth: root.statusW
                                     Layout.minimumWidth: root.statusW
                                     Layout.maximumWidth: root.statusW
+                                    leftPadding: flip ? 0 : root.statusGlyphW + 5
+                                    rightPadding: flip ? root.statusGlyphW + 5 : 0
                                     text: backend.sessionStatusLabel(modelData.status || "")
                                     color: root.statusColor(modelData.status || "")
-                                    font.pixelSize: 14
+                                    font.pixelSize: Math.round(14 * preferences.textScale / 100)
                                     font.bold: modelData.status === "failed" || modelData.status === "stuck"
                                     elide: Text.ElideRight
+                                    Text {
+                                        objectName: "sessionGlyph"
+                                        x: statusCell.flip ? statusCell.width - width : 0
+                                        width: root.statusGlyphW
+                                        horizontalAlignment: Text.AlignHCenter
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: ProviderState.glyph(ProviderState.sessionState(modelData.status || ""))
+                                        color: statusCell.color
+                                        font: statusCell.font
+                                        Accessible.ignored: true
+                                    }
                                 }
 
                                 Label {
@@ -406,7 +425,7 @@ Item {
                                     Layout.maximumWidth: root.startedW
                                     text: root.formatStart(modelData.startMs)
                                     color: theme.foreground
-                                    font.pixelSize: 14
+                                    font.pixelSize: Math.round(14 * preferences.textScale / 100)
                                     elide: Text.ElideRight
                                 }
 
@@ -417,7 +436,7 @@ Item {
                                     Layout.maximumWidth: root.durationW
                                     text: root.formatDuration(modelData.durationMs)
                                     color: theme.foreground
-                                    font.pixelSize: 14
+                                    font.pixelSize: Math.round(14 * preferences.textScale / 100)
                                     horizontalAlignment: Text.AlignRight
                                 }
 
@@ -428,7 +447,7 @@ Item {
                                     Layout.maximumWidth: root.tokensW
                                     text: root.formatTokens(modelData.tokens ? modelData.tokens.processed : 0)
                                     color: theme.foreground
-                                    font.pixelSize: 14
+                                    font.pixelSize: Math.round(14 * preferences.textScale / 100)
                                     horizontalAlignment: Text.AlignRight
                                 }
 
@@ -442,7 +461,7 @@ Item {
                                         Layout.fillWidth: true
                                         text: root.costLabel(modelData)
                                         color: theme.foreground
-                                        font.pixelSize: 14
+                                        font.pixelSize: Math.round(14 * preferences.textScale / 100)
                                         horizontalAlignment: Text.AlignRight
                                         elide: Text.ElideRight
                                     }
@@ -451,7 +470,7 @@ Item {
                                         visible: root.unpricedHint(modelData) !== ""
                                         text: root.unpricedHint(modelData)
                                         color: theme.secondary
-                                        font.pixelSize: 11
+                                        font.pixelSize: Math.round(11 * preferences.textScale / 100)
                                         horizontalAlignment: Text.AlignRight
                                         elide: Text.ElideRight
                                     }
@@ -466,7 +485,7 @@ Item {
                                     color: Number(modelData.errorCount || 0) > 0
                                            ? root.readable(theme.colors.red || theme.foreground)
                                            : theme.foreground
-                                    font.pixelSize: 14
+                                    font.pixelSize: Math.round(14 * preferences.textScale / 100)
                                     horizontalAlignment: Text.AlignRight
                                     font.bold: Number(modelData.errorCount || 0) > 0
                                 }
@@ -492,6 +511,7 @@ Item {
                 visible: root.showingTimeline
 
                 Button {
+                    FocusRing {}
                     objectName: "sessionBackButton"
                     text: qsTr("Back to sessions")
                     Material.roundedScale: theme.radius
@@ -535,8 +555,14 @@ Item {
                             Layout.fillWidth: true
                             text: backend.providerLabel(root.sessionDetail.provider || "")
                                   + "  ·  " + (root.sessionDetail.model || "")
-                            font.pixelSize: 22
+                            font.pixelSize: Math.round(22 * preferences.textScale / 100)
                             elide: Text.ElideRight
+                        }
+                        Label {
+                            objectName: "timelineGlyph"
+                            text: ProviderState.glyph(ProviderState.sessionState(root.sessionDetail.status || ""))
+                            color: root.statusColor(root.sessionDetail.status || "")
+                            Accessible.ignored: true
                         }
 
                         Label {
@@ -585,7 +611,7 @@ Item {
                                 visible: root.unpricedHint(root.sessionDetail) !== ""
                                 text: root.unpricedHint(root.sessionDetail)
                                 color: theme.secondary
-                                font.pixelSize: 11
+                                font.pixelSize: Math.round(11 * preferences.textScale / 100)
                                 horizontalAlignment: Text.AlignRight
                             }
                         }
@@ -640,7 +666,7 @@ Item {
 
                                     Label {
                                         objectName: "timelineOffset"
-                                        Layout.preferredWidth: 88
+                                        Layout.preferredWidth: Math.round(88 * root.textScale)
                                         text: root.formatOffset(modelData.startOffsetMs)
                                         color: theme.secondary
                                     }
@@ -652,26 +678,26 @@ Item {
                                     }
 
                                     Label {
-                                        Layout.preferredWidth: 72
+                                        Layout.preferredWidth: Math.round(72 * root.textScale)
                                         text: root.formatDuration(modelData.durationMs)
                                         horizontalAlignment: Text.AlignRight
                                     }
 
                                     Label {
-                                        Layout.preferredWidth: 88
+                                        Layout.preferredWidth: Math.round(88 * root.textScale)
                                         text: root.formatTokens(modelData.tokens ? modelData.tokens.processed : 0)
                                         horizontalAlignment: Text.AlignRight
                                     }
 
                                     Label {
-                                        Layout.preferredWidth: 72
+                                        Layout.preferredWidth: Math.round(72 * root.textScale)
                                         text: root.costLabel(modelData)
                                         horizontalAlignment: Text.AlignRight
                                         elide: Text.ElideRight
                                     }
 
                                     Label {
-                                        Layout.preferredWidth: 56
+                                        Layout.preferredWidth: Math.round(56 * root.textScale)
                                         text: modelData.ok === false ? qsTr("Error") : qsTr("OK")
                                         color: modelData.ok === false
                                                ? (theme.colors.red || theme.foreground)
