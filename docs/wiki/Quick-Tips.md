@@ -49,6 +49,21 @@ The headroom line below the sentence combines health and quota:
 | **Near quota** | 80% or more of a quota is used. |
 | **Avoid for now** | The card is **Slower than usual** or **Failing**. |
 
+## Read the bar symbol
+
+The shape tells you the state, so you do not need to tell red from green:
+
+| Symbol | State |
+| --- | --- |
+| ✓ | Normal |
+| ▲ | Slower than usual |
+| ◆ | Failing |
+| □ | Still learning |
+| ○ | Idle or Not reporting |
+| ◇ | The bar cannot read the health data |
+
+Press `D` in the Fleet Health window for a **Colorblind-safe** or **High contrast** palette, larger text, or to hide the symbol while everything is Normal. The symbol is shown by default.
+
 ## Is it them or you?
 
 A card can show two separate signals:

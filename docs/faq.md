@@ -1,8 +1,10 @@
 # FAQ
 
-## Why is the dot a hollow ring?
+## Why is the dot a square or a ring?
 
-At least one provider is still learning. tracefleet-health needs 20 successful calls from a provider in the last 7 days before it can say what normal looks like. Until then it shows a hollow ring, never green, so it does not claim that everything is fine before it knows. Keep using your tools. The ring turns into a coloured dot on its own.
+A □ hollow square means at least one provider is still learning. A grey ○ hollow ring means every provider is idle or not reporting.
+
+tracefleet-health needs 20 successful calls from a provider in the last 7 days before it can say what normal looks like. Until then the bar shows a hollow square, never a green check mark, so it does not claim that everything is fine before it knows. Keep using your tools. The square turns into a check mark, triangle or diamond on its own.
 
 ## Why is a card grey and marked "Idle"?
 
@@ -11,6 +13,14 @@ That tool has sent calls in the last 7 days, but none in the window the panel sh
 ## Why is a card grey and marked "Not reporting"?
 
 That tool has sent no calls to the collector in the last 7 days. Either you have not used it yet, or its telemetry does not point at the collector. See [A provider shows "Not reporting"](troubleshooting.md#a-provider-shows-not-reporting).
+
+## I am colourblind. Can I still read the states?
+
+Yes. Every state has its own shape: ✓ Normal, ▲ Slower than usual, ◆ Failing, □ Still learning, and ○ Idle or Not reporting. The pill on each card also names the state in words. For colours that never rely on red against green, open **Display** in the Fleet Health window (or press `D`) and choose **Colorblind-safe**. **High contrast** gives the strongest colours. Both apply to the window and the Omarchy bar at once.
+
+## Can I hide the bar icon when everything is fine?
+
+Yes, but it is shown by default. Turn on **Auto-hide top-bar icon when healthy** under **Display** in the Fleet Health window. The icon hides only while every provider is Normal and the panel is closed. It comes back within 5 seconds when any provider changes state or the bar cannot read the health data.
 
 ## Does it store my prompts or replies?
 

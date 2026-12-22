@@ -39,6 +39,8 @@ If nothing prints, add `~/.local/bin` to your `PATH` in your shell profile, then
 
 ## The dot is missing from the bar
 
+If **Auto-hide top-bar icon when healthy** is on, the bar hides the symbol while every provider is Normal. That is expected. Turn the setting off under **Display** in the Fleet Health window to keep the symbol shown.
+
 1. Check that the plugin is enabled:
 
 	```sh
@@ -47,9 +49,9 @@ If nothing prints, add `~/.local/bin` to your `PATH` in your shell profile, then
 
 2. If `tracefleet.health` is missing or disabled, run `./ops/install.sh` again.
 
-## The dot is a red hollow ring
+## The dot is a hollow diamond
 
-The bar could not read `tracefleet-health status`, which it runs every 5 seconds. Run the command yourself to see the error:
+The bar shows ◇ when it could not read `tracefleet-health status`, which it runs every 5 seconds. Run the command yourself to see the error:
 
 ```sh
 tracefleet-health status
