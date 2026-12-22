@@ -134,7 +134,7 @@ Two builds of one commit give the same bytes. The script sorts entries by name, 
 | `/usr/share/tracefleet-health/omarchy-plugin/tracefleet.health/` | The bar widget. |
 | `/usr/share/licenses/tracefleet-health-bin/` | `LICENSE` and `LICENSE.fleet-health`. |
 
-The package depends on `nodejs>=26`, `qt6-base`, `qt6-declarative`, and `qt6-svg`. The app loads its window icon and the provider icons from SVG files, and Qt needs the `qt6-svg` plugins to read them. No release exists yet, so makepkg cannot download a source. To build from a bundle you made yourself, put the bundle and its checksums next to the `PKGBUILD`:
+The package depends on `nodejs>=26.15.0` (the `engines` minimum in `package.json`, because the launcher and the unit run `/usr/bin/node`), `qt6-base`, `qt6-declarative`, and `qt6-svg`. The app loads its window icon and the provider icons from SVG files, and Qt needs the `qt6-svg` plugins to read them. No release exists yet, so makepkg cannot download a source. To build from a bundle you made yourself, put the bundle and its checksums next to the `PKGBUILD`:
 
 ```sh
 cp packaging/arch/PKGBUILD packaging/arch/tracefleet-health-bin.install /tmp/pkg/
@@ -145,7 +145,7 @@ cd /tmp/pkg && makepkg -si
 
 The `sha256sums` entries are `SKIP` because no release exists to pin. Before you publish the package to the AUR, run `updpkgsums` so that makepkg pins the real hashes. `makepkg` does not unpack the tarball by itself. `prepare()` first checks it against the release's `SHA256SUMS`, and then unpacks it. A mismatch stops the build.
 
-The package is system-wide, so it does not change any per-user setting. After install, pacman prints the commands to enable the collector and put the widget on the bar. For the agent telemetry settings, run `ops/install.sh` from a clone or a bundle.
+The package is system-wide, so it does not change any per-user setting. After install, pacman prints the commands to enable the collector and put the widget on the bar. After an upgrade, it prints `systemctl --user daemon-reload` and `systemctl --user try-restart tracefleet-health-collector.service`, because a running collector keeps the old code until it restarts. For the agent telemetry settings, run `ops/install.sh` from a clone or a bundle.
 
 After you edit `PKGBUILD`, regenerate `.SRCINFO`:
 

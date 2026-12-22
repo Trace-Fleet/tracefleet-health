@@ -57,10 +57,12 @@ trap 'rm -rf "$STAGE"' EXIT
 BUNDLE="$STAGE/$NAME"
 
 copy_tracked() {
-  local from="$1" to="$2" path
+  local from="$1" to="$2" list path
+  list="$(git -C "$ROOT/$from" ls-files -- . ':!:test')" || die "cannot list the tracked files in $from; run this from a git checkout git can read"
+  [[ -n "$list" ]] || die "no tracked files in $from"
   while IFS= read -r path; do
     install -Dm644 "$ROOT/$from/$path" "$BUNDLE/$to/$path"
-  done < <(git -C "$ROOT/$from" ls-files -- . ':!:test')
+  done <<<"$list"
 }
 
 install -Dm755 "$FLEET_BIN" "$BUNDLE/bin/fleet-health"

@@ -6,7 +6,7 @@ pkgbase = tracefleet-health-bin
 	install = tracefleet-health-bin.install
 	arch = x86_64
 	license = MIT
-	depends = nodejs>=26
+	depends = nodejs>=26.15.0
 	depends = qt6-base
 	depends = qt6-declarative
 	depends = qt6-svg

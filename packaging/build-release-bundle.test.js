@@ -178,7 +178,9 @@ test("the PKGBUILD parses, pulls the release tarball and its SHA256SUMS, and ins
   assert.equal(tarball, `https://github.com/Trace-Fleet/tracefleet-health/releases/download/v${pkgver}/tracefleet-health-${pkgver}-linux-x86_64.tar.gz`);
   assert.equal(sums, `SHA256SUMS-${pkgver}::https://github.com/Trace-Fleet/tracefleet-health/releases/download/v${pkgver}/SHA256SUMS`);
   assert.equal(noextract, `tracefleet-health-${pkgver}-linux-x86_64.tar.gz`);
-  assert.deepEqual(depends.split(" "), ["nodejs>=26", "qt6-base", "qt6-declarative", "qt6-svg"]);
+  const { engines } = JSON.parse(await readFile(join(REPO, "package.json"), "utf8"));
+  assert.match(engines.node, /^>=\d+\.\d+\.\d+$/);
+  assert.deepEqual(depends.split(" "), [`nodejs${engines.node}`, "qt6-base", "qt6-declarative", "qt6-svg"]);
   await readFile(join(ARCH_DIR, install));
   for (const path of [
     '"$pkgdir/usr/lib/$_name/"',
@@ -257,8 +259,20 @@ test("the pacman message creates the Omarchy plugins folder before it links the 
   const mkdirAt = lines.indexOf("mkdir -p ~/.config/omarchy/plugins");
   const lnAt = lines.findIndex((line) => line.startsWith("ln -sfn /usr/share/tracefleet-health/omarchy-plugin/tracefleet.health ~/.config/omarchy/plugins/"));
   assert.ok(mkdirAt >= 0 && lnAt > mkdirAt, stdout);
-  const { stdout: upgrade } = await run("bash", ["-c", 'source "$1"; post_upgrade', "_", join(ARCH_DIR, "tracefleet-health-bin.install")]);
-  assert.equal(upgrade, stdout);
+});
+
+test("the pacman upgrade message tells the user to reload and restart the running collector, and runs nothing", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "tfh-upgrade-"));
+  await writeFile(join(dir, "systemctl"), `#!/bin/sh\ntouch ${dir}/systemctl-ran\n`, { mode: 0o755 });
+  const { stdout } = await run("bash", ["-c", 'source "$1"; post_upgrade', "_", join(ARCH_DIR, "tracefleet-health-bin.install")], {
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+  });
+  const lines = stdout.split("\n").map((line) => line.trim());
+  const reload = lines.indexOf("systemctl --user daemon-reload");
+  const restart = lines.indexOf("systemctl --user try-restart tracefleet-health-collector.service");
+  assert.ok(reload >= 0 && restart > reload, stdout);
+  assert.doesNotMatch(stdout, /enable --now/);
+  await assert.rejects(readFile(join(dir, "systemctl-ran")));
 });
 
 const WORKFLOW = fileURLToPath(new URL("../.github/workflows/release.yml", import.meta.url));
@@ -293,4 +307,22 @@ test("a manual release run normalizes v0.1.0 and publishes against the normalize
   await assert.rejects(run("bash", ["-c", script], { env: { ...process.env, EVENT_NAME: "workflow_dispatch", INPUT_VERSION: "main", GITHUB_OUTPUT: join(dir, "bad") } }));
   const publishIf = text.split("\n").find((line) => /^ {4}if: /.test(line));
   assert.equal(publishIf, "    if: github.event_name == 'push' || (!inputs.dry_run && github.ref == format('refs/tags/v{0}', needs.bundle.outputs.version))");
+});
+
+test("a git that cannot list tracked files stops the build instead of shipping an empty bundle", async () => {
+  const { dir, bin } = await fakeFleetHealth();
+  const stubs = join(dir, "stubs");
+  await mkdir(stubs);
+  const git = (await run("sh", ["-c", "command -v git"])).stdout.trim();
+  await writeFile(join(stubs, "git"), `#!/bin/sh\ncase "$*" in *ls-files*) echo "fatal: detected dubious ownership" >&2; exit 128 ;; esac\nexec ${git} "$@"\n`, { mode: 0o755 });
+  const out = join(dir, "out");
+  await assert.rejects(
+    run("bash", [SCRIPT, "--version", "1.2.3", "--out-dir", out, "--fleet-health-bin", bin], { env: { ...process.env, PATH: `${stubs}:${process.env.PATH}` } }),
+    (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /^cannot list the tracked files in packages\/health; run this from a git checkout git can read$/m);
+      return true;
+    },
+  );
+  await assert.rejects(readFile(join(out, "SHA256SUMS")));
 });
