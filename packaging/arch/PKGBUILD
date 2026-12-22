@@ -8,7 +8,7 @@ pkgdesc="Provider health for AI agent fleets: OTLP collector, CLI, Fleet Health 
 arch=('x86_64')
 url="https://github.com/Trace-Fleet/tracefleet-health"
 license=('MIT')
-depends=('nodejs>=26' 'qt6-base' 'qt6-declarative')
+depends=('nodejs>=26' 'qt6-base' 'qt6-declarative' 'qt6-svg')
 provides=("$_name")
 conflicts=("$_name")
 options=('!debug')

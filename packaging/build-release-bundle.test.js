@@ -178,7 +178,7 @@ test("the PKGBUILD parses, pulls the release tarball and its SHA256SUMS, and ins
   assert.equal(tarball, `https://github.com/Trace-Fleet/tracefleet-health/releases/download/v${pkgver}/tracefleet-health-${pkgver}-linux-x86_64.tar.gz`);
   assert.equal(sums, `SHA256SUMS-${pkgver}::https://github.com/Trace-Fleet/tracefleet-health/releases/download/v${pkgver}/SHA256SUMS`);
   assert.equal(noextract, `tracefleet-health-${pkgver}-linux-x86_64.tar.gz`);
-  assert.match(depends, /\bnodejs>=26\b.*\bqt6-base\b.*\bqt6-declarative\b/);
+  assert.deepEqual(depends.split(" "), ["nodejs>=26", "qt6-base", "qt6-declarative", "qt6-svg"]);
   await readFile(join(ARCH_DIR, install));
   for (const path of [
     '"$pkgdir/usr/lib/$_name/"',
@@ -249,4 +249,48 @@ test("makepkg refuses a bundle whose SHA256SUMS does not match", { skip: !makepk
   const { dir, build } = await makepkgFrom(tarball, `${"0".repeat(64)}  ${TOP}.tar.gz\n`, "1.2.3");
   await assert.rejects(build());
   await assert.rejects(readFile(join(dir, "tracefleet-health-bin-1.2.3-1-x86_64.pkg.tar")));
+});
+
+test("the pacman message creates the Omarchy plugins folder before it links the widget", async () => {
+  const { stdout } = await run("bash", ["-c", 'source "$1"; post_install', "_", join(ARCH_DIR, "tracefleet-health-bin.install")]);
+  const lines = stdout.split("\n").map((line) => line.trim());
+  const mkdirAt = lines.indexOf("mkdir -p ~/.config/omarchy/plugins");
+  const lnAt = lines.findIndex((line) => line.startsWith("ln -sfn /usr/share/tracefleet-health/omarchy-plugin/tracefleet.health ~/.config/omarchy/plugins/"));
+  assert.ok(mkdirAt >= 0 && lnAt > mkdirAt, stdout);
+  const { stdout: upgrade } = await run("bash", ["-c", 'source "$1"; post_upgrade', "_", join(ARCH_DIR, "tracefleet-health-bin.install")]);
+  assert.equal(upgrade, stdout);
+});
+
+const WORKFLOW = fileURLToPath(new URL("../.github/workflows/release.yml", import.meta.url));
+
+function workflowStep(text, name) {
+  const lines = text.split("\n");
+  const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
+  const runAt = lines.findIndex((line, i) => i > start && line.trim() === "run: |");
+  const indent = lines[runAt + 1].match(/^ */)[0].length;
+  const body = [];
+  for (const line of lines.slice(runAt + 1)) {
+    if (line.trim() && line.match(/^ */)[0].length < indent) break;
+    body.push(line.slice(indent));
+  }
+  return body.join("\n");
+}
+
+test("a manual release run normalizes v0.1.0 and publishes against the normalized tag", async () => {
+  const text = await readFile(WORKFLOW, "utf8");
+  const script = workflowStep(text, "Resolve the version");
+  const dir = await mkdtemp(join(tmpdir(), "tfh-release-"));
+  for (const [event, env, want] of [
+    ["workflow_dispatch", { INPUT_VERSION: "v0.1.0" }, "0.1.0"],
+    ["workflow_dispatch", { INPUT_VERSION: "0.1.0" }, "0.1.0"],
+    ["push", { REF_NAME: "v2.3.4" }, "2.3.4"],
+  ]) {
+    const output = join(dir, `${event}-${want}-${Object.values(env)[0]}`);
+    await writeFile(output, "");
+    await run("bash", ["-c", script], { env: { ...process.env, EVENT_NAME: event, GITHUB_OUTPUT: output, ...env } });
+    assert.equal(await readFile(output, "utf8"), `version=${want}\n`);
+  }
+  await assert.rejects(run("bash", ["-c", script], { env: { ...process.env, EVENT_NAME: "workflow_dispatch", INPUT_VERSION: "main", GITHUB_OUTPUT: join(dir, "bad") } }));
+  const publishIf = text.split("\n").find((line) => /^ {4}if: /.test(line));
+  assert.equal(publishIf, "    if: github.event_name == 'push' || (!inputs.dry_run && github.ref == format('refs/tags/v{0}', needs.bundle.outputs.version))");
 });
