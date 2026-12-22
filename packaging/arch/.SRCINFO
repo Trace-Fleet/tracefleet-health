@@ -1,0 +1,21 @@
+pkgbase = tracefleet-health-bin
+	pkgdesc = Provider health for AI agent fleets: OTLP collector, CLI, Fleet Health app and Omarchy bar widget
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/Trace-Fleet/tracefleet-health
+	install = tracefleet-health-bin.install
+	arch = x86_64
+	license = MIT
+	depends = nodejs>=26
+	depends = qt6-base
+	depends = qt6-declarative
+	provides = tracefleet-health
+	conflicts = tracefleet-health
+	noextract = tracefleet-health-0.1.0-linux-x86_64.tar.gz
+	options = !debug
+	source = https://github.com/Trace-Fleet/tracefleet-health/releases/download/v0.1.0/tracefleet-health-0.1.0-linux-x86_64.tar.gz
+	source = SHA256SUMS-0.1.0::https://github.com/Trace-Fleet/tracefleet-health/releases/download/v0.1.0/SHA256SUMS
+	sha256sums = SKIP
+	sha256sums = SKIP
+
+pkgname = tracefleet-health-bin

@@ -1,0 +1,13 @@
+[Unit]
+Description=tracefleet-health OTLP collector on 127.0.0.1:4318
+
+[Service]
+Type=simple
+WorkingDirectory=/usr/lib/tracefleet-health
+ExecStart=/usr/bin/node /usr/lib/tracefleet-health/node_modules/@tracefleet-health/collector/src/main.js
+Environment=TRACEFLEET_HEALTH_PORT=4318
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
