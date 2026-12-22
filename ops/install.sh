@@ -968,7 +968,7 @@ with tarfile.open(archive, "r:gz") as tar:
         path = pathlib.PurePosixPath(member.name)
         if path.is_absolute() or ".." in path.parts or path.parts[:1] != (top,) or not (member.isfile() or member.isdir()):
             raise SystemExit(f"refusing unsafe archive entry {member.name!r}; nothing was installed")
-    tar.extractall(dest, members=members, filter="data")
+    tar.extractall(dest, members=members, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
 ' "$BUNDLE" "$WORK/bundle" "$top" || exit 1
   EXTRACTED="$WORK/bundle/$top"
   if [[ "$(jq -r '.name' "$EXTRACTED/manifest.json" 2>/dev/null)" != tracefleet-health || ! -f "$EXTRACTED/ops/install.sh" ]]; then
