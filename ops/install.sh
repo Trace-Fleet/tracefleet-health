@@ -213,7 +213,8 @@ systemd_arg() {
 }
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+STAGE=""
+trap 'rm -rf "$WORK"; [[ -z "$STAGE" ]] || rm -rf "$STAGE"' EXIT
 
 launcher() {
   if [[ "$TREE" == bundle ]]; then
@@ -747,8 +748,13 @@ install_desktop() {
   sync_copy "$FLEET_LICENSE" 644 "$APP_LICENSE_SRC"
 }
 
+bundle_dir_is_ours() {
+  [[ -d "$1" && ! -L "$1" && -f "$1/manifest.json" && ! -L "$1/manifest.json" ]] || return 1
+  [[ "$(jq -r '.name' "$1/manifest.json" 2>/dev/null)" == tracefleet-health ]]
+}
+
 preflight_runtime() {
-  if [[ -L "$RUNTIME" ]] || [[ -e "$RUNTIME" && ! -f "$RUNTIME/manifest.json" ]]; then
+  if [[ -e "$RUNTIME" || -L "$RUNTIME" ]] && ! bundle_dir_is_ours "$RUNTIME"; then
     echo "$RUNTIME exists and is not an installed tracefleet-health bundle; move it away and run again" >&2
     exit 1
   fi
@@ -766,22 +772,22 @@ sync_runtime() {
     echo "would install bundle $BUNDLE_VERSION to $RUNTIME (now: $(jq -r '.version' "$RUNTIME/manifest.json" 2>/dev/null || echo absent))"
     return
   fi
-  local next="$RUNTIME.new"
-  rm -rf "$next"
   mkdir -p "$(dirname "$RUNTIME")"
-  cp -R "$REPO" "$next"
-  chmod -R u=rwX,go=rX "$next"
-  rm -rf "$RUNTIME"
-  mv "$next" "$RUNTIME"
+  STAGE="$(mktemp -d "$RUNTIME.new.XXXXXX")"
+  cp -R "$REPO/." "$STAGE"
+  chmod -R u=rwX,go=rX "$STAGE"
+  if [[ -e "$RUNTIME" || -L "$RUNTIME" ]]; then
+    bundle_dir_is_ours "$RUNTIME" || { echo "$RUNTIME changed during install; nothing was replaced" >&2; exit 1; }
+    rm -rf "$RUNTIME"
+  fi
+  mv "$STAGE" "$RUNTIME"
+  STAGE=""
   CHANGED+=("$RUNTIME")
   echo "installed bundle $BUNDLE_VERSION to $RUNTIME"
 }
 
 remove_runtime() {
-  if [[ -e "$RUNTIME.new" ]] && ! $DRY_RUN; then
-    rm -rf "$RUNTIME.new"
-  fi
-  if [[ ! -e "$RUNTIME" ]]; then
+  if [[ ! -e "$RUNTIME" && ! -L "$RUNTIME" ]]; then
     echo "absent $RUNTIME"
   elif $DRY_RUN; then
     echo "would remove $RUNTIME"
@@ -895,7 +901,7 @@ uninstall() {
   fi
   remove_path "$AGY_ENV"
   gemini_uninstall
-  if [[ -L "$RUNTIME" ]] || [[ -e "$RUNTIME" && ! -f "$RUNTIME/manifest.json" ]]; then
+  if [[ -e "$RUNTIME" || -L "$RUNTIME" ]] && ! bundle_dir_is_ours "$RUNTIME"; then
     echo "skipped $RUNTIME: not an installed tracefleet-health bundle"
   else
     remove_runtime
@@ -908,10 +914,20 @@ fetch_release() {
   local version="$RELEASE" landed name
   command -v curl >/dev/null || { echo "curl is required to download a release" >&2; exit 1; }
   if [[ "$version" == latest ]]; then
-    landed="$(curl -fsSLI --proto-redir '=https' -o /dev/null -w '%{url_effective}' "$RELEASES/latest" 2>/dev/null)" || landed=""
+    local code
+    if ! landed="$(curl -sSLI --proto-redir '=https' -o /dev/null -w '%{http_code} %{url_effective}' "$RELEASES/latest" 2>"$WORK/curl.err")"; then
+      echo "cannot reach $RELEASES/latest: $(tr '\n' ' ' <"$WORK/curl.err")" >&2
+      exit 1
+    fi
+    code="${landed%% *}"
+    landed="${landed#* }"
     version="${landed##*/releases/tag/}"
-    if [[ -z "$landed" || "$version" == "$landed" ]]; then
+    if [[ "$code" == 404 || ( "$code" == 2?? && "$version" == "$landed" ) ]]; then
       echo "no published release found at $RELEASES/latest; clone the repository and run ops/install.sh from the checkout instead" >&2
+      exit 1
+    fi
+    if [[ "$code" != 2?? ]]; then
+      echo "cannot check $RELEASES/latest: HTTP $code" >&2
       exit 1
     fi
   fi
@@ -954,9 +970,15 @@ verify_bundle() {
 
 extract_bundle() {
   local top
+  local machine
+  machine="$(uname -m)"
   top="$(basename -- "$BUNDLE" .tar.gz)"
   if [[ ! "$top" =~ ^tracefleet-health-[0-9]+\.[0-9]+\.[0-9]+-linux-[a-z0-9_]+$ ]]; then
     echo "$BUNDLE is not named tracefleet-health-<version>-linux-<arch>.tar.gz" >&2
+    exit 1
+  fi
+  if [[ "${top##*-linux-}" != "$machine" ]]; then
+    echo "$BUNDLE is built for ${top##*-linux-}, not this $machine machine; nothing was installed" >&2
     exit 1
   fi
   mkdir -p "$WORK/bundle"
@@ -976,9 +998,14 @@ with tarfile.open(archive, "r:gz") as tar:
     echo "$BUNDLE is not a tracefleet-health release bundle; nothing was installed" >&2
     exit 1
   fi
+  if [[ "$(jq -r '.arch' "$EXTRACTED/manifest.json")" != "$machine" ]]; then
+    echo "$BUNDLE has a manifest for $(jq -r '.arch' "$EXTRACTED/manifest.json"), not this $machine machine; nothing was installed" >&2
+    exit 1
+  fi
 }
 
 install_bundle() {
+  command -v jq >/dev/null || { echo "jq is required to install a release bundle; install it and run again" >&2; exit 1; }
   require_tomllib
   if [[ -n "$RELEASE" ]]; then
     fetch_release

@@ -1432,7 +1432,7 @@ test("piped into bash with no checkout, the installer fetches the latest release
   const { home, bin, env } = await sandbox();
   await writeFile(
     join(bin, "curl"),
-    `#!/bin/sh\necho "curl $*" >> ${home}/curl.log\nprintf '%s' 'https://github.com/Trace-Fleet/tracefleet-health/releases'\n`,
+    `#!/bin/sh\necho "curl $*" >> ${home}/curl.log\nprintf '%s' '200 https://github.com/Trace-Fleet/tracefleet-health/releases'\n`,
     { mode: 0o755 },
   );
   const piped = new Promise((resolve) => {
@@ -1494,7 +1494,7 @@ test("installing a newer bundle replaces the runtime and restarts the collector 
 
 test("a downloaded install.sh outside a checkout goes to the release path instead of a broken clone install", async () => {
   const { home, bin, env } = await sandbox();
-  await writeFile(join(bin, "curl"), "#!/bin/sh\nprintf '%s' 'https://github.com/Trace-Fleet/tracefleet-health/releases'\n", { mode: 0o755 });
+  await writeFile(join(bin, "curl"), "#!/bin/sh\nprintf '%s' '200 https://github.com/Trace-Fleet/tracefleet-health/releases'\n", { mode: 0o755 });
   const downloads = join(home, "Downloads");
   await mkdir(downloads);
   await writeFile(join(downloads, "install.sh"), await readFile(SCRIPT));
@@ -1505,4 +1505,128 @@ test("a downloaded install.sh outside a checkout goes to the release path instea
     return true;
   });
   await nothingInstalled(home);
+});
+
+async function bundleInstalled(home) {
+  return exists(join(home, ".local/bin/tracefleet-health"));
+}
+
+test("a runtime folder whose manifest is not ours, or is a symlink, is never replaced or removed", async () => {
+  const { tarball, sums } = await releaseBundle();
+  const ours = await mkdtemp(join(tmpdir(), "tfh-real-manifest-"));
+  await writeFile(join(ours, "manifest.json"), '{"name":"tracefleet-health","version":"0.0.9"}');
+  const shapes = {
+    "another app's manifest": async (runtime) => writeFile(join(runtime, "manifest.json"), '{"name":"some-other-app"}'),
+    "a manifest that is not JSON": async (runtime) => writeFile(join(runtime, "manifest.json"), "not json"),
+    "a symlinked manifest": async (runtime) => run("ln", ["-s", join(ours, "manifest.json"), join(runtime, "manifest.json")]),
+  };
+  for (const [shape, plant] of Object.entries(shapes)) {
+    const { home, install } = await sandbox();
+    const runtime = join(home, ".local/share/tracefleet-health");
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, "notes.txt"), "mine");
+    await plant(runtime);
+    await assert.rejects(install("--bundle", tarball, "--checksums", sums), (error) => {
+      assert.equal(error.code, 1, shape);
+      assert.match(error.stderr, /is not an installed tracefleet-health bundle; move it away/, shape);
+      return true;
+    });
+    assert.equal(await bundleInstalled(home), false, shape);
+    const { stdout } = await install("--uninstall");
+    assert.match(stdout, /^skipped .*tracefleet-health: not an installed tracefleet-health bundle$/m, shape);
+    assert.equal(await readFile(join(runtime, "notes.txt"), "utf8"), "mine", shape);
+  }
+});
+
+test("a symlink at the runtime path is never followed or removed", async () => {
+  const { home, install } = await sandbox();
+  const { tarball, sums } = await releaseBundle();
+  const elsewhere = await mkdtemp(join(tmpdir(), "tfh-elsewhere-"));
+  await writeFile(join(elsewhere, "manifest.json"), '{"name":"tracefleet-health"}');
+  await mkdir(join(home, ".local/share"), { recursive: true });
+  await run("ln", ["-s", elsewhere, join(home, ".local/share/tracefleet-health")]);
+  await assert.rejects(install("--bundle", tarball, "--checksums", sums), /is not an installed tracefleet-health bundle/);
+  await install("--uninstall");
+  assert.equal(await readlink(join(home, ".local/share/tracefleet-health")), elsewhere);
+  assert.equal(await exists(join(elsewhere, "manifest.json")), true);
+});
+
+test("install stages in a fresh folder and never touches a tracefleet-health.new that is already there", async () => {
+  const { home, install } = await sandbox();
+  const { tarball, sums } = await releaseBundle();
+  const share = join(home, ".local/share");
+  const stray = join(share, "tracefleet-health.new");
+  await mkdir(stray, { recursive: true });
+  await writeFile(join(stray, "keep.txt"), "mine");
+  await install("--bundle", tarball, "--checksums", sums);
+  await install("--uninstall");
+  assert.equal(await readFile(join(stray, "keep.txt"), "utf8"), "mine");
+  const { stdout } = await run("ls", ["-A", share]);
+  assert.deepEqual(stdout.trim().split("\n").filter((name) => name.startsWith("tracefleet-health")), ["tracefleet-health.new"]);
+});
+
+test("a bundle built for another machine is refused by its file name or its manifest before anything is written", async () => {
+  const { home, install } = await sandbox();
+  const { fleet } = await releaseBundle();
+  const machine = (await run("uname", ["-m"])).stdout.trim();
+  const other = machine === "aarch64" ? "x86_64" : "aarch64";
+  const out = await mkdtemp(join(tmpdir(), "tfh-bundle-arch-"));
+  await run("bash", [BUILD_BUNDLE, "--version", "0.1.0", "--arch", other, "--out-dir", out, "--fleet-health-bin", fleet]);
+  await assert.rejects(install("--bundle", join(out, `tracefleet-health-0.1.0-linux-${other}.tar.gz`), "--checksums", join(out, "SHA256SUMS")), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, new RegExp(`is built for ${other}, not this ${machine} machine; nothing was installed`));
+    return true;
+  });
+  const top = `tracefleet-health-9.9.9-linux-${machine}`;
+  const crafted = await craftedBundle([
+    { name: `${top}/manifest.json`, text: JSON.stringify({ name: "tracefleet-health", version: "9.9.9", arch: other, node: "26.15.0" }) },
+    { name: `${top}/ops/install.sh`, text: "touch \"$HOME/embedded-installer-ran\"" },
+  ]);
+  const renamed = join(crafted.dir, `${top}.tar.gz`);
+  if (renamed !== crafted.tarball) await run("mv", [crafted.tarball, renamed]);
+  await writeFile(crafted.sums, (await readFile(crafted.sums, "utf8")).replace("tracefleet-health-9.9.9-linux-x86_64.tar.gz", `${top}.tar.gz`));
+  await assert.rejects(install("--bundle", renamed, "--checksums", crafted.sums), new RegExp(`has a manifest for ${other}, not this ${machine} machine; nothing was installed`));
+  assert.equal(await exists(join(home, "embedded-installer-ran")), false);
+  await nothingInstalled(home);
+});
+
+test("a bundle install without jq says jq is required", async () => {
+  const { home, bin, env } = await sandbox();
+  const { tarball, sums } = await releaseBundle();
+  const tools = join(home, "tools-no-jq");
+  await mkdir(tools);
+  for (const name of ["bash", "dirname", "mktemp", "rm", "python3", "cat", "cp", "mkdir", "basename"]) {
+    await run("ln", ["-s", (await run("sh", ["-c", `command -v ${name}`])).stdout.trim(), join(tools, name)]);
+  }
+  await assert.rejects(run(join(tools, "bash"), [SCRIPT, "--bundle", tarball, "--checksums", sums], { env: { ...env, PATH: `${bin}:${tools}` } }), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /^jq is required to install a release bundle; install it and run again$/m);
+    return true;
+  });
+  await nothingInstalled(home);
+});
+
+test("the latest-release lookup tells a missing release apart from a network failure", async () => {
+  const cases = [
+    ["404 https://github.com/Trace-Fleet/tracefleet-health/releases/latest", 0, /^no published release found at /m],
+    ["503 https://github.com/Trace-Fleet/tracefleet-health/releases/latest", 0, /^cannot check .*\/releases\/latest: HTTP 503$/m],
+    ["", 6, /^cannot reach .*\/releases\/latest: curl: \(6\) Could not resolve host: github\.com/m],
+    ["", 60, /^cannot reach .*\/releases\/latest: curl: \(60\) SSL certificate problem/m],
+  ];
+  const errors = { 6: "curl: (6) Could not resolve host: github.com", 60: "curl: (60) SSL certificate problem: unable to get local issuer certificate" };
+  for (const [printed, exit, message] of cases) {
+    const { home, bin, env } = await sandbox();
+    await writeFile(
+      join(bin, "curl"),
+      `#!/bin/sh\nprintf '%s' '${printed}'\n${exit ? `echo '${errors[exit]}' >&2\nexit ${exit}\n` : ""}`,
+      { mode: 0o755 },
+    );
+    await assert.rejects(run("bash", [SCRIPT, "--from-release"], { env }), (error) => {
+      assert.equal(error.code, 1, printed || String(exit));
+      assert.match(error.stderr, message);
+      if (exit || printed.startsWith("503")) assert.doesNotMatch(error.stderr, /no published release/);
+      return true;
+    });
+    await nothingInstalled(home);
+  }
 });

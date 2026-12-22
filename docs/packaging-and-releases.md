@@ -43,6 +43,7 @@ Without `--checksums`, the installer looks for `SHA256SUMS` next to the tarball.
 2. The tarball's SHA-256 matches that line. On a mismatch the installer prints `SHA-256 mismatch for <file>: expected <hash>, got <hash>; nothing was installed` and stops.
 3. Every archive entry is a plain file or folder inside `tracefleet-health-<version>-linux-<arch>/`. An absolute path, a `..` part, a symlink, a hard link, or a device stops the install with `refusing unsafe archive entry`.
 4. The bundle has a `manifest.json` named `tracefleet-health` and its own `ops/install.sh`.
+5. The machine name in the file name and the `arch` in `manifest.json` both match `uname -m`. A bundle for another machine stops with `is built for <arch>, not this <machine> machine`.
 
 The bundle is unpacked into a temporary folder that is deleted when the installer exits. Then the bundle's own `ops/install.sh` runs, so the installer always matches the bundle.
 
@@ -75,7 +76,7 @@ Run the uninstall from a clone, from the installed bundle, or through `curl`:
 curl -fsSL https://raw.githubusercontent.com/Trace-Fleet/tracefleet-health/main/ops/install.sh | bash -s -- --uninstall
 ```
 
-The uninstall removes everything in [Getting started](getting-started.md#remove-it) and also `~/.local/share/tracefleet-health/`. A folder at that path without a bundle `manifest.json` is not yours to lose, so the installer reports `skipped` and leaves it. Add `--dry-run` to see each `would remove` line first.
+The uninstall removes everything in [Getting started](getting-started.md#remove-it) and also `~/.local/share/tracefleet-health/`. The installer treats that folder as its own only when the folder is a real directory, and its `manifest.json` is a regular file, not a symlink, with `"name": "tracefleet-health"`. Any other folder at that path may hold someone else's files. For such a folder, an install stops before it writes anything, and an uninstall reports `skipped` and leaves the folder alone. A new bundle is copied into a fresh `tracefleet-health.new.XXXXXX` folder first, so an existing `tracefleet-health.new` is never touched. Add `--dry-run` to see each `would remove` line first.
 
 ## The bundle
 
@@ -133,7 +134,7 @@ Two builds of one commit give the same bytes. The script sorts entries by name, 
 | `/usr/share/tracefleet-health/omarchy-plugin/tracefleet.health/` | The bar widget. |
 | `/usr/share/licenses/tracefleet-health-bin/` | `LICENSE` and `LICENSE.fleet-health`. |
 
-The package depends on `nodejs>=26`, `qt6-base`, and `qt6-declarative`. No release exists yet, so makepkg cannot download a source. To build from a bundle you made yourself, put the bundle and its checksums next to the `PKGBUILD`:
+The package depends on `nodejs>=26`, `qt6-base`, `qt6-declarative`, and `qt6-svg`. The app loads its window icon and the provider icons from SVG files, and Qt needs the `qt6-svg` plugins to read them. No release exists yet, so makepkg cannot download a source. To build from a bundle you made yourself, put the bundle and its checksums next to the `PKGBUILD`:
 
 ```sh
 cp packaging/arch/PKGBUILD packaging/arch/tracefleet-health-bin.install /tmp/pkg/
