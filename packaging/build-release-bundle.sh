@@ -41,8 +41,8 @@ done
 
 NODE_VERSION="$(sed -n 's/^node = "\([0-9.]*\)"$/\1/p' "$ROOT/mise.toml")"
 [[ "$NODE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "cannot read the pinned node version from $ROOT/mise.toml"
-COMMIT="$(git -C "$ROOT" rev-parse HEAD)"
-EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct)}"
+COMMIT="$(git -C "$ROOT" rev-parse HEAD)" || die "cannot read the git commit of $ROOT; run this from a git checkout git can read"
+EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct)}" || die "cannot read the git commit time of $ROOT; set SOURCE_DATE_EPOCH or fix git"
 [[ "$EPOCH" =~ ^[0-9]+$ ]] || die "SOURCE_DATE_EPOCH must be whole seconds (got '${EPOCH}')"
 
 if [[ -z "$FLEET_BIN" ]]; then

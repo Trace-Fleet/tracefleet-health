@@ -48,9 +48,12 @@ async function extract(tarball) {
   return join(dir, TOP);
 }
 
-const bundle = build();
+const gitReady = await run("git", ["-C", REPO, "rev-parse", "HEAD"]).then(() => true, () => false);
+const needsGit = { skip: !gitReady && "git cannot read this checkout, so no bundle can be built here" };
+const bundle = gitReady ? build() : Promise.reject(new Error("git cannot read this checkout"));
+bundle.catch(() => {});
 
-test("the bundle holds the app, runtime, unit, desktop files, plugin, installer and manifest under one folder", async () => {
+test("the bundle holds the app, runtime, unit, desktop files, plugin, installer and manifest under one folder", needsGit, async () => {
   const { tarball, stdout } = await bundle;
   assert.match(stdout, new RegExp(`^built .*/${TOP}\\.tar\\.gz$`, "m"));
   const names = (await members(tarball)).map((m) => m.name);
@@ -84,7 +87,7 @@ test("the bundle holds the app, runtime, unit, desktop files, plugin, installer 
   }
 });
 
-test("entries are plain files and folders owned by root, dated SOURCE_DATE_EPOCH, executable only where meant", async () => {
+test("entries are plain files and folders owned by root, dated SOURCE_DATE_EPOCH, executable only where meant", needsGit, async () => {
   const list = await members((await bundle).tarball);
   const executable = new Set([`${TOP}/bin/fleet-health`, `${TOP}/ops/install.sh`]);
   for (const m of list) {
@@ -95,7 +98,7 @@ test("entries are plain files and folders owned by root, dated SOURCE_DATE_EPOCH
   }
 });
 
-test("the manifest names the version, arch, pinned node, commit and build date", async () => {
+test("the manifest names the version, arch, pinned node, commit and build date", needsGit, async () => {
   const root = await extract((await bundle).tarball);
   const manifest = JSON.parse(await readFile(join(root, "manifest.json"), "utf8"));
   const node = (await readFile(join(REPO, "mise.toml"), "utf8")).match(/^node = "([\d.]+)"$/m)[1];
@@ -103,7 +106,7 @@ test("the manifest names the version, arch, pinned node, commit and build date",
   assert.deepEqual(manifest, { name: "tracefleet-health", version: "1.2.3", arch: "x86_64", node, commit: commit.trim(), sourceDateEpoch: EPOCH });
 });
 
-test("SHA256SUMS has one line for the tarball and sha256sum --check accepts it", async () => {
+test("SHA256SUMS has one line for the tarball and sha256sum --check accepts it", needsGit, async () => {
   const { out, sums, tarball } = await bundle;
   const text = await readFile(sums, "utf8");
   const { stdout: digest } = await run("sha256sum", [tarball]);
@@ -112,7 +115,7 @@ test("SHA256SUMS has one line for the tarball and sha256sum --check accepts it",
   assert.equal(stdout, `${TOP}.tar.gz: OK\n`);
 });
 
-test("two builds of the same commit are byte-identical, and the date changes the bytes", async () => {
+test("two builds of the same commit are byte-identical, and the date changes the bytes", needsGit, async () => {
   const first = await bundle;
   const second = await build();
   assert.deepEqual(await readFile(second.tarball), await readFile(first.tarball));
@@ -120,7 +123,7 @@ test("two builds of the same commit are byte-identical, and the date changes the
   assert.notDeepEqual(await readFile(later.tarball), await readFile(first.tarball));
 });
 
-test("the CLI and collector in an extracted bundle load without a checkout or pnpm install", async () => {
+test("the CLI and collector in an extracted bundle load without a checkout or pnpm install", needsGit, async () => {
   const root = await extract((await bundle).tarball);
   const home = await mkdtemp(join(tmpdir(), "tfh-pack-home-"));
   const env = { ...process.env, HOME: home, XDG_STATE_HOME: join(home, "state") };
@@ -133,7 +136,7 @@ test("the CLI and collector in an extracted bundle load without a checkout or pn
   await readFile(join(root, "lib", execStart[1]));
 });
 
-test("bad arguments and a missing binary stop the build before anything is written", async () => {
+test("bad arguments and a missing binary stop the build before anything is written", needsGit, async () => {
   const { dir } = await fakeFleetHealth();
   const out = join(dir, "out");
   const cases = [
@@ -159,7 +162,7 @@ test("bad arguments and a missing binary stop the build before anything is writt
   await assert.rejects(readFile(join(out, "SHA256SUMS")));
 });
 
-test("dist/ is ignored by Git so release output is never committed", async () => {
+test("dist/ is ignored by Git so release output is never committed", needsGit, async () => {
   const { stdout } = await run("git", ["-C", REPO, "check-ignore", "dist/x.tar.gz", "dist/SHA256SUMS"]);
   assert.equal(stdout, "dist/x.tar.gz\ndist/SHA256SUMS\n");
 });
@@ -196,9 +199,12 @@ test("the PKGBUILD parses, pulls the release tarball and its SHA256SUMS, and ins
   }
 });
 
-const makepkg = await run("sh", ["-c", "command -v makepkg"]).then(() => true, () => false);
+const makepkgMissing = await run("sh", ["-c", "command -v makepkg"]).then(
+  () => (process.getuid?.() === 0 ? "makepkg refuses to run as root" : false),
+  () => "makepkg is not installed",
+);
 
-test("the checked-in .SRCINFO matches makepkg --printsrcinfo", { skip: !makepkg && "makepkg is not installed" }, async () => {
+test("the checked-in .SRCINFO matches makepkg --printsrcinfo", { skip: makepkgMissing }, async () => {
   const { stdout } = await run("makepkg", ["--printsrcinfo"], { cwd: ARCH_DIR });
   assert.equal(await readFile(join(ARCH_DIR, ".SRCINFO"), "utf8"), stdout);
 });
@@ -214,7 +220,7 @@ async function makepkgFrom(tarball, sums, version) {
   return { dir, env, build: () => run("makepkg", ["-f", "--nodeps", "--noconfirm"], { cwd: dir, env }) };
 }
 
-test("makepkg builds the package from a bundle and lays it out at the Arch paths", { skip: !makepkg && "makepkg is not installed" }, async () => {
+test("makepkg builds the package from a bundle and lays it out at the Arch paths", { skip: makepkgMissing || needsGit.skip }, async () => {
   const { tarball, sums } = await bundle;
   const { dir, build } = await makepkgFrom(tarball, await readFile(sums, "utf8"), "1.2.3");
   await build();
@@ -246,7 +252,7 @@ test("makepkg builds the package from a bundle and lays it out at the Arch paths
   assert.equal(JSON.parse(status).state, "notReporting");
 });
 
-test("makepkg refuses a bundle whose SHA256SUMS does not match", { skip: !makepkg && "makepkg is not installed" }, async () => {
+test("makepkg refuses a bundle whose SHA256SUMS does not match", { skip: makepkgMissing || needsGit.skip }, async () => {
   const { tarball } = await bundle;
   const { dir, build } = await makepkgFrom(tarball, `${"0".repeat(64)}  ${TOP}.tar.gz\n`, "1.2.3");
   await assert.rejects(build());
@@ -309,7 +315,7 @@ test("a manual release run normalizes v0.1.0 and publishes against the normalize
   assert.equal(publishIf, "    if: github.event_name == 'push' || (!inputs.dry_run && github.ref == format('refs/tags/v{0}', needs.bundle.outputs.version))");
 });
 
-test("a git that cannot list tracked files stops the build instead of shipping an empty bundle", async () => {
+test("a git that cannot list tracked files stops the build instead of shipping an empty bundle", needsGit, async () => {
   const { dir, bin } = await fakeFleetHealth();
   const stubs = join(dir, "stubs");
   await mkdir(stubs);
@@ -325,4 +331,14 @@ test("a git that cannot list tracked files stops the build instead of shipping a
     },
   );
   await assert.rejects(readFile(join(out, "SHA256SUMS")));
+});
+
+test("the pacman install message points at --telemetry-only, never at a full user-local install", async () => {
+  const { stdout } = await run("bash", ["-c", 'source "$1"; post_install', "_", join(ARCH_DIR, "tracefleet-health-bin.install")]);
+  const commands = stdout.split("\n").map((line) => line.trim()).filter((line) => line.includes("ops/install.sh"));
+  assert.deepEqual(commands, ["curl -fsSL https://raw.githubusercontent.com/Trace-Fleet/tracefleet-health/main/ops/install.sh | bash -s -- --telemetry-only"]);
+  const docs = await readFile(join(REPO, "docs/packaging-and-releases.md"), "utf8");
+  const arch = docs.slice(docs.indexOf("## Arch package"), docs.indexOf("## The release workflow"));
+  assert.match(arch, /bash -s -- --telemetry-only/);
+  assert.doesNotMatch(arch, /run `ops\/install\.sh` from a clone or a bundle/);
 });
