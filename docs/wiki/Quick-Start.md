@@ -2,7 +2,7 @@
 
 By the end of this page you have a health dot on the Omarchy bar, real data from one agent call, and the Fleet Health window open.
 
-You need Omarchy, [mise](https://mise.jdx.dev/), `jq`, Python 3.11 or later, and a clone of this repository. The Fleet Health window also needs `cmake` and Qt 6. [Getting started](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/getting-started.md) lists every file the installer changes.
+You need Omarchy, [mise](https://mise.jdx.dev/), `jq`, Python 3.11 or later, and a clone of this repository. The Fleet Health window also needs `cmake` and Qt 6 when you install from a clone. [Getting started](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/getting-started.md) lists every file the installer changes.
 
 ## 1. Install
 
@@ -13,6 +13,8 @@ Run the installer from the repository folder:
 ```
 
 To preview the changes first, add `--dry-run`. Keep the repository folder afterwards, because the installed command runs from it.
+
+To install a prebuilt release bundle without a clone, run `curl -fsSL https://raw.githubusercontent.com/Trace-Fleet/tracefleet-health/main/ops/install.sh | bash`. The installer checks the bundle's SHA-256 before it unpacks anything. No release has been published yet, so this command reports that and stops for now. See [Packaging and releases](https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/packaging-and-releases.md).
 
 If the output says `skipped Fleet Health app: build failed`, the rest is still installed. Install `cmake` and Qt 6, then run the installer again to get the window.
 

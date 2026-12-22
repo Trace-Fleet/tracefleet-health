@@ -1,0 +1,46 @@
+# Maintainer: Trace Fleet <https://github.com/Trace-Fleet>
+
+pkgname=tracefleet-health-bin
+_name=tracefleet-health
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Provider health for AI agent fleets: OTLP collector, CLI, Fleet Health app and Omarchy bar widget"
+arch=('x86_64')
+url="https://github.com/Trace-Fleet/tracefleet-health"
+license=('MIT')
+depends=('nodejs>=26.15.0' 'qt6-base' 'qt6-declarative' 'qt6-svg')
+provides=("$_name")
+conflicts=("$_name")
+options=('!debug')
+install="$pkgname.install"
+_tarball="tracefleet-health-${pkgver}-linux-${CARCH}.tar.gz"
+source=("https://github.com/Trace-Fleet/tracefleet-health/releases/download/v${pkgver}/${_tarball}"
+        "SHA256SUMS-${pkgver}::https://github.com/Trace-Fleet/tracefleet-health/releases/download/v${pkgver}/SHA256SUMS")
+noextract=("$_tarball")
+sha256sums=('SKIP'
+            'SKIP')
+
+prepare() {
+  sha256sum --check --strict --ignore-missing "SHA256SUMS-${pkgver}" | grep -qx "${_tarball}: OK"
+  bsdtar -xf "$_tarball"
+}
+
+package() {
+  cd "tracefleet-health-${pkgver}-linux-${CARCH}"
+
+  install -d "$pkgdir/usr/lib/$_name"
+  cp -r --no-preserve=ownership lib/. "$pkgdir/usr/lib/$_name/"
+  install -d "$pkgdir/usr/bin"
+  printf '#!/bin/sh\nexec /usr/bin/node /usr/lib/%s/packages/health/src/main.js "$@"\n' "$_name" >"$pkgdir/usr/bin/$_name"
+  chmod 755 "$pkgdir/usr/bin/$_name"
+  install -Dm755 bin/fleet-health "$pkgdir/usr/bin/fleet-health"
+
+  install -Dm644 share/systemd/user/tracefleet-health-collector.service -t "$pkgdir/usr/lib/systemd/user/"
+  install -Dm644 share/applications/fleet-health.desktop -t "$pkgdir/usr/share/applications/"
+  install -Dm644 share/icons/hicolor/scalable/apps/fleet-health.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+  install -d "$pkgdir/usr/share/$_name/omarchy-plugin"
+  cp -r --no-preserve=ownership share/omarchy-plugin/tracefleet.health "$pkgdir/usr/share/$_name/omarchy-plugin/"
+
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 share/licenses/fleet-health/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE.fleet-health"
+}

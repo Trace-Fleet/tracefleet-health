@@ -22,6 +22,7 @@
 - [[codebase/preferred-provider]]
 - [[codebase/provider-card-states]]
 - [[codebase/provider-routing]]
+- [[codebase/release-bundle]]
 - [[codebase/replay-scrubber]]
 - [[codebase/repo-security-scan]]
 - [[codebase/session-list]]

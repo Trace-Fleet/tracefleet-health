@@ -1,0 +1,23 @@
+post_install() {
+  cat <<'MSG'
+==> Start the collector for your user:
+      systemctl --user enable --now tracefleet-health-collector.service
+==> Put the widget on the Omarchy top bar:
+      mkdir -p ~/.config/omarchy/plugins
+      ln -sfn /usr/share/tracefleet-health/omarchy-plugin/tracefleet.health ~/.config/omarchy/plugins/tracefleet.health
+      omarchy bar put tracefleet.health --section right
+==> Point your agents at the collector. This writes only their settings, not a second copy of the app:
+      curl -fsSL https://raw.githubusercontent.com/Trace-Fleet/tracefleet-health/main/ops/install.sh | bash -s -- --telemetry-only
+    See https://github.com/Trace-Fleet/tracefleet-health/blob/main/docs/packaging-and-releases.md
+MSG
+}
+
+post_upgrade() {
+  cat <<'MSG'
+==> Restart the collector so it runs the new version:
+      systemctl --user daemon-reload
+      systemctl --user try-restart tracefleet-health-collector.service
+==> Restart the Omarchy shell so the bar widget loads the new files:
+      omarchy-restart-shell
+MSG
+}

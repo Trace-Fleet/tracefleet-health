@@ -12,6 +12,8 @@ const REPO = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const AGENT_INGEST = "http://127.0.0.1:4320";
 const COLLECTOR_PORT = "4318";
 const run = promisify(execFile);
+const gitReady = await run("git", ["-C", REPO, "rev-parse", "HEAD"]).then(() => true, () => false);
+const needsGit = { skip: !gitReady && "git cannot read this checkout, so no release bundle can be built here" };
 
 async function modeAndText(path) {
   const handle = await open(path, "r");
@@ -39,7 +41,14 @@ async function sandbox() {
       `[ "$1 $2" = "plugin disable" ] && rm -f ${home}/enabled`,
       `exit 0`,
     ].join("\n"),
-    mise: `[ "$1" = exec ] && [ "$2" = -C ] && [ "$4" = -- ] || exit 9\nshift 4\nexec "$@"`,
+    mise: [
+      `[ "$1" = exec ] || exit 9`,
+      `shift`,
+      `case "$1" in -C) shift 2 ;; node@*) shift ;; *) exit 9 ;; esac`,
+      `[ "$1" = -- ] || exit 9`,
+      `shift`,
+      `exec "$@"`,
+    ].join("\n"),
     cmake: [
       `if [ "$1" = "--build" ]; then`,
       `  mkdir -p "$2"`,
@@ -315,6 +324,8 @@ test("the unit quotes paths with spaces so systemd keeps each argument whole", a
   const repo = join(home, "repo with space");
   await mkdir(join(repo, "ops"), { recursive: true });
   await mkdir(join(repo, "apps/omarchy-plugin/tracefleet.health"), { recursive: true });
+  await mkdir(join(repo, "packages/health/src"), { recursive: true });
+  await writeFile(join(repo, "packages/health/src/main.js"), "");
   await writeFile(join(repo, "ops/install.sh"), await readFile(SCRIPT, "utf8"));
   await run("bash", [join(repo, "ops/install.sh")], { env });
   const unit = await readFile(join(home, ".config/systemd/user/tracefleet-health-collector.service"), "utf8");
@@ -344,6 +355,8 @@ test("ExecStart doubles dollar signs so systemd does not expand them, and Workin
   const repo = join(home, "repo $HOME ${USER}");
   await mkdir(join(repo, "ops"), { recursive: true });
   await mkdir(join(repo, "apps/omarchy-plugin/tracefleet.health"), { recursive: true });
+  await mkdir(join(repo, "packages/health/src"), { recursive: true });
+  await writeFile(join(repo, "packages/health/src/main.js"), "");
   await writeFile(join(repo, "ops/install.sh"), await readFile(SCRIPT, "utf8"));
   await run("bash", [join(repo, "ops/install.sh")], { env });
   const unit = await readFile(join(home, ".config/systemd/user/tracefleet-health-collector.service"), "utf8");
@@ -1165,4 +1178,712 @@ trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4320/v1/traces", p
     environment: "dev",
     exporter: { "otlp-http": { endpoint: "http://127.0.0.1:4320/v1/logs", protocol: "binary" } },
   });
+});
+
+const BUILD_BUNDLE = join(REPO, "packaging/build-release-bundle.sh");
+const BUNDLE_NAME = "tracefleet-health-0.1.0-linux-x86_64";
+let bundleBuild;
+
+function releaseBundle() {
+  bundleBuild ??= (async () => {
+    const dir = await mkdtemp(join(tmpdir(), "tfh-bundle-"));
+    const fleet = join(dir, "fleet-health");
+    await writeFile(fleet, "#!/bin/sh\necho bundled fleet-health\n", { mode: 0o755 });
+    const out = join(dir, "out");
+    await run("bash", [BUILD_BUNDLE, "--version", "0.1.0", "--arch", "x86_64", "--out-dir", out, "--fleet-health-bin", fleet]);
+    return { out, tarball: join(out, `${BUNDLE_NAME}.tar.gz`), sums: join(out, "SHA256SUMS"), fleet };
+  })();
+  return bundleBuild;
+}
+
+async function bundleCopy() {
+  const { tarball, sums } = await releaseBundle();
+  const dir = await mkdtemp(join(tmpdir(), "tfh-bundle-copy-"));
+  await writeFile(join(dir, `${BUNDLE_NAME}.tar.gz`), await readFile(tarball));
+  await writeFile(join(dir, "SHA256SUMS"), await readFile(sums));
+  return { dir, tarball: join(dir, `${BUNDLE_NAME}.tar.gz`), sums: join(dir, "SHA256SUMS") };
+}
+
+async function exists(path) {
+  return lstat(path).then(() => true, () => false);
+}
+
+async function nothingInstalled(home) {
+  for (const path of [".local", ".config/systemd", ".config/omarchy"]) {
+    assert.equal(await exists(join(home, path)), false, path);
+  }
+}
+
+test("install from a verified release bundle runs from ~/.local/share without the checkout, and a second run changes nothing", needsGit, async () => {
+  const { home, bin, env, install, calls } = await sandbox();
+  const { tarball, sums } = await releaseBundle();
+  const runtime = join(home, ".local/share/tracefleet-health");
+
+  const first = await install("--bundle", tarball, "--checksums", sums);
+  assert.match(first.stdout, new RegExp(`^verified SHA-256 of ${BUNDLE_NAME}\\.tar\\.gz$`, "m"));
+  assert.match(first.stdout, new RegExp(`^installed bundle 0\\.1\\.0 to ${runtime}$`, "m"));
+  assert.equal(JSON.parse(await readFile(join(runtime, "manifest.json"), "utf8")).version, "0.1.0");
+
+  const launcher = join(home, ".local/bin/tracefleet-health");
+  assert.deepEqual(await modeAndText(launcher), {
+    mode: 0o755,
+    text: `#!/bin/sh\nexec ${bin}/mise exec node@26.15.0 -- node ${runtime}/lib/packages/health/src/main.js "$@"\n`,
+  });
+  const { stdout: status } = await run(launcher, ["status"], { env });
+  assert.equal(JSON.parse(status).state, "notReporting");
+
+  const unit = await readFile(join(home, ".config/systemd/user/tracefleet-health-collector.service"), "utf8");
+  assert.equal(unit.includes(REPO), false);
+  assert.ok(unit.split("\n").includes(`WorkingDirectory=${runtime}/lib`));
+  assert.ok(
+    unit
+      .split("\n")
+      .includes(`ExecStart="${bin}/mise" exec "node@26.15.0" -- node "${runtime}/lib/node_modules/@tracefleet-health/collector/src/main.js"`),
+  );
+  assert.equal(await readlink(join(home, ".config/omarchy/plugins/tracefleet.health")), `${runtime}/share/omarchy-plugin/tracefleet.health`);
+  assert.equal(await exists(join(runtime, "share/omarchy-plugin/tracefleet.health/BarWidget.qml")), true);
+  assert.deepEqual(await modeAndText(join(home, ".local/bin/fleet-health")), {
+    mode: 0o755,
+    text: "#!/bin/sh\necho bundled fleet-health\n",
+  });
+  for (const [installed, source] of [
+    [".local/share/applications/fleet-health.desktop", "apps/fleet-health/share/fleet-health.desktop"],
+    [".local/share/icons/hicolor/scalable/apps/fleet-health.svg", "apps/fleet-health/share/fleet-health.svg"],
+    [".local/share/licenses/fleet-health/LICENSE", "apps/fleet-health/LICENSE"],
+  ]) {
+    assert.equal(await readFile(join(home, installed), "utf8"), await readFile(join(REPO, source), "utf8"), installed);
+  }
+  assert.ok((await calls()).includes("systemctl --user restart tracefleet-health-collector.service"));
+
+  const second = await install("--bundle", tarball, "--checksums", sums);
+  assert.doesNotMatch(second.stdout, /^(updated|linked|restarted|installed bundle) /m);
+  assert.match(second.stdout, new RegExp(`^unchanged ${runtime}$`, "m"));
+
+  const fromRuntime = await run("bash", [join(runtime, "ops/install.sh")], { env, cwd: home });
+  assert.doesNotMatch(fromRuntime.stdout, /^(updated|linked|restarted|installed bundle) /m);
+});
+
+test("--bundle defaults to the SHA256SUMS next to the tarball", needsGit, async () => {
+  const { home, install } = await sandbox();
+  const { tarball } = await bundleCopy();
+  const { stdout } = await install("--bundle", tarball);
+  assert.match(stdout, /^verified SHA-256 of /m);
+  assert.equal(await exists(join(home, ".local/share/tracefleet-health/manifest.json")), true);
+});
+
+test("--dry-run with a bundle verifies it, shows the plan and writes nothing", needsGit, async () => {
+  const { home, install, calls } = await sandbox();
+  const { tarball, sums } = await releaseBundle();
+  const { stdout } = await install("--dry-run", "--bundle", tarball, "--checksums", sums);
+  assert.match(stdout, /^verified SHA-256 of /m);
+  assert.match(stdout, /^would install bundle 0\.1\.0 to .*\.local\/share\/tracefleet-health \(now: absent\)$/m);
+  assert.match(stdout, /^\+ExecStart=.*node@26\.15\.0/m);
+  assert.match(stdout, /would link .*tracefleet\.health -> .*\.local\/share\/tracefleet-health\/share\/omarchy-plugin\/tracefleet\.health/);
+  assert.match(stdout, /dry run: nothing was written$/m);
+  await nothingInstalled(home);
+  assert.deepEqual(await calls(), []);
+});
+
+test("uninstall removes everything a bundle install added, and --dry-run uninstall lists it first", needsGit, async () => {
+  const { home, install, calls } = await sandbox();
+  const { tarball, sums } = await releaseBundle();
+  await install("--bundle", tarball, "--checksums", sums);
+  const runtime = join(home, ".local/share/tracefleet-health");
+  const paths = [
+    runtime,
+    ".local/bin/tracefleet-health",
+    ".local/bin/fleet-health",
+    ".local/share/applications/fleet-health.desktop",
+    ".local/share/icons/hicolor/scalable/apps/fleet-health.svg",
+    ".local/share/licenses/fleet-health/LICENSE",
+    ".config/omarchy/plugins/tracefleet.health",
+  ].map((path) => (path.startsWith("/") ? path : join(home, path)));
+
+  const preview = await install("--uninstall", "--dry-run");
+  for (const path of paths) assert.match(preview.stdout, new RegExp(`^would remove ${path}$`, "m"));
+  for (const path of paths) assert.equal(await exists(path), true, path);
+
+  const callsBefore = (await calls()).length;
+  const { stdout } = await install("--uninstall");
+  for (const path of paths) {
+    assert.match(stdout, new RegExp(`^removed ${path}$`, "m"));
+    assert.equal(await exists(path), false, path);
+  }
+  assert.equal(await exists(join(home, ".config/systemd/user/tracefleet-health-collector.service")), false);
+  assert.ok((await calls()).slice(callsBefore).includes("systemctl --user disable --now tracefleet-health-collector.service"));
+
+  const again = await install("--uninstall");
+  assert.match(again.stdout, new RegExp(`^absent ${runtime}$`, "m"));
+});
+
+test("a tampered bundle or checksum is refused before anything is written", needsGit, async () => {
+  const { home, install } = await sandbox();
+  const wrongHash = await bundleCopy();
+  await writeFile(wrongHash.sums, `${"0".repeat(64)}  ${BUNDLE_NAME}.tar.gz\n`);
+  const changedBytes = await bundleCopy();
+  await writeFile(changedBytes.tarball, Buffer.concat([await readFile(changedBytes.tarball), Buffer.from([0])]));
+  for (const { tarball, sums } of [wrongHash, changedBytes]) {
+    await assert.rejects(install("--bundle", tarball, "--checksums", sums), (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, new RegExp(`^SHA-256 mismatch for ${BUNDLE_NAME}\\.tar\\.gz: expected [0-9a-f]{64}, got [0-9a-f]{64}; nothing was installed$`, "m"));
+      return true;
+    });
+  }
+  await nothingInstalled(home);
+});
+
+test("a checksums file without exactly one entry for the bundle is refused", needsGit, async () => {
+  const { home, install } = await sandbox();
+  const copy = await bundleCopy();
+  const line = (await readFile(copy.sums, "utf8")).trim();
+  for (const text of ["", `${line}\n${line}\n`, line.replace(BUNDLE_NAME, "something-else")]) {
+    await writeFile(copy.sums, text);
+    await assert.rejects(install("--bundle", copy.tarball, "--checksums", copy.sums), (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /has no single entry for .*; nothing was installed/);
+      return true;
+    });
+  }
+  await nothingInstalled(home);
+});
+
+async function craftedBundle(entries) {
+  const dir = await mkdtemp(join(tmpdir(), "tfh-crafted-"));
+  const tarball = join(dir, "tracefleet-health-9.9.9-linux-x86_64.tar.gz");
+  await run("python3", [
+    "-I",
+    "-c",
+    `
+import io, json, sys, tarfile
+entries = json.loads(sys.argv[2])
+with tarfile.open(sys.argv[1], "w:gz") as tar:
+    for entry in entries:
+        info = tarfile.TarInfo(entry["name"])
+        if entry.get("link"):
+            info.type = tarfile.SYMTYPE if entry["type"] == "symlink" else tarfile.LNKTYPE
+            info.linkname = entry["link"]
+            tar.addfile(info)
+        else:
+            data = entry.get("text", "x").encode()
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+`,
+    tarball,
+    JSON.stringify(entries),
+  ]);
+  const { stdout } = await run("sha256sum", [tarball]);
+  const sums = join(dir, "SHA256SUMS");
+  await writeFile(sums, `${stdout.split(" ")[0]}  tracefleet-health-9.9.9-linux-x86_64.tar.gz\n`);
+  return { dir, tarball, sums };
+}
+
+test("archive entries that escape the bundle, are links, or sit outside its folder are refused", async () => {
+  const top = "tracefleet-health-9.9.9-linux-x86_64";
+  const manifest = { name: `${top}/manifest.json`, text: '{"name":"tracefleet-health"}' };
+  const cases = [
+    { name: `${top}/../escaped`, text: "pwned" },
+    { name: "/tmp/tfh-absolute-escape", text: "pwned" },
+    { name: `${top}/ops/install.sh`, type: "symlink", link: "/bin/sh" },
+    { name: `${top}/lib/hard`, type: "hardlink", link: "/etc/passwd" },
+    { name: "elsewhere/file", text: "x" },
+  ];
+  for (const entry of cases) {
+    const { home, install } = await sandbox();
+    const { dir, tarball, sums } = await craftedBundle([manifest, entry]);
+    await assert.rejects(install("--bundle", tarball, "--checksums", sums), (error) => {
+      assert.equal(error.code, 1, entry.name);
+      assert.match(error.stderr, /^refusing unsafe archive entry .*; nothing was installed$/m, entry.name);
+      return true;
+    });
+    assert.equal(await exists(join(dir, "escaped")), false);
+    assert.equal(await exists("/tmp/tfh-absolute-escape"), false);
+    await nothingInstalled(home);
+  }
+});
+
+test("a verified archive that is not a tracefleet-health bundle is refused", async () => {
+  const { home, install } = await sandbox();
+  const { tarball, sums } = await craftedBundle([{ name: "tracefleet-health-9.9.9-linux-x86_64/README", text: "hi" }]);
+  await assert.rejects(install("--bundle", tarball, "--checksums", sums), /is not a tracefleet-health release bundle/);
+  await nothingInstalled(home);
+});
+
+test("--from-release downloads the tarball and SHA256SUMS for that version and installs it", needsGit, async () => {
+  const { home, env } = await sandbox();
+  const { tarball, sums } = await releaseBundle();
+  const releases = await mkdtemp(join(tmpdir(), "tfh-releases-"));
+  const arch = (await run("uname", ["-m"])).stdout.trim();
+  const name = `tracefleet-health-0.1.0-linux-${arch}.tar.gz`;
+  await mkdir(join(releases, "download/v0.1.0"), { recursive: true });
+  await writeFile(join(releases, "download/v0.1.0", name), await readFile(tarball));
+  await writeFile(join(releases, "download/v0.1.0/SHA256SUMS"), (await readFile(sums, "utf8")).replace(`${BUNDLE_NAME}.tar.gz`, name));
+  const withReleases = { ...env, TRACEFLEET_HEALTH_RELEASES_URL: `file://${releases}` };
+  const { stdout } = await run("bash", [SCRIPT, "--from-release", "v0.1.0"], { env: withReleases });
+  assert.match(stdout, new RegExp(`^downloading file://${releases}/download/v0\\.1\\.0/${name}$`, "m"));
+  assert.match(stdout, /^verified SHA-256 of /m);
+  assert.equal(await exists(join(home, ".local/share/tracefleet-health/manifest.json")), true);
+
+  await assert.rejects(run("bash", [SCRIPT, "--from-release", "0.2.0"], { env: withReleases }), (error) => {
+    assert.match(error.stderr, /^cannot download release v0\.2\.0 for /m);
+    return true;
+  });
+  await assert.rejects(run("bash", [SCRIPT, "--from-release", "main;rm"], { env: withReleases }), /release version must look like 1\.2\.3 or latest/);
+});
+
+test("piped into bash with no checkout, the installer fetches the latest release and says so when none is published", async () => {
+  const { home, bin, env } = await sandbox();
+  await writeFile(
+    join(bin, "curl"),
+    `#!/bin/sh\necho "curl $*" >> ${home}/curl.log\nprintf '%s' '200 https://github.com/Trace-Fleet/tracefleet-health/releases'\n`,
+    { mode: 0o755 },
+  );
+  const piped = new Promise((resolve) => {
+    const child = execFile("bash", [], { env, cwd: home }, (error, stdout, stderr) => resolve({ error, stdout, stderr }));
+    readFile(SCRIPT).then((script) => child.stdin.end(script));
+  });
+  const { error, stderr } = await piped;
+  assert.equal(error?.code, 1);
+  assert.match(stderr, /^no published release found at https:\/\/github\.com\/Trace-Fleet\/tracefleet-health\/releases\/latest; clone the repository/m);
+  assert.match(await readFile(join(home, "curl.log"), "utf8"), /releases\/latest$/m);
+  await nothingInstalled(home);
+});
+
+test("bundle flags that do not go together are a usage error", async () => {
+  const { install } = await sandbox();
+  for (const args of [
+    ["--uninstall", "--bundle", "x.tar.gz"],
+    ["--uninstall", "--from-release"],
+    ["--bundle", "x.tar.gz", "--from-release", "1.0.0"],
+    ["--checksums", "SHA256SUMS"],
+    ["--bundle"],
+    ["--bundle", ""],
+  ]) {
+    await assert.rejects(install(...args), (error) => {
+      assert.equal(error.code, 2, args.join(" "));
+      assert.match(error.stderr, /^usage: ops\/install\.sh /);
+      return true;
+    });
+  }
+});
+
+test("a bundle install leaves a foreign ~/.local/share/tracefleet-health alone and writes nothing", needsGit, async () => {
+  const { home, install } = await sandbox();
+  const { tarball, sums } = await releaseBundle();
+  const runtime = join(home, ".local/share/tracefleet-health");
+  await mkdir(runtime, { recursive: true });
+  await writeFile(join(runtime, "notes.txt"), "mine");
+  await assert.rejects(install("--bundle", tarball, "--checksums", sums), /is not an installed tracefleet-health bundle; move it away/);
+  assert.equal(await readFile(join(runtime, "notes.txt"), "utf8"), "mine");
+  assert.equal(await exists(join(home, ".local/bin/tracefleet-health")), false);
+  const { stdout } = await install("--uninstall");
+  assert.match(stdout, /^skipped .*tracefleet-health: not an installed tracefleet-health bundle$/m);
+  assert.equal(await readFile(join(runtime, "notes.txt"), "utf8"), "mine");
+});
+
+test("installing a newer bundle replaces the runtime and restarts the collector even when the unit is unchanged", needsGit, async () => {
+  const { home, install, calls } = await sandbox();
+  const { tarball, sums, fleet } = await releaseBundle();
+  await install("--bundle", tarball, "--checksums", sums);
+  const out = await mkdtemp(join(tmpdir(), "tfh-bundle-next-"));
+  await run("bash", [BUILD_BUNDLE, "--version", "0.1.1", "--arch", "x86_64", "--out-dir", out, "--fleet-health-bin", fleet]);
+  const before = (await calls()).length;
+  const { stdout } = await install("--bundle", join(out, "tracefleet-health-0.1.1-linux-x86_64.tar.gz"), "--checksums", join(out, "SHA256SUMS"));
+  assert.match(stdout, /^installed bundle 0\.1\.1 to /m);
+  assert.match(stdout, /^unchanged .*tracefleet-health-collector\.service$/m);
+  assert.ok((await calls()).slice(before).includes("systemctl --user restart tracefleet-health-collector.service"));
+  assert.equal(JSON.parse(await readFile(join(home, ".local/share/tracefleet-health/manifest.json"), "utf8")).version, "0.1.1");
+});
+
+test("a downloaded install.sh outside a checkout goes to the release path instead of a broken clone install", async () => {
+  const { home, bin, env } = await sandbox();
+  await writeFile(join(bin, "curl"), "#!/bin/sh\nprintf '%s' '200 https://github.com/Trace-Fleet/tracefleet-health/releases'\n", { mode: 0o755 });
+  const downloads = join(home, "Downloads");
+  await mkdir(downloads);
+  await writeFile(join(downloads, "install.sh"), await readFile(SCRIPT));
+  await assert.rejects(run("bash", [join(downloads, "install.sh"), "--dry-run"], { env, cwd: downloads }), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /^no published release found at /m);
+    assert.doesNotMatch(error.stdout, /packages\/health/);
+    return true;
+  });
+  await nothingInstalled(home);
+});
+
+async function bundleInstalled(home) {
+  return exists(join(home, ".local/bin/tracefleet-health"));
+}
+
+test("a runtime folder whose manifest is not ours, or is a symlink, is never replaced or removed", needsGit, async () => {
+  const { tarball, sums } = await releaseBundle();
+  const ours = await mkdtemp(join(tmpdir(), "tfh-real-manifest-"));
+  await writeFile(join(ours, "manifest.json"), '{"name":"tracefleet-health","version":"0.0.9"}');
+  const shapes = {
+    "another app's manifest": async (runtime) => writeFile(join(runtime, "manifest.json"), '{"name":"some-other-app"}'),
+    "a manifest that is not JSON": async (runtime) => writeFile(join(runtime, "manifest.json"), "not json"),
+    "a symlinked manifest": async (runtime) => run("ln", ["-s", join(ours, "manifest.json"), join(runtime, "manifest.json")]),
+  };
+  for (const [shape, plant] of Object.entries(shapes)) {
+    const { home, install } = await sandbox();
+    const runtime = join(home, ".local/share/tracefleet-health");
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, "notes.txt"), "mine");
+    await plant(runtime);
+    await assert.rejects(install("--bundle", tarball, "--checksums", sums), (error) => {
+      assert.equal(error.code, 1, shape);
+      assert.match(error.stderr, /is not an installed tracefleet-health bundle; move it away/, shape);
+      return true;
+    });
+    assert.equal(await bundleInstalled(home), false, shape);
+    const { stdout } = await install("--uninstall");
+    assert.match(stdout, /^skipped .*tracefleet-health: not an installed tracefleet-health bundle$/m, shape);
+    assert.equal(await readFile(join(runtime, "notes.txt"), "utf8"), "mine", shape);
+  }
+});
+
+test("a symlink at the runtime path is never followed or removed", needsGit, async () => {
+  const { home, install } = await sandbox();
+  const { tarball, sums } = await releaseBundle();
+  const elsewhere = await mkdtemp(join(tmpdir(), "tfh-elsewhere-"));
+  await writeFile(join(elsewhere, "manifest.json"), '{"name":"tracefleet-health"}');
+  await mkdir(join(home, ".local/share"), { recursive: true });
+  await run("ln", ["-s", elsewhere, join(home, ".local/share/tracefleet-health")]);
+  await assert.rejects(install("--bundle", tarball, "--checksums", sums), /is not an installed tracefleet-health bundle/);
+  await install("--uninstall");
+  assert.equal(await readlink(join(home, ".local/share/tracefleet-health")), elsewhere);
+  assert.equal(await exists(join(elsewhere, "manifest.json")), true);
+});
+
+test("install stages in a fresh folder and never touches a tracefleet-health.new that is already there", needsGit, async () => {
+  const { home, install } = await sandbox();
+  const { tarball, sums } = await releaseBundle();
+  const share = join(home, ".local/share");
+  const stray = join(share, "tracefleet-health.new");
+  await mkdir(stray, { recursive: true });
+  await writeFile(join(stray, "keep.txt"), "mine");
+  await install("--bundle", tarball, "--checksums", sums);
+  await install("--uninstall");
+  assert.equal(await readFile(join(stray, "keep.txt"), "utf8"), "mine");
+  const { stdout } = await run("ls", ["-A", share]);
+  assert.deepEqual(stdout.trim().split("\n").filter((name) => name.startsWith("tracefleet-health")), ["tracefleet-health.new"]);
+});
+
+test("a bundle built for another machine is refused by its file name or its manifest before anything is written", needsGit, async () => {
+  const { home, install } = await sandbox();
+  const { fleet } = await releaseBundle();
+  const machine = (await run("uname", ["-m"])).stdout.trim();
+  const other = machine === "aarch64" ? "x86_64" : "aarch64";
+  const out = await mkdtemp(join(tmpdir(), "tfh-bundle-arch-"));
+  await run("bash", [BUILD_BUNDLE, "--version", "0.1.0", "--arch", other, "--out-dir", out, "--fleet-health-bin", fleet]);
+  await assert.rejects(install("--bundle", join(out, `tracefleet-health-0.1.0-linux-${other}.tar.gz`), "--checksums", join(out, "SHA256SUMS")), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, new RegExp(`is built for ${other}, not this ${machine} machine; nothing was installed`));
+    return true;
+  });
+  const top = `tracefleet-health-9.9.9-linux-${machine}`;
+  const crafted = await craftedBundle([
+    { name: `${top}/manifest.json`, text: JSON.stringify({ name: "tracefleet-health", version: "9.9.9", arch: other, node: "26.15.0" }) },
+    { name: `${top}/ops/install.sh`, text: "touch \"$HOME/embedded-installer-ran\"" },
+  ]);
+  const renamed = join(crafted.dir, `${top}.tar.gz`);
+  if (renamed !== crafted.tarball) await run("mv", [crafted.tarball, renamed]);
+  await writeFile(crafted.sums, (await readFile(crafted.sums, "utf8")).replace("tracefleet-health-9.9.9-linux-x86_64.tar.gz", `${top}.tar.gz`));
+  await assert.rejects(install("--bundle", renamed, "--checksums", crafted.sums), new RegExp(`has a manifest for ${other}, not this ${machine} machine; nothing was installed`));
+  assert.equal(await exists(join(home, "embedded-installer-ran")), false);
+  await nothingInstalled(home);
+});
+
+test("a bundle install without jq says jq is required", needsGit, async () => {
+  const { home, bin, env } = await sandbox();
+  const { tarball, sums } = await releaseBundle();
+  const tools = join(home, "tools-no-jq");
+  await mkdir(tools);
+  for (const name of ["bash", "dirname", "mktemp", "rm", "python3", "cat", "cp", "mkdir", "basename"]) {
+    await run("ln", ["-s", (await run("sh", ["-c", `command -v ${name}`])).stdout.trim(), join(tools, name)]);
+  }
+  await assert.rejects(run(join(tools, "bash"), [SCRIPT, "--bundle", tarball, "--checksums", sums], { env: { ...env, PATH: `${bin}:${tools}` } }), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /^jq is required to install a release bundle; install it and run again$/m);
+    return true;
+  });
+  await nothingInstalled(home);
+});
+
+test("the latest-release lookup tells a missing release apart from a network failure", async () => {
+  const cases = [
+    ["404 https://github.com/Trace-Fleet/tracefleet-health/releases/latest", 0, /^no published release found at /m],
+    ["503 https://github.com/Trace-Fleet/tracefleet-health/releases/latest", 0, /^cannot check .*\/releases\/latest: HTTP 503$/m],
+    ["", 6, /^cannot reach .*\/releases\/latest: curl: \(6\) Could not resolve host: github\.com/m],
+    ["", 60, /^cannot reach .*\/releases\/latest: curl: \(60\) SSL certificate problem/m],
+  ];
+  const errors = { 6: "curl: (6) Could not resolve host: github.com", 60: "curl: (60) SSL certificate problem: unable to get local issuer certificate" };
+  for (const [printed, exit, message] of cases) {
+    const { home, bin, env } = await sandbox();
+    await writeFile(
+      join(bin, "curl"),
+      `#!/bin/sh\nprintf '%s' '${printed}'\n${exit ? `echo '${errors[exit]}' >&2\nexit ${exit}\n` : ""}`,
+      { mode: 0o755 },
+    );
+    await assert.rejects(run("bash", [SCRIPT, "--from-release"], { env }), (error) => {
+      assert.equal(error.code, 1, printed || String(exit));
+      assert.match(error.stderr, message);
+      if (exit || printed.startsWith("503")) assert.doesNotMatch(error.stderr, /no published release/);
+      return true;
+    });
+    await nothingInstalled(home);
+  }
+});
+
+const RESTART_MARKER = ".local/state/tracefleet-health/collector-restart-pending";
+
+test("an upgrade that fails after replacing the runtime restarts the collector on the next successful run", needsGit, async () => {
+  const { home, install, calls } = await sandbox();
+  const { tarball, sums, fleet } = await releaseBundle();
+  await install("--bundle", tarball, "--checksums", sums);
+  assert.equal(await exists(join(home, RESTART_MARKER)), false);
+  const out = await mkdtemp(join(tmpdir(), "tfh-bundle-retry-"));
+  await run("bash", [BUILD_BUNDLE, "--version", "0.1.1", "--arch", "x86_64", "--out-dir", out, "--fleet-health-bin", fleet]);
+  const next = ["--bundle", join(out, "tracefleet-health-0.1.1-linux-x86_64.tar.gz"), "--checksums", join(out, "SHA256SUMS")];
+  const settings = join(home, ".claude/settings.json");
+  const good = await readFile(settings, "utf8");
+  await writeFile(settings, "{ not json");
+  const before = (await calls()).length;
+  await assert.rejects(install(...next));
+  assert.equal(JSON.parse(await readFile(join(home, ".local/share/tracefleet-health/manifest.json"), "utf8")).version, "0.1.1");
+  assert.equal(await exists(join(home, RESTART_MARKER)), true);
+  assert.deepEqual((await calls()).slice(before), []);
+
+  await writeFile(settings, good);
+  const preview = await install("--dry-run", ...next);
+  assert.match(preview.stdout, /^would restart tracefleet-health-collector\.service: an earlier install replaced it and has not restarted it yet$/m);
+  assert.equal(await exists(join(home, RESTART_MARKER)), true);
+  assert.equal(await readFile(settings, "utf8"), good);
+  assert.deepEqual((await calls()).slice(before), []);
+
+  const retry = await install(...next);
+  assert.match(retry.stdout, /^unchanged .*\.local\/share\/tracefleet-health$/m);
+  assert.match(retry.stdout, /^restarted tracefleet-health-collector\.service$/m);
+  assert.deepEqual((await calls()).slice(before, before + 3), [
+    "systemctl --user daemon-reload",
+    "systemctl --user enable tracefleet-health-collector.service",
+    "systemctl --user restart tracefleet-health-collector.service",
+  ]);
+  assert.equal(await exists(join(home, RESTART_MARKER)), false);
+
+  const settled = (await calls()).length;
+  const again = await install(...next);
+  assert.doesNotMatch(again.stdout, /restarted/);
+  assert.deepEqual((await calls()).slice(settled), [
+    "systemctl --user enable --now tracefleet-health-collector.service",
+    "omarchy bar put tracefleet.health --section right",
+  ]);
+});
+
+test("a restart that fails keeps the pending marker so the next run tries again", needsGit, async () => {
+  const { home, bin, install } = await sandbox();
+  const { tarball, sums } = await releaseBundle();
+  await writeFile(join(bin, "systemctl"), `#!/bin/sh\n[ "$2" = restart ] && exit 1\nexit 0\n`, { mode: 0o755 });
+  await assert.rejects(install("--bundle", tarball, "--checksums", sums));
+  assert.equal(await exists(join(home, RESTART_MARKER)), true);
+  await writeFile(join(bin, "systemctl"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const { stdout } = await install("--bundle", tarball, "--checksums", sums);
+  assert.match(stdout, /^restarted tracefleet-health-collector\.service$/m);
+  assert.equal(await exists(join(home, RESTART_MARKER)), false);
+});
+
+test("uninstall clears a pending restart marker", async () => {
+  const { home, install } = await sandbox();
+  await mkdir(join(home, ".local/state/tracefleet-health"), { recursive: true });
+  await writeFile(join(home, RESTART_MARKER), "");
+  await install("--uninstall", "--dry-run");
+  assert.equal(await exists(join(home, RESTART_MARKER)), true);
+  await install("--uninstall");
+  assert.equal(await exists(join(home, RESTART_MARKER)), false);
+});
+
+test("--telemetry-only writes the agent settings and nothing else, even piped with no checkout", async () => {
+  const { home, bin, env, calls } = await sandbox();
+  await mkdir(join(home, ".codex"));
+  await writeFile(join(bin, "curl"), `#!/bin/sh\necho "curl $*" >> ${home}/curl.log\nexit 7\n`, { mode: 0o755 });
+  await run("rm", [join(bin, "mise")]);
+  const piped = await new Promise((resolve, reject) => {
+    const child = execFile("bash", ["-s", "--", "--telemetry-only"], { env, cwd: home }, (error, stdout, stderr) =>
+      error ? reject(Object.assign(error, { stdout, stderr })) : resolve({ stdout, stderr }),
+    );
+    readFile(SCRIPT).then((script) => child.stdin.end(script));
+  });
+  assert.match(piped.stdout, /^installed agent telemetry settings only; /m);
+  const settings = JSON.parse(await readFile(join(home, ".claude/settings.json"), "utf8"));
+  assert.equal(settings.env.OTEL_EXPORTER_OTLP_ENDPOINT, AGENT_INGEST);
+  await assertCodexOtel(join(home, ".codex/config.toml"), {});
+  for (const path of [
+    ".local/bin/tracefleet-health",
+    ".local/bin/fleet-health",
+    ".local/share/tracefleet-health",
+    ".local/share/applications/fleet-health.desktop",
+    ".config/systemd/user/tracefleet-health-collector.service",
+    ".config/omarchy/plugins/tracefleet.health",
+    RESTART_MARKER,
+  ]) {
+    assert.equal(await exists(join(home, path)), false, path);
+  }
+  assert.deepEqual(await calls(), []);
+  assert.equal(await exists(join(home, "curl.log")), false);
+});
+
+test("--uninstall --telemetry-only removes the agent settings and keeps the installed app, unit and widget", async () => {
+  const { home, install, calls } = await sandbox();
+  await mkdir(join(home, ".codex"));
+  await install();
+  const before = (await calls()).length;
+  const preview = await install("--uninstall", "--telemetry-only", "--dry-run");
+  assert.match(preview.stdout, /dry run: nothing was written$/m);
+  assert.equal(JSON.parse(await readFile(join(home, ".claude/settings.json"), "utf8")).env.OTEL_LOGS_EXPORTER, "otlp");
+  await install("--uninstall", "--telemetry-only");
+  const settings = JSON.parse(await readFile(join(home, ".claude/settings.json"), "utf8"));
+  assert.deepEqual(settings.env, { KEEP_ME: "yes" });
+  assert.equal(await exists(join(home, ".codex/config.toml")), false);
+  for (const path of [".local/bin/tracefleet-health", ".config/systemd/user/tracefleet-health-collector.service", ".config/omarchy/plugins/tracefleet.health"]) {
+    assert.equal(await exists(join(home, path)), true, path);
+  }
+  assert.deepEqual((await calls()).slice(before), []);
+});
+
+test("--telemetry-only does not combine with a bundle or a release", async () => {
+  const { install } = await sandbox();
+  for (const args of [["--telemetry-only", "--bundle", "x.tar.gz"], ["--telemetry-only", "--from-release"]]) {
+    await assert.rejects(install(...args), (error) => {
+      assert.equal(error.code, 2, args.join(" "));
+      return true;
+    });
+  }
+});
+
+async function nextBundle(fleet, version) {
+  const out = await mkdtemp(join(tmpdir(), `tfh-bundle-${version}-`));
+  await run("bash", [BUILD_BUNDLE, "--version", version, "--arch", "x86_64", "--out-dir", out, "--fleet-health-bin", fleet]);
+  return ["--bundle", join(out, `tracefleet-health-${version}-linux-x86_64.tar.gz`), "--checksums", join(out, "SHA256SUMS")];
+}
+
+test("a bundle whose pinned Node mise cannot run is refused before the installed version is touched", needsGit, async () => {
+  const { home, bin, install, calls } = await sandbox();
+  const { tarball, sums, fleet } = await releaseBundle();
+  await install("--bundle", tarball, "--checksums", sums);
+  const launcher = await readFile(join(home, ".local/bin/tracefleet-health"), "utf8");
+  const next = await nextBundle(fleet, "0.1.1");
+  const mise = await readFile(join(bin, "mise"), "utf8");
+  await writeFile(join(bin, "mise"), `#!/bin/sh\nif [ "$1" = exec ] && [ "$4" = node ] && [ "$5" = --version ]; then echo "mise ERROR failed to install $2" >&2; exit 1; fi\n${mise.replace(/^#!\/bin\/sh\n/, "")}`, { mode: 0o755 });
+  const before = (await calls()).length;
+  await assert.rejects(install(...next), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /^mise cannot run node@26\.15\.0, which this bundle needs; the tracefleet-health install was not changed\. Run 'mise install node@26\.15\.0' and try again$/m);
+    return true;
+  });
+  assert.equal(JSON.parse(await readFile(join(home, ".local/share/tracefleet-health/manifest.json"), "utf8")).version, "0.1.0");
+  assert.equal(await readFile(join(home, ".local/bin/tracefleet-health"), "utf8"), launcher);
+  assert.equal(await exists(join(home, RESTART_MARKER)), false);
+  assert.deepEqual((await calls()).slice(before), []);
+  const preview = await install("--dry-run", ...next);
+  assert.match(preview.stdout, /^would install bundle 0\.1\.1 /m);
+});
+
+test("a dry run predicts the same restart decision as the real install", needsGit, async () => {
+  const { home, install, calls } = await sandbox();
+  const { tarball, sums, fleet } = await releaseBundle();
+  const fresh = await install("--dry-run", "--bundle", tarball, "--checksums", sums);
+  assert.match(fresh.stdout, /^would run: systemctl --user daemon-reload, systemctl --user enable tracefleet-health-collector\.service, systemctl --user restart tracefleet-health-collector\.service$/m);
+  await install("--bundle", tarball, "--checksums", sums);
+
+  const same = await install("--dry-run", "--bundle", tarball, "--checksums", sums);
+  assert.match(same.stdout, /^would run: systemctl --user enable --now tracefleet-health-collector\.service$/m);
+  assert.doesNotMatch(same.stdout, /restart/);
+
+  const next = await nextBundle(fleet, "0.1.1");
+  const upgrade = await install("--dry-run", ...next);
+  assert.match(upgrade.stdout, /^unchanged .*tracefleet-health-collector\.service$/m);
+  assert.match(upgrade.stdout, /^would run: systemctl --user daemon-reload, systemctl --user enable tracefleet-health-collector\.service, systemctl --user restart tracefleet-health-collector\.service$/m);
+  assert.doesNotMatch(upgrade.stdout, /enable --now/);
+  assert.equal(await exists(join(home, RESTART_MARKER)), false);
+
+  const before = (await calls()).length;
+  const real = await install(...next);
+  assert.match(real.stdout, /^restarted tracefleet-health-collector\.service$/m);
+  assert.ok((await calls()).slice(before).includes("systemctl --user restart tracefleet-health-collector.service"));
+});
+
+test("the collector state folder is created private, and an existing one of ours is tightened without touching its files", needsGit, async () => {
+  const { tarball, sums } = await releaseBundle();
+  const fresh = await sandbox();
+  await fresh.install("--bundle", tarball, "--checksums", sums);
+  assert.equal((await stat(join(fresh.home, ".local/state/tracefleet-health"))).mode & 0o777, 0o700);
+
+  const open = await sandbox();
+  const state = join(open.home, ".local/state/tracefleet-health");
+  await mkdir(state, { recursive: true, mode: 0o755 });
+  await run("chmod", ["755", state]);
+  await writeFile(join(state, "calls.jsonl"), "{}\n", { mode: 0o644 });
+  await open.install("--bundle", tarball, "--checksums", sums);
+  assert.equal((await stat(state)).mode & 0o777, 0o700);
+  assert.equal((await stat(join(state, "calls.jsonl"))).mode & 0o777, 0o644);
+  assert.equal(await readFile(join(state, "calls.jsonl"), "utf8"), "{}\n");
+
+  const linked = await sandbox();
+  const target = await mkdtemp(join(tmpdir(), "tfh-state-target-"));
+  await run("chmod", ["755", target]);
+  await mkdir(join(linked.home, ".local/state"), { recursive: true });
+  await run("ln", ["-s", target, join(linked.home, ".local/state/tracefleet-health")]);
+  await linked.install("--bundle", tarball, "--checksums", sums);
+  assert.equal((await stat(target)).mode & 0o777, 0o755);
+});
+
+test("--telemetry-only prints the Antigravity logout note when it writes the Antigravity settings", async () => {
+  const { home, install } = await sandbox();
+  await mkdir(join(home, ".gemini/antigravity-cli"), { recursive: true });
+  const first = await install("--telemetry-only");
+  assert.match(first.stdout, /^log out and back in for Antigravity to pick up its settings$/m);
+  const second = await install("--telemetry-only");
+  assert.doesNotMatch(second.stdout, /log out and back in/);
+});
+
+test("a test skips without git exactly when it builds a release bundle", async () => {
+  const source = await readFile(fileURLToPath(import.meta.url), "utf8");
+  const blocks = source.split(/\n(?=test\(|const |let |async function |function )/).filter((block) => block.startsWith("test("));
+  assert.ok(blocks.length > 50);
+  for (const block of blocks) {
+    const name = block.match(/^test\("([^"]+)"/)[1];
+    if (name === "a test skips without git exactly when it builds a release bundle") continue;
+    const builds = /\b(releaseBundle|bundleCopy|nextBundle)\(|BUILD_BUNDLE/.test(block);
+    assert.equal(/^test\("[^"]+", needsGit, async/.test(block), builds, name);
+  }
+});
+
+test("a state path that is not a folder stops the install before anything is written", async () => {
+  for (const plant of [
+    (path) => writeFile(path, "not a folder"),
+    (path) => run("ln", ["-s", join(tmpdir(), "tfh-missing-state-target"), path]),
+  ]) {
+    const { home, install, calls } = await sandbox();
+    const state = join(home, ".local/state/tracefleet-health");
+    await mkdir(join(home, ".local/state"), { recursive: true });
+    await plant(state);
+    await assert.rejects(install(), (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /tracefleet-health exists and is not a folder; move it away and run again$/m);
+      return true;
+    });
+    assert.equal(await exists(join(home, ".local/bin/tracefleet-health")), false);
+    assert.deepEqual(await calls(), []);
+  }
+});
+
+test("a Node download that times out says so instead of blaming mise", needsGit, async () => {
+  const { home, bin, install } = await sandbox();
+  const { tarball, sums } = await releaseBundle();
+  const mise = await readFile(join(bin, "mise"), "utf8");
+  await writeFile(join(bin, "mise"), `#!/bin/sh\nif [ "$1" = exec ] && [ "$4" = node ] && [ "$5" = --version ]; then exit 124; fi\n${mise.replace(/^#!\/bin\/sh\n/, "")}`, { mode: 0o755 });
+  await assert.rejects(install("--bundle", tarball, "--checksums", sums), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /^mise did not finish getting node@26\.15\.0 within 10 minutes; the tracefleet-health install was not changed\./m);
+    return true;
+  });
+  await nothingInstalled(home);
 });
