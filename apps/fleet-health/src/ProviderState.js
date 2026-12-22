@@ -18,6 +18,25 @@ function pill(state, sent) {
     return sent
 }
 
+const GLYPHS = {
+    normal: "\u2713",
+    slower: "\u25B2",
+    failing: "\u25C6",
+    learning: "\u25A1",
+    idle: "\u25CB",
+    notReporting: "\u25CB"
+}
+
+function glyph(state) {
+    return GLYPHS[state] || GLYPHS.idle
+}
+
+const SESSION_STATES = { failed: "failing", stuck: "slower", running: "normal" }
+
+function sessionState(status) {
+    return SESSION_STATES[status] || "idle"
+}
+
 function role(sent) {
     switch (sent) {
     case "UI & architecture":

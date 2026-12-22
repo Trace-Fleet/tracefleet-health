@@ -24,13 +24,23 @@
 #include <QTemporaryDir>
 #include <QTimeZone>
 #include <csignal>
+#include <QSignalSpy>
 #include <QtTest>
 
 #include "backend.h"
+#include "preferences.h"
 #include "theme.h"
 #include "translator.h"
 
 namespace {
+
+// Defaults on a file no test writes. A test that changes a preference makes
+// its own Preferences instead.
+Preferences *defaultPreferences() {
+    static Preferences *preferences = new Preferences(
+        QDir::tempPath() + "/fleet-health-tests-" + QString::number(QCoreApplication::applicationPid()) + "/preferences.json");
+    return preferences;
+}
 
 bool write(const QString &path, const QByteArray &contents) {
     QFile file(path);
@@ -311,6 +321,7 @@ QStringList boardContrastProblems(const QString &name, const QByteArray &toml) {
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
+    engine.rootContext()->setContextProperty("preferences", defaultPreferences());
     engine.load(QUrl("qrc:/Main.qml"));
     auto *window = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window)
@@ -600,6 +611,7 @@ QStringList fleetContrastProblems(const QString &name, const QByteArray &toml) {
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
+    engine.rootContext()->setContextProperty("preferences", defaultPreferences());
     engine.load(QUrl("qrc:/Main.qml"));
     auto *window = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window)
@@ -729,7 +741,7 @@ QByteArray sessionUsage(const QString &range = "24h", const QString &provider = 
 
 // The real Main.qml, shown and active. QML warnings land in `warnings`.
 QQuickWindow *showMain(QQmlApplicationEngine *engine, Translator *translator, Theme *theme, Backend *backend,
-                       QStringList *warnings) {
+                       QStringList *warnings, Preferences *preferences = nullptr) {
     QObject::connect(engine, &QQmlEngine::warnings, engine, [warnings](const QList<QQmlError> &errors) {
         for (const auto &error : errors)
             warnings->append(error.toString());
@@ -737,6 +749,7 @@ QQuickWindow *showMain(QQmlApplicationEngine *engine, Translator *translator, Th
     engine->rootContext()->setContextProperty("translator", translator);
     engine->rootContext()->setContextProperty("theme", theme);
     engine->rootContext()->setContextProperty("backend", backend);
+    engine->rootContext()->setContextProperty("preferences", preferences ? preferences : defaultPreferences());
     engine->load(QUrl("qrc:/Main.qml"));
     auto *window = engine->rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine->rootObjects().first());
     if (!window || !QTest::qWaitForWindowExposed(window))
@@ -2093,6 +2106,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -2459,6 +2473,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -2490,6 +2505,7 @@ private slots:
             engine.rootContext()->setContextProperty("translator", &translator);
             engine.rootContext()->setContextProperty("theme", &theme);
             engine.rootContext()->setContextProperty("backend", &backend);
+            engine.rootContext()->setContextProperty("preferences", defaultPreferences());
             engine.load(QUrl("qrc:/Main.qml"));
             QVERIFY(!engine.rootObjects().isEmpty());
             auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -2518,6 +2534,7 @@ private slots:
             engine.rootContext()->setContextProperty("translator", &translator);
             engine.rootContext()->setContextProperty("theme", &theme);
             engine.rootContext()->setContextProperty("backend", &backend);
+            engine.rootContext()->setContextProperty("preferences", defaultPreferences());
             engine.load(QUrl("qrc:/Main.qml"));
             QVERIFY(!engine.rootObjects().isEmpty());
             auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -2550,6 +2567,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -2706,6 +2724,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -2749,6 +2768,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -2916,6 +2936,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", nullptr);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -3046,6 +3067,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", nullptr);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -3171,6 +3193,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", nullptr);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
@@ -3214,6 +3237,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", nullptr);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
@@ -3299,6 +3323,7 @@ private slots:
         lightEngine.rootContext()->setContextProperty("translator", nullptr);
         lightEngine.rootContext()->setContextProperty("theme", &light);
         lightEngine.rootContext()->setContextProperty("backend", &lightBackend);
+        lightEngine.rootContext()->setContextProperty("preferences", defaultPreferences());
         lightEngine.load(QUrl("qrc:/Main.qml"));
         auto *lightWindow = qobject_cast<QQuickWindow *>(lightEngine.rootObjects().first());
         QVERIFY(lightWindow);
@@ -3337,6 +3362,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
@@ -3547,6 +3573,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -3656,6 +3683,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", nullptr);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -3696,6 +3724,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", nullptr);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -3764,9 +3793,18 @@ private slots:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 
+    void everyPageSharesTheNavFrameAndClearsItsScrollBar_data() {
+        QTest::addColumn<int>("textScale");
+        QTest::newRow("100%") << 100;
+        QTest::newRow("130%") << 130;
+    }
+
     void everyPageSharesTheNavFrameAndClearsItsScrollBar() {
+        QFETCH(int, textScale);
         QTemporaryDir dir;
         Theme theme(dir.path());
+        Preferences preferences(dir.path() + "/preferences.json");
+        preferences.setTextScale(textScale);
         RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
         Backend backend;
         QQmlApplicationEngine engine;
@@ -3778,6 +3816,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", nullptr);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", &preferences);
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -3819,9 +3858,11 @@ private slots:
         const QList<QPair<QString, QString>> pages{{"board", "boardScroll"}, {"usage", "usageScroll"}, {"sessions", "sessionScroll"},
                                                    {"fleet", "fleetMap"}, {"replay", "replayMap"}};
 
-        window->resize(1280, 2400);
+        // Sessions columns grow with the text; at 130% they fit without sideways scrolling from 1440 px.
+        const int wide = textScale == 100 ? 1280 : 1440;
+        window->resize(wide, 2400);
         QTRY_COMPARE(window->height(), qreal(2400));
-        QTRY_COMPARE(left(refresh) + refresh->width(), qreal(1256));
+        QTRY_COMPARE(left(refresh) + refresh->width(), qreal(wide - 24));
         const qreal navLeft = left(item(window->contentItem(), "boardTab"));
         const qreal navRight = left(refresh) + refresh->width();
         for (const auto &page : pages) {
@@ -3837,7 +3878,7 @@ private slots:
         }
 
         // A short window scrolls every page, and no row text or box runs under the scroll bar.
-        window->resize(1280, 420);
+        window->resize(wide, 420);
         QTRY_COMPARE(window->height(), qreal(420));
         for (const auto &page : pages) {
             backend.setPage(page.first);
@@ -3880,6 +3921,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", nullptr);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -3962,6 +4004,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -4032,6 +4075,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", nullptr);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -4104,6 +4148,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         engine.load(QUrl("qrc:/Main.qml"));
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
@@ -4771,6 +4816,7 @@ private slots:
         Theme theme(dir.path());
         QQmlApplicationEngine engine;
         engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("preferences", defaultPreferences());
         QQmlComponent component(&engine, QUrl("qrc:/FilterMenu.qml"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
 
@@ -5498,6 +5544,415 @@ private slots:
         for (const QJsonValue &value : official)
             problems += handoffContrastProblems("official " + value.toObject().value("name").toString(), omarchyColorsToml(value.toObject()));
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+
+    void everyPaletteReadsOnEveryOmarchyTheme() {
+        QFile fixture(QFINDTESTDATA("../../omarchy-plugin/test/fixtures/omarchy-themes.json"));
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        const QJsonArray official = QJsonDocument::fromJson(fixture.readAll()).array();
+        QCOMPARE(official.size(), 24);
+        QStringList problems;
+        int light = 0;
+        for (const QJsonValue &value : official) {
+            const QJsonObject json = value.toObject();
+            const QString name = json.value("name").toString();
+            QTemporaryDir dir;
+            QVERIFY(QDir(dir.path()).mkpath("theme") && write(dir.path() + "/theme/colors.toml", omarchyColorsToml(json)));
+            Theme theme(dir.path());
+            light += theme.light() ? 1 : 0;
+            for (const QString &palette : {QString("default"), QString("colorblind"), QString("high-contrast")}) {
+                theme.setPalette(palette);
+                QCOMPARE(theme.palette(), palette);
+                const QColor ground = theme.background();
+                QList<QPair<QString, QColor>> inks{{"foreground", theme.foreground()}, {"secondary", theme.secondary()},
+                                                   {"warning", theme.severityInk("warning")}, {"urgent", theme.severityInk("urgent")}};
+                for (const char *state : {"normal", "slower", "failing", "learning", "idle", "notReporting"})
+                    inks.append({state, theme.statusInk(state)});
+                for (const auto &ink : inks)
+                    if (contrastRatio(ink.second, ground) < 4.5)
+                        problems << QString("%1 %2 %3 %4 on %5 is %6:1").arg(name, palette, ink.first, ink.second.name(), ground.name())
+                                        .arg(contrastRatio(ink.second, ground), 0, 'f', 2);
+            }
+        }
+        QVERIFY(light > 0 && light < official.size());
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+
+    void colorblindAndHighContrastNeverTellStatesApartByRedAndGreen() {
+        QFile fixture(QFINDTESTDATA("../../omarchy-plugin/test/fixtures/omarchy-themes.json"));
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        QStringList problems;
+        for (const QJsonValue &value : QJsonDocument::fromJson(fixture.readAll()).array()) {
+            const QJsonObject json = value.toObject();
+            QTemporaryDir dir;
+            QVERIFY(QDir(dir.path()).mkpath("theme") && write(dir.path() + "/theme/colors.toml", omarchyColorsToml(json)));
+            Theme theme(dir.path());
+            const QColor red(json.value("red").toString()), green(json.value("green").toString());
+            const QColor vendor = theme.vendorMark("anthropic");
+            for (const QString &palette : {QString("colorblind"), QString("high-contrast")}) {
+                theme.setPalette(palette);
+                const QString where = json.value("name").toString() + " " + palette;
+                const QColor good = theme.statusInk("normal"), warning = theme.statusInk("slower"), urgent = theme.statusInk("failing");
+                for (const QColor &ink : {good, warning, urgent})
+                    if (ink == red || ink == green)
+                        problems << where + " uses the theme's red or green " + ink.name();
+                if (good.hsvHue() < 185 || good.hsvHue() > 225)
+                    problems << where + " good is not blue: " + good.name();
+                if (warning.hsvHue() < 30 || warning.hsvHue() > 55)
+                    problems << where + " warning is not amber: " + warning.name();
+                if (urgent.hsvHue() < 300 || urgent.hsvHue() > 340)
+                    problems << where + " urgent is not magenta: " + urgent.name();
+                if (palette == QLatin1String("colorblind") && theme.vendorMark("anthropic") != vendor)
+                    problems << where + " changed a vendor colour";
+            }
+        }
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+
+    void highContrastPaintsBlackOrWhiteSurfacesAndTheDefaultKeepsTheTheme() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "background = \"#1e1e2e\"\nforeground = \"#cdd6f4\"\nselection_background = \"#585b70\"\n"));
+        Theme theme(dir.path());
+        QSignalSpy changed(&theme, &Theme::changed);
+        theme.setPalette("high-contrast");
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(theme.background(), QColor("#000000"));
+        QCOMPARE(theme.foreground(), QColor("#ffffff"));
+        QCOMPARE(theme.colors().value("selection").value<QColor>(), QColor("#8a8a8a"));
+        theme.setPalette("not-a-palette");
+        QCOMPARE(theme.palette(), QString("high-contrast"));
+        QCOMPARE(changed.count(), 1);
+        theme.setPalette("colorblind");
+        QCOMPARE(theme.background(), QColor("#1e1e2e"));
+        QCOMPARE(theme.statusInk("normal"), QColor("#8fd3ff"));
+        theme.setPalette("default");
+        QCOMPARE(theme.background(), QColor("#1e1e2e"));
+        QCOMPARE(theme.roleInk("good", QColor("#123456")), QColor("#123456"));
+    }
+
+    void preferencesFallBackToDefaultsFieldByField() {
+        const Preferences::Values defaults;
+        QCOMPARE(defaults.palette, QString("default"));
+        QCOMPARE(defaults.textScale, 100);
+        QCOMPARE(defaults.strongBorders, false);
+        QCOMPARE(defaults.focusRings, true);
+        QCOMPARE(defaults.reducedMotion, false);
+        QCOMPARE(defaults.autoHideWhenHealthy, false);
+        QVERIFY(Preferences::parse("") == defaults);
+        QVERIFY(Preferences::parse("{not json") == defaults);
+        QVERIFY(Preferences::parse("[]") == defaults);
+        QVERIFY(Preferences::parse("\"colorblind\"") == defaults);
+        QVERIFY(Preferences::parse("{\"version\":2,\"palette\":\"colorblind\"}") == defaults);
+        QVERIFY(Preferences::parse("{\"version\":\"1\",\"palette\":\"colorblind\"}") == defaults);
+        QByteArray huge = "{\"palette\":\"colorblind\",\"pad\":\"";
+        huge += QByteArray(Preferences::MaxBytes, 'x') + "\"}";
+        QVERIFY(Preferences::parse(huge) == defaults);
+
+        const auto all = Preferences::parse("{\"version\":1,\"palette\":\"high-contrast\",\"textScale\":130,\"strongBorders\":true, \"focusRings\":false,\"reducedMotion\":true,\"autoHideWhenHealthy\":true,\"unknown\":{\"x\":1}}");
+        QCOMPARE(all.palette, QString("high-contrast"));
+        QCOMPARE(all.textScale, 130);
+        QVERIFY(all.strongBorders && !all.focusRings && all.reducedMotion && all.autoHideWhenHealthy);
+
+        const auto mixed = Preferences::parse("{\"palette\":\"purple\",\"textScale\":120,\"strongBorders\":\"yes\",\"reducedMotion\":true,\"autoHideWhenHealthy\":1}");
+        QCOMPARE(mixed.palette, QString("default"));
+        QCOMPARE(mixed.textScale, 100);
+        QCOMPARE(mixed.strongBorders, false);
+        QCOMPARE(mixed.reducedMotion, true);
+        QCOMPARE(mixed.autoHideWhenHealthy, false);
+        QCOMPARE(Preferences::parse("{\"textScale\":115}").textScale, 115);
+        QCOMPARE(Preferences::parse("{\"textScale\":115.5}").textScale, 100);
+        QVERIFY(Preferences::parse(Preferences::serialize(all)) == all);
+    }
+
+    void preferencesLiveInTheConfigFolderUnlessTheEnvironmentSaysOtherwise() {
+        RestoreEnv home("HOME", "/home/someone");
+        {
+            RestoreEnv file("TRACEFLEET_HEALTH_PREFERENCES_FILE", "/tmp/elsewhere.json");
+            QCOMPARE(Preferences::defaultPath(), QString("/tmp/elsewhere.json"));
+        }
+        RestoreEnv file("TRACEFLEET_HEALTH_PREFERENCES_FILE", "");
+        {
+            RestoreEnv config("XDG_CONFIG_HOME", "/xdg");
+            QCOMPARE(Preferences::defaultPath(), QString("/xdg/tracefleet-health/preferences.json"));
+        }
+        RestoreEnv relative("XDG_CONFIG_HOME", "relative/config");
+        QCOMPARE(Preferences::defaultPath(), QDir::homePath() + "/.config/tracefleet-health/preferences.json");
+    }
+
+    void theTopBarIconIsShownUntilAutoHideIsTurnedOn() {
+        QTemporaryDir dir;
+        Preferences preferences(dir.path() + "/missing/preferences.json");
+        QCOMPARE(preferences.autoHideWhenHealthy(), false);
+        QVERIFY(!QFileInfo::exists(preferences.path()));
+        preferences.setAutoHideWhenHealthy(true);
+        QFile file(preferences.path());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(file.readAll()).object().value("autoHideWhenHealthy").toBool(), true);
+    }
+
+    void preferencesSavePrivatelyAndRoundTrip() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/config/tracefleet-health/preferences.json";
+        Preferences preferences(path);
+        QSignalSpy changed(&preferences, &Preferences::changed);
+        preferences.setPalette("colorblind");
+        preferences.setTextScale(115);
+        preferences.setTextScale(121);
+        preferences.setStrongBorders(true);
+        preferences.setPalette("nonsense");
+        QCOMPARE(changed.count(), 3);
+        QCOMPARE(QFileInfo(path).permissions(), QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser);
+        QCOMPARE(QFileInfo(QFileInfo(path).absolutePath()).permissions(),
+                 QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ReadUser | QFile::WriteUser | QFile::ExeUser);
+        Preferences again(path);
+        QCOMPARE(again.palette(), QString("colorblind"));
+        QCOMPARE(again.textScale(), 115);
+        QCOMPARE(again.strongBorders(), true);
+        QCOMPARE(again.focusRings(), true);
+        QVERIFY(QDir(QFileInfo(path).absolutePath()).entryList(QDir::Files | QDir::Hidden).size() == 1);
+    }
+
+    void aSymlinkedPreferencesFileIsNeitherReadNorWritten() {
+        QTemporaryDir dir;
+        const QString target = dir.path() + "/target.json";
+        QVERIFY(write(target, "{\"version\":1,\"palette\":\"colorblind\"}"));
+        const QString path = dir.path() + "/preferences.json";
+        QVERIFY(QFile::link(target, path));
+        Preferences preferences(path);
+        QCOMPARE(preferences.palette(), QString("default"));
+        QVERIFY(!preferences.save(Preferences::Values{}));
+        preferences.setPalette("high-contrast");
+        QVERIFY(QFileInfo(path).isSymLink());
+        QFile file(target);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("{\"version\":1,\"palette\":\"colorblind\"}"));
+    }
+
+    void anOutsideEditToThePreferencesShowsLive() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/tracefleet-health/preferences.json";
+        Preferences preferences(path);
+        QSignalSpy changed(&preferences, &Preferences::changed);
+        Preferences other(path);
+        other.setReducedMotion(true);
+        QTRY_COMPARE(preferences.reducedMotion(), true);
+        QVERIFY(write(path, "{\"version\":1,\"palette\":\"high-contrast\"}"));
+        QTRY_COMPARE(preferences.palette(), QString("high-contrast"));
+        QCOMPARE(preferences.reducedMotion(), false);
+        QVERIFY(write(path, "{ broken"));
+        QTRY_COMPARE(preferences.palette(), QString("default"));
+        QVERIFY(changed.count() >= 3);
+    }
+
+    void theDisplayDialogWritesEveryChoice() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        Preferences preferences(dir.path() + "/preferences.json");
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings, &preferences);
+        QVERIFY(window);
+        QObject *display = window->findChild<QObject *>("display");
+        QVERIFY(display);
+        QVERIFY(!display->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_D);
+        QTRY_VERIFY(display->property("visible").toBool());
+        auto *content = display->property("contentItem").value<QQuickItem *>();
+        QVERIFY(content);
+        const auto click = [&](const QString &name) {
+            QQuickItem *control = item(content, name);
+            QVERIFY2(control, qPrintable(name));
+            QTRY_VERIFY(control->width() > 0);
+            QTest::mouseClick(window, Qt::LeftButton, {}, control->mapToScene(QPointF(control->width() / 2, control->height() / 2)).toPoint());
+        };
+        QTest::qWait(400);
+        click("autoHideSwitch");
+        QTRY_COMPARE(preferences.autoHideWhenHealthy(), true);
+        click("strongBordersSwitch");
+        QTRY_COMPARE(preferences.strongBorders(), true);
+        click("reducedMotionSwitch");
+        QTRY_COMPARE(preferences.reducedMotion(), true);
+        click("focusRingsSwitch");
+        QTRY_COMPARE(preferences.focusRings(), false);
+        click("textScale115");
+        QTRY_COMPARE(preferences.textScale(), 115);
+        QVERIFY(QMetaObject::invokeMethod(item(content, "paletteChoice"), "picked", Q_ARG(QString, "colorblind")));
+        QCOMPARE(preferences.palette(), QString("colorblind"));
+        QFile file(preferences.path());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const Preferences::Values saved = Preferences::parse(file.readAll());
+        QVERIFY(saved == preferences.values());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!display->property("visible").toBool());
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void displayChoicesChangeTheBoard() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        Preferences preferences(dir.path() + "/preferences.json");
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings, &preferences);
+        QVERIFY(window);
+        backend.applyStatus("{\"summary\":\"x\",\"providers\":[ {\"id\":\"openai\",\"name\":\"Codex\",\"state\":\"failing\",\"pill\":\"Failing\",\"sentence\":\"All failed.\"}, {\"id\":\"xai\",\"name\":\"Grok\",\"state\":\"slower\",\"pill\":\"Slower than usual\",\"sentence\":\"Slow.\"}, {\"id\":\"google\",\"name\":\"Gemini\",\"state\":\"learning\",\"pill\":\"Still learning\",\"sentence\":\"New.\"}, {\"id\":\"anthropic\",\"name\":\"Claude\",\"state\":\"normal\",\"pill\":\"Normal\",\"sentence\":\"Fine.\"}, {\"id\":\"other\",\"name\":\"Other\",\"state\":\"idle\",\"pill\":\"Idle\",\"sentence\":\"Quiet.\"}, {\"id\":\"quiet\",\"name\":\"Quiet\",\"state\":\"notReporting\",\"pill\":\"Not reporting\",\"sentence\":\"Nothing.\"}]}");
+        QTRY_COMPARE(items(window->contentItem(), "providerGlyph").size(), 6);
+        const QHash<QString, QString> shapes{{"Failing", "\u25C6"}, {"Slower than usual", "\u25B2"}, {"Still learning", "\u25A1"},
+                                            {"Normal", "\u2713"}, {"Idle", "\u25CB"}, {"Not reporting", "\u25CB"}};
+        for (auto *badge : items(window->contentItem(), "providerBadge")) {
+            QQuickItem *glyph = item(badge, "providerGlyph");
+            QQuickItem *pill = item(badge, "providerPill");
+            QVERIFY(glyph && pill);
+            QCOMPARE(glyph->property("text").toString(), shapes.value(pill->property("text").toString()));
+            QCOMPARE(glyph->property("color").value<QColor>(), pill->property("color").value<QColor>());
+            QVERIFY(glyph->isVisible() && glyph->width() > 0);
+        }
+
+        auto *card = items(window->contentItem(), "providerCard").first();
+        const auto borderWidth = [](QQuickItem *rect) { return rect->property("border").value<QObject *>()->property("width").toReal(); };
+        QCOMPARE(borderWidth(card), 1.0);
+        QCOMPARE(borderWidth(items(window->contentItem(), "providerBadge").first()), 1.0);
+        preferences.setStrongBorders(true);
+        QCOMPARE(borderWidth(card), 2.0);
+        QCOMPARE(borderWidth(items(window->contentItem(), "providerBadge").first()), 2.0);
+
+        auto *name = items(window->contentItem(), "providerName").first();
+        QCOMPARE(name->property("font").value<QFont>().pixelSize(), 18);
+        auto *sentence = items(window->contentItem(), "providerSentence").first();
+        QObject *range = window->findChild<QObject *>("rangeFilter");
+        QCOMPARE(sentence->property("font").value<QFont>().pixelSize(), 14);
+        QCOMPARE(range->property("font").value<QFont>().pixelSize(), 16);
+        preferences.setTextScale(130);
+        QTRY_COMPARE(name->property("font").value<QFont>().pixelSize(), 23);
+        QCOMPARE(sentence->property("font").value<QFont>().pixelSize(), 18);
+        QCOMPARE(range->property("font").value<QFont>().pixelSize(), 21);
+        QTRY_VERIFY(name->property("implicitWidth").toReal() <= name->width() + 0.5);
+        preferences.setTextScale(100);
+        QTRY_COMPARE(name->property("font").value<QFont>().pixelSize(), 18);
+        QCOMPARE(sentence->property("font").value<QFont>().pixelSize(), 14);
+        QCOMPARE(range->property("font").value<QFont>().pixelSize(), 16);
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void keyboardFocusShowsARingUnlessItIsTurnedOff() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        Preferences preferences(dir.path() + "/preferences.json");
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings, &preferences);
+        QVERIFY(window);
+        QQuickItem *tab = item(window->contentItem(), "usageTab");
+        QQuickItem *ring = item(tab, "focusRing");
+        QVERIFY(ring);
+        QVERIFY(!ring->isVisible());
+        tab->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(ring->isVisible());
+        QCOMPARE(ring->property("border").value<QObject *>()->property("width").toReal(), 2.0);
+        QCOMPARE(ring->property("border").value<QObject *>()->property("color").value<QColor>(), theme.foreground());
+        QVERIFY(contrastRatio(theme.foreground(), theme.background()) >= 4.5);
+        QVERIFY(ring->width() > tab->width());
+        preferences.setFocusRings(false);
+        QVERIFY(!ring->isVisible());
+        preferences.setFocusRings(true);
+        QVERIFY(ring->isVisible());
+        QQuickItem *board = item(window->contentItem(), "boardTab");
+        board->forceActiveFocus(Qt::MouseFocusReason);
+        QTRY_VERIFY(!ring->isVisible());
+        QVERIFY(!item(board, "focusRing")->isVisible());
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void calmMotionDropsPopupTransitions() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        Preferences preferences(dir.path() + "/preferences.json");
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings, &preferences);
+        QVERIFY(window);
+        QList<QObject *> popups{window->findChild<QObject *>("help"), window->findChild<QObject *>("display")};
+        QObject *range = window->findChild<QObject *>("rangeFilter");
+        QVERIFY(range);
+        popups << range->property("popup").value<QObject *>();
+        const auto animates = [&](bool expected) {
+            for (QObject *popup : popups) {
+                QVERIFY(popup);
+                for (const char *name : {"enter", "exit"}) {
+                    auto *transition = popup->property(name).value<QObject *>();
+                    QVERIFY2(transition, qPrintable(popup->objectName() + " " + name));
+                    QCOMPARE(transition->property("enabled").toBool(), expected);
+                }
+            }
+        };
+        animates(true);
+        preferences.setReducedMotion(true);
+        animates(false);
+        QObject *display = popups[1];
+        QVERIFY(QMetaObject::invokeMethod(display, "open"));
+        QTRY_VERIFY(display->property("opened").toBool());
+        preferences.setReducedMotion(false);
+        animates(true);
+        QVERIFY(QMetaObject::invokeMethod(display, "close"));
+        QTRY_VERIFY(!display->property("visible").toBool());
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void sessionsAndTheFleetMapShowAShapeBesideEveryStatus() {
+        QTemporaryDir dir;
+        RestoreEnv bin("FLEET_HEALTH_BIN", "/no/such/tracefleet-health");
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings);
+        QVERIFY(window);
+        QJsonArray rows;
+        for (const char *status : {"failed", "stuck", "running", "finished"})
+            rows.append(QJsonObject{{"id", QString("xai:%1").arg(status)}, {"provider", "xai"}, {"model", "grok-4.7"},
+                                    {"status", status}, {"startMs", 1765976340000.0}, {"durationMs", 1000}, {"errorCount", 0},
+                                    {"tokens", QJsonObject{{"processed", 10}}}, {"cost", QJsonObject{{"kind", "priced"}, {"usd", 0.01}}}});
+        backend.setPage("sessions");
+        backend.applySessions(QJsonDocument(QJsonObject{{"range", "24h"}, {"sessionCount", 4}, {"nowMs", 1765976400000.0},
+                                                        {"sessions", rows}}).toJson());
+        QTRY_COMPARE(items(window->contentItem(), "sessionGlyph").size(), 4);
+        const QHash<QString, QString> sessionShapes{{"Failed", "\u25C6"}, {"Stuck", "\u25B2"}, {"Running", "\u2713"}, {"Finished", "\u25CB"}};
+        for (auto *cell : items(window->contentItem(), "sessionStatus")) {
+            QQuickItem *glyph = item(cell, "sessionGlyph");
+            QVERIFY(glyph);
+            const QString label = cell->property("text").toString();
+            QVERIFY2(sessionShapes.contains(label), qPrintable(label));
+            QCOMPARE(glyph->property("text").toString(), sessionShapes.value(label));
+            QCOMPARE(glyph->property("color").value<QColor>(), cell->property("color").value<QColor>());
+            QVERIFY2(cell->property("implicitWidth").toReal() <= cell->width() + 0.5, qPrintable(label));
+        }
+
+        backend.setPage("fleet");
+        backend.applyFleet(fleetPayload());
+        QTRY_VERIFY(!items(window->contentItem(), "fleetGlyph").isEmpty());
+        QCOMPARE(items(window->contentItem(), "fleetGlyph").size(), items(window->contentItem(), "fleetPill").size());
+        QStringList shapes;
+        for (auto *glyph : items(window->contentItem(), "fleetGlyph"))
+            shapes << glyph->property("text").toString();
+        QVERIFY(shapes.contains("\u25C6") && shapes.contains("\u25B2"));
+        const auto outcomes = items(window->contentItem(), "fleetActivityOutcome");
+        const auto marks = items(window->contentItem(), "fleetActivityGlyph");
+        QCOMPARE(marks.size(), outcomes.size());
+        for (int i = 0; i < marks.size(); ++i)
+            QCOMPARE(marks[i]->property("text").toString(),
+                     outcomes[i]->property("text").toString() == QLatin1String("OK") ? QString("\u2713") : QString("\u25C6"));
+        QCOMPARE(items(window->contentItem(), "fleetSessionGlyph").size(), items(window->contentItem(), "fleetSessionStatus").size());
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 };
 

@@ -3,6 +3,7 @@
         <file alias="Main.qml">Main.qml</file>
         <file alias="BoardView.qml">BoardView.qml</file>
         <file alias="PaletteButton.qml">PaletteButton.qml</file>
+        <file alias="FocusRing.qml">FocusRing.qml</file>
         <file alias="PageScrollView.qml">PageScrollView.qml</file>
         <file alias="UsageView.qml">UsageView.qml</file>
         <file alias="SessionsView.qml">SessionsView.qml</file>

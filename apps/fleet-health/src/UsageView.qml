@@ -584,7 +584,7 @@ Item {
             anchors.centerIn: parent
             visible: markImage.status !== Image.Ready
             text: mark.fallback
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * preferences.textScale / 100)
             color: theme.foreground
         }
     }
@@ -672,7 +672,7 @@ Item {
                         objectName: "usageHeadline"
                         Layout.fillWidth: true
                         text: root.heroAmount()
-                        font.pixelSize: 40
+                        font.pixelSize: Math.round(40 * preferences.textScale / 100)
                         font.weight: Font.DemiBold
                         color: theme.foreground
                         wrapMode: Text.Wrap
@@ -682,7 +682,7 @@ Item {
                         objectName: "usageCaption"
                         Layout.fillWidth: true
                         text: root.heroCaption()
-                        font.pixelSize: 14
+                        font.pixelSize: Math.round(14 * preferences.textScale / 100)
                         color: theme.secondary
                         wrapMode: Text.Wrap
                     }
@@ -729,7 +729,7 @@ Item {
                                     objectName: "usageVendorShare"
                                     text: root.shareText(root.vendorShare(modelData))
                                     color: theme.secondary
-                                    Layout.preferredWidth: 40
+                                    Layout.preferredWidth: Math.round(40 * preferences.textScale / 100)
                                     horizontalAlignment: Text.AlignRight
                                 }
                                 Label {
@@ -765,7 +765,7 @@ Item {
                         objectName: "usageChartTitle"
                         text: root.chartTitle()
                         color: theme.secondary
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * preferences.textScale / 100)
                     }
 
                     Item {
@@ -774,6 +774,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 176
                         activeFocusOnTab: true
+                        FocusRing { anchors.margins: 0 }
                         Accessible.role: Accessible.Graphic
                         Accessible.name: root.chartTitle()
                         Accessible.description: root.bucketTip(root.series[focusedBucket])
@@ -803,6 +804,8 @@ Item {
 
                         Popup {
                             id: picker
+                            Binding { target: picker.enter; property: "enabled"; value: !preferences.reducedMotion }
+                            Binding { target: picker.exit; property: "enabled"; value: !preferences.reducedMotion }
                             objectName: "usageSessionPicker"
                             parent: chart
                             property int bucket: -1
@@ -831,7 +834,7 @@ Item {
                                     Layout.fillWidth: true
                                     text: qsTr("%n sessions", "", picker.rows.length)
                                     color: theme.secondary
-                                    font.pixelSize: 12
+                                    font.pixelSize: Math.round(12 * preferences.textScale / 100)
                                 }
 
                                 ListView {
@@ -891,7 +894,7 @@ Item {
                                                     Layout.fillWidth: true
                                                     text: (modelData.model || "") + "  ·  " + qsTr("%1 calls").arg(Number(modelData.calls || 0))
                                                     color: theme.secondary
-                                                    font.pixelSize: 12
+                                                    font.pixelSize: Math.round(12 * preferences.textScale / 100)
                                                     elide: Text.ElideRight
                                                 }
                                             }
@@ -910,7 +913,7 @@ Item {
                                                     horizontalAlignment: Text.AlignRight
                                                     text: Qt.formatDateTime(new Date(Number(modelData.lastMs || 0)), Qt.DefaultLocaleShortDate)
                                                     color: theme.secondary
-                                                    font.pixelSize: 12
+                                                    font.pixelSize: Math.round(12 * preferences.textScale / 100)
                                                 }
                                             }
                                         }
@@ -921,7 +924,7 @@ Item {
 
                         Item {
                             id: yAxis
-                            width: 56
+                            width: Math.round(56 * preferences.textScale / 100)
                             anchors.top: parent.top
                             anchors.bottom: xAxis.top
                             anchors.left: parent.left
@@ -932,7 +935,7 @@ Item {
                                 anchors.left: parent.left
                                 text: root.formatAxis(root.seriesMax())
                                 color: theme.secondary
-                                font.pixelSize: 11
+                                font.pixelSize: Math.round(11 * preferences.textScale / 100)
                             }
                             Label {
                                 objectName: "usageAxisTick"
@@ -940,7 +943,7 @@ Item {
                                 anchors.left: parent.left
                                 text: root.formatAxis(root.seriesMax() / 2)
                                 color: theme.secondary
-                                font.pixelSize: 11
+                                font.pixelSize: Math.round(11 * preferences.textScale / 100)
                             }
                             Label {
                                 objectName: "usageAxisTick"
@@ -948,7 +951,7 @@ Item {
                                 anchors.left: parent.left
                                 text: root.formatAxis(0)
                                 color: theme.secondary
-                                font.pixelSize: 11
+                                font.pixelSize: Math.round(11 * preferences.textScale / 100)
                             }
                         }
 
@@ -1046,7 +1049,7 @@ Item {
                                     anchors.margins: 6
                                     text: root.bucketTip(root.series[chart.focusedBucket])
                                     color: theme.foreground
-                                    font.pixelSize: 12
+                                    font.pixelSize: Math.round(12 * preferences.textScale / 100)
                                     wrapMode: Text.NoWrap
                                 }
                             }
@@ -1066,7 +1069,7 @@ Item {
                                 visible: root.series.length > 0
                                 text: root.series.length > 0 ? root.bucketLabel(root.series[0].startMs) : ""
                                 color: theme.secondary
-                                font.pixelSize: 11
+                                font.pixelSize: Math.round(11 * preferences.textScale / 100)
                             }
                             Label {
                                 objectName: "usageAxisLabel"
@@ -1075,7 +1078,7 @@ Item {
                                 visible: root.series.length > 2
                                 text: root.series.length > 2 ? root.bucketLabel(root.series[Math.floor(root.series.length / 2)].startMs) : ""
                                 color: theme.secondary
-                                font.pixelSize: 11
+                                font.pixelSize: Math.round(11 * preferences.textScale / 100)
                             }
                             Label {
                                 objectName: "usageAxisLabel"
@@ -1084,7 +1087,7 @@ Item {
                                 visible: root.series.length > 1
                                 text: root.series.length > 1 ? root.bucketLabel(root.series[root.series.length - 1].startMs) : ""
                                 color: theme.secondary
-                                font.pixelSize: 11
+                                font.pixelSize: Math.round(11 * preferences.textScale / 100)
                             }
                         }
                     }
@@ -1119,7 +1122,7 @@ Item {
                             objectName: "usageTotalLabel"
                             text: modelData.label
                             color: theme.secondary
-                            font.pixelSize: 12
+                            font.pixelSize: Math.round(12 * preferences.textScale / 100)
                             wrapMode: Text.Wrap
                             Layout.fillWidth: true
                         }
@@ -1127,7 +1130,7 @@ Item {
                             objectName: "usageTotalValue"
                             text: modelData.value
                             color: theme.foreground
-                            font.pixelSize: 20
+                            font.pixelSize: Math.round(20 * preferences.textScale / 100)
                             font.weight: Font.Medium
                             Layout.fillWidth: true
                         }
@@ -1144,7 +1147,7 @@ Item {
                     objectName: "usageTypeTitle"
                     text: root.metric === "tokens" ? qsTr("By type") : qsTr("Cost by type")
                     color: theme.secondary
-                    font.pixelSize: 13
+                    font.pixelSize: Math.round(13 * preferences.textScale / 100)
                 }
 
                 Rectangle {
@@ -1195,7 +1198,7 @@ Item {
                                 objectName: "usageTypeLabel"
                                 text: modelData.label + "  " + root.typeAmount(modelData.key)
                                 color: root.ink(root.typeColor(index))
-                                font.pixelSize: 13
+                                font.pixelSize: Math.round(13 * preferences.textScale / 100)
                             }
                         }
                     }
@@ -1216,6 +1219,7 @@ Item {
 
                     Button {
                         id: modelTable
+                        FocusRing {}
                         objectName: "breakdownModels"
                         text: qsTr("By model")
                         checkable: true
@@ -1230,6 +1234,7 @@ Item {
                     }
                     Button {
                         id: bucketTable
+                        FocusRing {}
                         objectName: "breakdownBuckets"
                         visible: root.series.length > 0
                         text: root.usage.range === "24h" ? qsTr("By hour") : qsTr("By day")
@@ -1252,10 +1257,10 @@ Item {
                     visible: root.tableMode === "model" ? root.breakdown.length > 0 : root.series.length > 0
 
                     Label {
-                        Layout.preferredWidth: 28
+                        Layout.preferredWidth: Math.round(28 * preferences.textScale / 100)
                         text: "#"
                         color: theme.secondary
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * preferences.textScale / 100)
                     }
                     Label {
                         Layout.fillWidth: true
@@ -1263,28 +1268,28 @@ Item {
                               ? qsTr("Model")
                               : (root.usage.range === "24h" ? qsTr("Hour") : qsTr("Day"))
                         color: theme.secondary
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * preferences.textScale / 100)
                     }
                     Label {
-                        Layout.preferredWidth: 140
+                        Layout.preferredWidth: Math.round(140 * preferences.textScale / 100)
                         horizontalAlignment: Text.AlignRight
                         text: qsTr("Cost")
                         color: theme.secondary
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * preferences.textScale / 100)
                     }
                     Label {
-                        Layout.preferredWidth: 52
+                        Layout.preferredWidth: Math.round(52 * preferences.textScale / 100)
                         horizontalAlignment: Text.AlignRight
                         text: qsTr("Share")
                         color: theme.secondary
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * preferences.textScale / 100)
                     }
                     Label {
-                        Layout.preferredWidth: 96
+                        Layout.preferredWidth: Math.round(96 * preferences.textScale / 100)
                         horizontalAlignment: Text.AlignRight
                         text: qsTr("Tokens")
                         color: theme.secondary
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * preferences.textScale / 100)
                     }
                 }
 
@@ -1303,7 +1308,7 @@ Item {
                             spacing: 12
 
                             Label {
-                                Layout.preferredWidth: 28
+                                Layout.preferredWidth: Math.round(28 * preferences.textScale / 100)
                                 Layout.alignment: Qt.AlignTop
                                 text: index + 1
                                 color: theme.secondary
@@ -1321,7 +1326,7 @@ Item {
                                     Layout.fillWidth: true
                                     text: backend.providerLabel(modelData.provider || "")
                                     color: theme.secondary
-                                    font.pixelSize: 12
+                                    font.pixelSize: Math.round(12 * preferences.textScale / 100)
                                     elide: Text.ElideRight
                                 }
                                 Rectangle {
@@ -1339,7 +1344,7 @@ Item {
                             }
                             Label {
                                 objectName: "usageModelCost"
-                                Layout.preferredWidth: 140
+                                Layout.preferredWidth: Math.round(140 * preferences.textScale / 100)
                                 Layout.alignment: Qt.AlignTop
                                 horizontalAlignment: Text.AlignRight
                                 text: root.modelCostText(modelData)
@@ -1347,14 +1352,14 @@ Item {
                                 elide: Text.ElideRight
                             }
                             Label {
-                                Layout.preferredWidth: 52
+                                Layout.preferredWidth: Math.round(52 * preferences.textScale / 100)
                                 Layout.alignment: Qt.AlignTop
                                 horizontalAlignment: Text.AlignRight
                                 text: root.shareText(root.modelShare(modelData))
                                 color: theme.secondary
                             }
                             Label {
-                                Layout.preferredWidth: 96
+                                Layout.preferredWidth: Math.round(96 * preferences.textScale / 100)
                                 Layout.alignment: Qt.AlignTop
                                 horizontalAlignment: Text.AlignRight
                                 text: root.formatTokens(modelData.tokens ? modelData.tokens.processed : 0)
@@ -1381,7 +1386,7 @@ Item {
                             spacing: 12
 
                             Label {
-                                Layout.preferredWidth: 28
+                                Layout.preferredWidth: Math.round(28 * preferences.textScale / 100)
                                 Layout.alignment: Qt.AlignTop
                                 text: index + 1
                                 color: theme.secondary
@@ -1416,7 +1421,7 @@ Item {
                                 }
                             }
                             Label {
-                                Layout.preferredWidth: 140
+                                Layout.preferredWidth: Math.round(140 * preferences.textScale / 100)
                                 Layout.alignment: Qt.AlignTop
                                 horizontalAlignment: Text.AlignRight
                                 color: theme.foreground
@@ -1430,7 +1435,7 @@ Item {
                                 }
                             }
                             Label {
-                                Layout.preferredWidth: 52
+                                Layout.preferredWidth: Math.round(52 * preferences.textScale / 100)
                                 Layout.alignment: Qt.AlignTop
                                 horizontalAlignment: Text.AlignRight
                                 color: theme.secondary
@@ -1444,7 +1449,7 @@ Item {
                                 }
                             }
                             Label {
-                                Layout.preferredWidth: 96
+                                Layout.preferredWidth: Math.round(96 * preferences.textScale / 100)
                                 Layout.alignment: Qt.AlignTop
                                 horizontalAlignment: Text.AlignRight
                                 color: theme.secondary
@@ -1487,7 +1492,7 @@ Item {
                                 Label {
                                     Layout.fillWidth: true
                                     text: backend.providerLabel(modelData.provider || "")
-                                    font.pixelSize: 18
+                                    font.pixelSize: Math.round(18 * preferences.textScale / 100)
                                 }
                                 Label {
                                     visible: root.limitTierText(modelData) !== ""

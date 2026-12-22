@@ -3,6 +3,7 @@ import QtQuick.Controls
 
 Button {
     id: control
+    FocusRing {}
 
     property bool accented: false
     property bool enterPresses: true

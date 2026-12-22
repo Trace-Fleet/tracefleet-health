@@ -33,8 +33,12 @@ ColumnLayout {
 
         ComboBox {
             id: incidentFilter
+            FocusRing {}
+            font.pixelSize: Math.round(16 * preferences.textScale / 100)
+            Binding { target: incidentFilter.popup.enter; property: "enabled"; value: !preferences.reducedMotion }
+            Binding { target: incidentFilter.popup.exit; property: "enabled"; value: !preferences.reducedMotion }
             objectName: "replayIncident"
-            Layout.preferredWidth: 280
+            Layout.preferredWidth: Math.round(280 * preferences.textScale / 100)
             model: replay.incidentChoices
             textRole: "label"
             valueRole: "id"
@@ -48,8 +52,12 @@ ColumnLayout {
 
         ComboBox {
             id: replayWindow
+            FocusRing {}
+            font.pixelSize: Math.round(16 * preferences.textScale / 100)
+            Binding { target: replayWindow.popup.enter; property: "enabled"; value: !preferences.reducedMotion }
+            Binding { target: replayWindow.popup.exit; property: "enabled"; value: !preferences.reducedMotion }
             objectName: "replayWindow"
-            Layout.preferredWidth: 100
+            Layout.preferredWidth: Math.round(100 * preferences.textScale / 100)
             model: backend.mapWindows
             onActivated: backend.mapWindow = currentText
             Binding {
@@ -81,6 +89,7 @@ ColumnLayout {
 
         Slider {
             id: scrubber
+            FocusRing {}
             objectName: "replayScrubber"
             Layout.fillWidth: true
             from: 0
