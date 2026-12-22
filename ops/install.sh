@@ -772,8 +772,22 @@ require_bundle_node() {
   if [[ "$TREE" != bundle ]] || $DRY_RUN; then
     return
   fi
-  if ! timeout 600 "$MISE" exec "node@$NODE_VERSION" -- node --version >/dev/null; then
-    echo "mise cannot run node@$NODE_VERSION, which this bundle needs; nothing was changed. Run 'mise install node@$NODE_VERSION' and try again" >&2
+  local status=0
+  timeout 600 "$MISE" exec "node@$NODE_VERSION" -- node --version >/dev/null || status=$?
+  if ((status == 124)); then
+    echo "mise did not finish getting node@$NODE_VERSION within 10 minutes; the tracefleet-health install was not changed. Run 'mise install node@$NODE_VERSION' and try again" >&2
+    exit 1
+  elif ((status != 0)); then
+    echo "mise cannot run node@$NODE_VERSION, which this bundle needs; the tracefleet-health install was not changed. Run 'mise install node@$NODE_VERSION' and try again" >&2
+    exit 1
+  fi
+}
+
+preflight_state_dir() {
+  local dir
+  dir="$(dirname "$RESTART_PENDING")"
+  if [[ -e "$dir" || -L "$dir" ]] && [[ ! -d "$dir" ]]; then
+    echo "$dir exists and is not a folder; move it away and run again" >&2
     exit 1
   fi
 }
@@ -1128,6 +1142,7 @@ main() {
   fi
   require_mise
   require_bundle_node
+  preflight_state_dir
   preflight_plugin
   [[ "$TREE" == bundle ]] && preflight_runtime
   prepare_desktop

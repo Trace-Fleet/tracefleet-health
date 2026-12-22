@@ -1775,7 +1775,7 @@ test("a bundle whose pinned Node mise cannot run is refused before the installed
   const before = (await calls()).length;
   await assert.rejects(install(...next), (error) => {
     assert.equal(error.code, 1);
-    assert.match(error.stderr, /^mise cannot run node@26\.15\.0, which this bundle needs; nothing was changed\. Run 'mise install node@26\.15\.0' and try again$/m);
+    assert.match(error.stderr, /^mise cannot run node@26\.15\.0, which this bundle needs; the tracefleet-health install was not changed\. Run 'mise install node@26\.15\.0' and try again$/m);
     return true;
   });
   assert.equal(JSON.parse(await readFile(join(home, ".local/share/tracefleet-health/manifest.json"), "utf8")).version, "0.1.0");
@@ -1854,4 +1854,36 @@ test("a test skips without git exactly when it builds a release bundle", async (
     const builds = /\b(releaseBundle|bundleCopy|nextBundle)\(|BUILD_BUNDLE/.test(block);
     assert.equal(/^test\("[^"]+", needsGit, async/.test(block), builds, name);
   }
+});
+
+test("a state path that is not a folder stops the install before anything is written", async () => {
+  for (const plant of [
+    (path) => writeFile(path, "not a folder"),
+    (path) => run("ln", ["-s", join(tmpdir(), "tfh-missing-state-target"), path]),
+  ]) {
+    const { home, install, calls } = await sandbox();
+    const state = join(home, ".local/state/tracefleet-health");
+    await mkdir(join(home, ".local/state"), { recursive: true });
+    await plant(state);
+    await assert.rejects(install(), (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /tracefleet-health exists and is not a folder; move it away and run again$/m);
+      return true;
+    });
+    assert.equal(await exists(join(home, ".local/bin/tracefleet-health")), false);
+    assert.deepEqual(await calls(), []);
+  }
+});
+
+test("a Node download that times out says so instead of blaming mise", needsGit, async () => {
+  const { home, bin, install } = await sandbox();
+  const { tarball, sums } = await releaseBundle();
+  const mise = await readFile(join(bin, "mise"), "utf8");
+  await writeFile(join(bin, "mise"), `#!/bin/sh\nif [ "$1" = exec ] && [ "$4" = node ] && [ "$5" = --version ]; then exit 124; fi\n${mise.replace(/^#!\/bin\/sh\n/, "")}`, { mode: 0o755 });
+  await assert.rejects(install("--bundle", tarball, "--checksums", sums), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /^mise did not finish getting node@26\.15\.0 within 10 minutes; the tracefleet-health install was not changed\./m);
+    return true;
+  });
+  await nothingInstalled(home);
 });
