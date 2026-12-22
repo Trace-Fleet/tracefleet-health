@@ -259,6 +259,15 @@ function guardedPreferences(raw, symlinked) {
   return parsePreferences(symlinked === false ? raw : "")
 }
 
+var NORMAL_EXIT = 0
+
+function linkCheckSymlinked(exit) {
+  if (!exit || exit.status !== NORMAL_EXIT) return null
+  if (exit.code === 0) return true
+  if (exit.code === 1) return false
+  return null
+}
+
 var PREFERENCES_LOAD = { generation: 0, raw: "", pending: false, checking: null }
 
 function preferencesStep(state, event) {

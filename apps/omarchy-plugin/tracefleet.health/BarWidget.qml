@@ -123,6 +123,7 @@ BarWidget {
   }
 
   property var prefsLoad: Model.PREFERENCES_LOAD
+  property var prefsCheckExit: null
 
   function applyPreferences(raw, symlinked) {
     var next = Model.guardedPreferences(raw, symlinked)
@@ -150,7 +151,12 @@ BarWidget {
   Process {
     id: prefsLinkCheck
     command: ["test", "-L", root.preferencesPath]
-    onExited: function(exitCode) { root.stepPreferences({ type: "checked", symlinked: exitCode === 0 }) }
+    onExited: function(exitCode, exitStatus) { root.prefsCheckExit = { code: exitCode, status: exitStatus } }
+    onRunningChanged: if (!running) {
+      var exit = root.prefsCheckExit
+      root.prefsCheckExit = null
+      root.stepPreferences({ type: "checked", symlinked: Model.linkCheckSymlinked(exit) })
+    }
   }
 
   ShellIpc {

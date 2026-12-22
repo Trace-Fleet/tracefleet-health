@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const source = readFileSync(new URL("../tracefleet.health/Model.js", import.meta.url), "utf8");
 const Model = vm.runInNewContext(
-  `${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget, switchConfirmVisible, switchErrorAfterExit, contrast, blend, hexOf, cardSurface, pillSurface, ink, inkRoles, highlightRoles, highlightInk, CARD_TINT, PILL_TINT, parsePreferences, guardedPreferences, preferencesStep, PREFERENCES_LOAD, preferencesPath, paletteFor, barVisible, statusWord, isLight })`,
+  `${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget, switchConfirmVisible, switchErrorAfterExit, contrast, blend, hexOf, cardSurface, pillSurface, ink, inkRoles, highlightRoles, highlightInk, CARD_TINT, PILL_TINT, parsePreferences, guardedPreferences, preferencesStep, PREFERENCES_LOAD, linkCheckSymlinked, preferencesPath, paletteFor, barVisible, statusWord, isLight })`,
 );
 const THEMES = JSON.parse(readFileSync(new URL("./fixtures/omarchy-themes.json", import.meta.url), "utf8"));
 
@@ -578,7 +578,7 @@ test("a symlinked preferences file is refused, like Fleet Health refuses it, so 
   assert.deepEqual(plainObject(Model.guardedPreferences(raw, true)), plainObject(Model.parsePreferences("")));
   assert.deepEqual(plainObject(Model.guardedPreferences(raw, undefined)), plainObject(Model.parsePreferences("")));
   const bar = readFileSync(new URL("../tracefleet.health/BarWidget.qml", import.meta.url), "utf8");
-  const check = /Process \{\s*id: prefsLinkCheck\s*command: \["test", "-L", root\.preferencesPath\]\s*onExited: function\(exitCode\) \{ root\.stepPreferences\(\{ type: "checked", symlinked: exitCode === 0 \}\) \}/.exec(bar);
+  const check = /Process \{\s*id: prefsLinkCheck\s*command: \["test", "-L", root\.preferencesPath\]\s*onExited: function\(exitCode, exitStatus\) \{ root\.prefsCheckExit = \{ code: exitCode, status: exitStatus \} \}\s*onRunningChanged: if \(!running\) \{\s*var exit = root\.prefsCheckExit\s*root\.prefsCheckExit = null\s*root\.stepPreferences\(\{ type: "checked", symlinked: Model\.linkCheckSymlinked\(exit\) \}\)/.exec(bar);
   assert.ok(check, "symlink check not found");
 });
 
@@ -640,4 +640,54 @@ test("the load generation only grows, and a settled load starts no further check
   assert.deepEqual(checks, [1, 3]);
   assert.equal(state.checking, null);
   assert.equal(state.pending, false);
+});
+
+const DEFAULTS = plainObject(Model.parsePreferences(""));
+const COLORBLIND = JSON.stringify({ version: 1, palette: "colorblind", autoHideWhenHealthy: true });
+
+function shown(applied) {
+  return applied.map((step) => plainObject(Model.guardedPreferences(step.raw, step.symlinked)));
+}
+
+test("only a clean exit of test -L decides the link; a check that never started or crashed is unknown", () => {
+  assert.equal(Model.linkCheckSymlinked({ code: 0, status: 0 }), true);
+  assert.equal(Model.linkCheckSymlinked({ code: 1, status: 0 }), false);
+  assert.equal(Model.linkCheckSymlinked(null), null);
+  assert.equal(Model.linkCheckSymlinked({ code: 11, status: 1 }), null);
+  assert.equal(Model.linkCheckSymlinked({ code: 1, status: 1 }), null);
+  assert.equal(Model.linkCheckSymlinked({ code: 2, status: 0 }), null);
+});
+
+test("a check that fails to start applies the defaults for that load and frees the next load to check again", () => {
+  const failed = run([{ type: "loaded", raw: COLORBLIND }, { type: "checked", symlinked: Model.linkCheckSymlinked(null) }]);
+  assert.deepEqual(shown(failed.applied), [DEFAULTS]);
+  assert.equal(failed.state.checking, null);
+  assert.equal(failed.state.pending, false);
+
+  const later = run([
+    { type: "loaded", raw: COLORBLIND },
+    { type: "checked", symlinked: null },
+    { type: "loaded", raw: COLORBLIND },
+    { type: "checked", symlinked: Model.linkCheckSymlinked({ code: 1, status: 0 }) },
+  ]);
+  assert.deepEqual(later.checks, [1, 2]);
+  assert.equal(shown(later.applied).at(-1).palette, "colorblind");
+});
+
+test("a crashed check never trusts the file", () => {
+  const crashed = run([{ type: "loaded", raw: COLORBLIND }, { type: "checked", symlinked: Model.linkCheckSymlinked({ code: 11, status: 1 }) }]);
+  assert.deepEqual(shown(crashed.applied), [DEFAULTS]);
+});
+
+test("a check that fails while a newer load waits decides nothing, and the newer load gets its own check", () => {
+  const { applied, checks, state } = run([
+    { type: "loaded", raw: JSON.stringify({ version: 1, palette: "high-contrast" }) },
+    { type: "loaded", raw: COLORBLIND },
+    { type: "checked", symlinked: null },
+    { type: "checked", symlinked: false },
+  ]);
+  assert.deepEqual(checks, [1, 2]);
+  assert.equal(applied.length, 1);
+  assert.equal(shown(applied)[0].palette, "colorblind");
+  assert.equal(state.checking, null);
 });
