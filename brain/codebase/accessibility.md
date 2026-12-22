@@ -10,5 +10,6 @@
 - `Preferences::update` applies a value only after `save()` succeeds. A failure sets `saveFailed`, and the Display dialog shows it. The dialog switches re-arm `checked = Qt.binding(...)` after a toggle, or a failed save leaves the switch on.
 - Qt 6.12 keeps a QML `checked` binding when the user toggles a Switch or a checkable Button (a C++ write, not a QML assignment). A review claim that a click breaks the binding did not reproduce.
 - Session statuses map to shapes through `ProviderState.sessionState`: failed ◆, stuck ▲, running ✓, finished ● (never the idle ring).
-- The bar refuses a symlinked preferences file with `test -L` (`prefsLinkCheck`) before applying it, as Fleet Health does.
+- The bar refuses a symlinked preferences file with `test -L` (`prefsLinkCheck`) before applying it, as Fleet Health does. `Model.preferencesStep` owns the load order: each load bumps a generation, a check applies only for the generation it started on, a newer load gets a fresh check, and a failed load is never overwritten by an older check.
+- The Display dialog scrolls the focused control into view: a `Connections` on `win.activeFocusItem` calls `displayScroll.ensureVisible` for any item inside `displayColumn`.
 - Related: [[codebase/omarchy-plugin]], [[codebase/failure-highlight]], [[codebase/fleet-health-window]]

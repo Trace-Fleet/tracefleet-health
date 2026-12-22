@@ -6081,6 +6081,48 @@ private slots:
         QCOMPARE(item(content, "textScale100")->property("checked").toBool(), false);
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
+    void keyboardFocusScrollsTheDisplayDialogToTheFocusedControl() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/preferences.json";
+        QVERIFY(write(path, "{\"version\":1,\"textScale\":130}"));
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        Preferences preferences(path);
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings, &preferences);
+        QVERIFY(window);
+        window->resize(640, 460);
+        QTRY_COMPARE(window->height(), 460);
+        QObject *display = window->findChild<QObject *>("display");
+        QVERIFY(display);
+        QTest::keyClick(window, Qt::Key_D);
+        QTRY_VERIFY(display->property("visible").toBool());
+        QTest::qWait(400);
+        auto *content = display->property("contentItem").value<QQuickItem *>();
+        QQuickItem *scroll = item(content, "displayScroll");
+        if (!scroll && content->objectName() == QLatin1String("displayScroll"))
+            scroll = content;
+        QVERIFY(scroll);
+        QCOMPARE(scroll->property("contentY").toReal(), 0.0);
+        QQuickItem *autoHide = item(content, "autoHideSwitch");
+        QVERIFY(autoHide);
+        QVERIFY(autoHide->mapToItem(scroll, QPointF(0, autoHide->height())).y() > scroll->height());
+        for (int i = 0; i < 20 && !autoHide->hasActiveFocus(); ++i)
+            QTest::keyClick(window, Qt::Key_Tab);
+        QVERIFY(autoHide->hasActiveFocus());
+        QTRY_VERIFY(scroll->property("contentY").toReal() > 0);
+        const qreal top = autoHide->mapToItem(scroll, QPointF(0, 0)).y();
+        QVERIFY2(top >= 0 && top + autoHide->height() <= scroll->height(), qPrintable(QString::number(top)));
+        for (int i = 0; i < 20 && !item(content, "textScale100")->hasActiveFocus(); ++i)
+            QTest::keyClick(window, Qt::Key_Backtab);
+        QQuickItem *small = item(content, "textScale100");
+        QVERIFY(small->hasActiveFocus());
+        const qreal smallTop = small->mapToItem(scroll, QPointF(0, 0)).y();
+        QVERIFY2(smallTop >= 0 && smallTop + small->height() <= scroll->height(), qPrintable(QString::number(smallTop)));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
 };
 
 QTEST_MAIN(FleetHealthTests)

@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const source = readFileSync(new URL("../tracefleet.health/Model.js", import.meta.url), "utf8");
 const Model = vm.runInNewContext(
-  `${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget, switchConfirmVisible, switchErrorAfterExit, contrast, blend, hexOf, cardSurface, pillSurface, ink, inkRoles, highlightRoles, highlightInk, CARD_TINT, PILL_TINT, parsePreferences, guardedPreferences, preferencesPath, paletteFor, barVisible, statusWord, isLight })`,
+  `${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget, switchConfirmVisible, switchErrorAfterExit, contrast, blend, hexOf, cardSurface, pillSurface, ink, inkRoles, highlightRoles, highlightInk, CARD_TINT, PILL_TINT, parsePreferences, guardedPreferences, preferencesStep, PREFERENCES_LOAD, preferencesPath, paletteFor, barVisible, statusWord, isLight })`,
 );
 const THEMES = JSON.parse(readFileSync(new URL("./fixtures/omarchy-themes.json", import.meta.url), "utf8"));
 
@@ -546,9 +546,8 @@ test("the bar watches the preferences file live and resets to defaults when it g
   const view = /FileView \{\s*id: prefsFile\s*path: root\.preferencesPath([\s\S]*?)\n  \}/.exec(bar);
   assert.ok(view, "preferences FileView not found");
   assert.match(view[1], /watchChanges: true/);
-  assert.match(view[1], /root\.loadedPreferences = text\(\)/);
-  assert.match(view[1], /prefsLinkCheck\.running = true/);
-  assert.match(view[1], /onLoadFailed: root\.applyPreferences\("", false\)/);
+  assert.match(view[1], /onLoaded: root\.stepPreferences\(\{ type: "loaded", raw: text\(\) \}\)/);
+  assert.match(view[1], /onLoadFailed: root\.stepPreferences\(\{ type: "failed" \}\)/);
   assert.match(view[1], /onFileChanged: reload\(\)/);
   assert.match(bar, /Model\.paletteFor\(\{[\s\S]*\}, root\.prefs\.palette\)/);
 });
@@ -579,7 +578,7 @@ test("a symlinked preferences file is refused, like Fleet Health refuses it, so 
   assert.deepEqual(plainObject(Model.guardedPreferences(raw, true)), plainObject(Model.parsePreferences("")));
   assert.deepEqual(plainObject(Model.guardedPreferences(raw, undefined)), plainObject(Model.parsePreferences("")));
   const bar = readFileSync(new URL("../tracefleet.health/BarWidget.qml", import.meta.url), "utf8");
-  const check = /Process \{\s*id: prefsLinkCheck\s*command: \["test", "-L", root\.preferencesPath\]\s*onExited: function\(exitCode\) \{ root\.applyPreferences\(root\.loadedPreferences, exitCode === 0\) \}/.exec(bar);
+  const check = /Process \{\s*id: prefsLinkCheck\s*command: \["test", "-L", root\.preferencesPath\]\s*onExited: function\(exitCode\) \{ root\.stepPreferences\(\{ type: "checked", symlinked: exitCode === 0 \}\) \}/.exec(bar);
   assert.ok(check, "symlink check not found");
 });
 
@@ -589,4 +588,56 @@ test("a preferences object with its own hasOwnProperty key still parses", () => 
   assert.equal(prefs.palette, "high-contrast");
   assert.equal(prefs.strongBorders, true);
   assert.equal(Model.parsePreferences(JSON.stringify({ hasOwnProperty: 1, version: 2, palette: "colorblind" })).palette, "default");
+});
+
+function run(events) {
+  let state = Model.PREFERENCES_LOAD;
+  const applied = [];
+  const checks = [];
+  for (const event of events) {
+    const step = Model.preferencesStep(state, event);
+    state = step.state;
+    if (step.apply) applied.push(plainObject(step.apply));
+    if (step.check !== null) checks.push(step.check);
+  }
+  return { state, applied, checks };
+}
+
+test("a load is applied only after its own symlink check answers", () => {
+  const { applied, checks } = run([{ type: "loaded", raw: "A" }, { type: "checked", symlinked: false }]);
+  assert.deepEqual(checks, [1]);
+  assert.deepEqual(applied, [{ raw: "A", symlinked: false }]);
+});
+
+test("a load that fails while a check runs keeps the defaults, and the old check cannot bring back the stale settings", () => {
+  const { applied, checks } = run([{ type: "loaded", raw: "A" }, { type: "failed" }, { type: "checked", symlinked: false }]);
+  assert.deepEqual(checks, [1]);
+  assert.deepEqual(applied, [{ raw: "", symlinked: false }]);
+});
+
+test("a newer load during a check is checked again, so an older answer never decides it", () => {
+  const { applied, checks } = run([
+    { type: "loaded", raw: "A" },
+    { type: "loaded", raw: "B" },
+    { type: "checked", symlinked: false },
+    { type: "checked", symlinked: true },
+  ]);
+  assert.deepEqual(checks, [1, 2]);
+  assert.deepEqual(applied, [{ raw: "B", symlinked: true }]);
+  assert.equal(Model.guardedPreferences("B", true).palette, "default");
+});
+
+test("the load generation only grows, and a settled load starts no further checks", () => {
+  const { state, checks } = run([
+    { type: "loaded", raw: "A" },
+    { type: "checked", symlinked: false },
+    { type: "failed" },
+    { type: "loaded", raw: "C" },
+    { type: "checked", symlinked: false },
+    { type: "checked", symlinked: false },
+  ]);
+  assert.equal(state.generation, 3);
+  assert.deepEqual(checks, [1, 3]);
+  assert.equal(state.checking, null);
+  assert.equal(state.pending, false);
 });

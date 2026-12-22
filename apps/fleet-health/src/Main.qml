@@ -532,6 +532,31 @@ ApplicationWindow {
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: displayScroll.contentHeight > displayScroll.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded }
 
+            function ensureVisible(item) {
+                const top = item.mapToItem(displayColumn, 0, 0).y
+                const bottom = top + item.height
+                if (top < contentY)
+                    contentY = Math.max(0, top - 8)
+                else if (bottom > contentY + height)
+                    contentY = Math.min(Math.max(0, contentHeight - height), bottom - height + 8)
+            }
+
+            function isInside(item) {
+                for (let step = item; step; step = step.parent)
+                    if (step === displayColumn)
+                        return true
+                return false
+            }
+
+            Connections {
+                target: win
+                function onActiveFocusItemChanged() {
+                    const focused = win.activeFocusItem
+                    if (display.visible && focused && displayScroll.isInside(focused))
+                        displayScroll.ensureVisible(focused)
+                }
+            }
+
             ColumnLayout {
                 id: displayColumn
                 width: displayScroll.width - (displayScroll.contentHeight > displayScroll.height ? 16 : 0)

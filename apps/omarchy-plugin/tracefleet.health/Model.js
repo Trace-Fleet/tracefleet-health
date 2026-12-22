@@ -259,6 +259,35 @@ function guardedPreferences(raw, symlinked) {
   return parsePreferences(symlinked === false ? raw : "")
 }
 
+var PREFERENCES_LOAD = { generation: 0, raw: "", pending: false, checking: null }
+
+function preferencesStep(state, event) {
+  var next = Object.assign({}, state)
+  var apply = null
+  var check = null
+  if (event.type === "loaded") {
+    next.generation = state.generation + 1
+    next.raw = event.raw
+    next.pending = true
+  } else if (event.type === "failed") {
+    next.generation = state.generation + 1
+    next.raw = ""
+    next.pending = false
+    apply = { raw: "", symlinked: false }
+  } else if (event.type === "checked") {
+    if (state.checking === state.generation && state.pending) {
+      apply = { raw: state.raw, symlinked: event.symlinked }
+      next.pending = false
+    }
+    next.checking = null
+  }
+  if (next.pending && next.checking === null) {
+    next.checking = next.generation
+    check = next.generation
+  }
+  return { state: next, apply: apply, check: check }
+}
+
 function absolute(path) {
   return typeof path === "string" && path.charAt(0) === "/"
 }

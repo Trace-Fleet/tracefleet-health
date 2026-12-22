@@ -122,11 +122,18 @@ BarWidget {
     onFileChanged: reload()
   }
 
-  property string loadedPreferences: ""
+  property var prefsLoad: Model.PREFERENCES_LOAD
 
   function applyPreferences(raw, symlinked) {
     var next = Model.guardedPreferences(raw, symlinked)
     if (JSON.stringify(next) !== JSON.stringify(root.prefs)) root.prefs = next
+  }
+
+  function stepPreferences(event) {
+    var step = Model.preferencesStep(root.prefsLoad, event)
+    root.prefsLoad = step.state
+    if (step.apply) root.applyPreferences(step.apply.raw, step.apply.symlinked)
+    if (step.check !== null) Qt.callLater(function() { prefsLinkCheck.running = true })
   }
 
   FileView {
@@ -134,11 +141,8 @@ BarWidget {
     path: root.preferencesPath
     watchChanges: true
     printErrors: false
-    onLoaded: {
-      root.loadedPreferences = text()
-      if (!prefsLinkCheck.running) prefsLinkCheck.running = true
-    }
-    onLoadFailed: root.applyPreferences("", false)
+    onLoaded: root.stepPreferences({ type: "loaded", raw: text() })
+    onLoadFailed: root.stepPreferences({ type: "failed" })
     onFileChanged: reload()
   }
 
@@ -146,7 +150,7 @@ BarWidget {
   Process {
     id: prefsLinkCheck
     command: ["test", "-L", root.preferencesPath]
-    onExited: function(exitCode) { root.applyPreferences(root.loadedPreferences, exitCode === 0) }
+    onExited: function(exitCode) { root.stepPreferences({ type: "checked", symlinked: exitCode === 0 }) }
   }
 
   ShellIpc {
