@@ -1,24 +1,83 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO=""
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+  REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
+TREE=none
+if [[ -n "$REPO" && -f "$REPO/manifest.json" ]]; then
+  TREE=bundle
+elif [[ -n "$REPO" ]]; then
+  TREE=checkout
+fi
 DRY_RUN=false
 UNINSTALL=false
-for arg in "$@"; do
-  case "$arg" in
+BUNDLE=""
+CHECKSUMS=""
+RELEASE=""
+RELEASES="${TRACEFLEET_HEALTH_RELEASES_URL:-https://github.com/Trace-Fleet/tracefleet-health/releases}"
+USAGE="usage: ops/install.sh [--dry-run] [--uninstall | --bundle <tarball> [--checksums <SHA256SUMS>] | --from-release [<version>|latest]]"
+while (($#)); do
+  case "$1" in
     --dry-run) DRY_RUN=true ;;
     --uninstall) UNINSTALL=true ;;
-    *) echo "usage: ops/install.sh [--uninstall] [--dry-run]" >&2; exit 2 ;;
+    --bundle | --checksums)
+      [[ $# -ge 2 ]] || { echo "$USAGE" >&2; exit 2; }
+      if [[ "$1" == --bundle ]]; then BUNDLE="$2"; else CHECKSUMS="$2"; fi
+      shift
+      ;;
+    --from-release)
+      RELEASE=latest
+      if [[ $# -ge 2 && "$2" != --* ]]; then RELEASE="$2"; shift; fi
+      ;;
+    *) echo "$USAGE" >&2; exit 2 ;;
   esac
+  shift
 done
+if { $UNINSTALL && [[ -n "$BUNDLE$RELEASE" ]]; } || { [[ -n "$BUNDLE" && -n "$RELEASE" ]]; } || { [[ -n "$CHECKSUMS" && -z "$BUNDLE" ]]; }; then
+  echo "$USAGE" >&2
+  exit 2
+fi
+if ! $UNINSTALL && [[ -z "$BUNDLE" && "$TREE" == none ]]; then
+  RELEASE="${RELEASE:-latest}"
+fi
 
 UNIT_NAME=tracefleet-health-collector.service
 LAUNCHER="$HOME/.local/bin/tracefleet-health"
 UNIT="$HOME/.config/systemd/user/$UNIT_NAME"
 PLUGIN_LINK="$HOME/.config/omarchy/plugins/tracefleet.health"
-PLUGIN_DIR="$REPO/apps/omarchy-plugin/tracefleet.health"
-APP_DIR="$REPO/apps/fleet-health"
+RUNTIME="$HOME/.local/share/tracefleet-health"
 FLEET_BIN="$HOME/.local/bin/fleet-health"
+case "$TREE" in
+  checkout)
+    WORKDIR="$REPO"
+    HEALTH_MAIN="$REPO/packages/health/src/main.js"
+    COLLECTOR_MAIN="$REPO/packages/collector/src/main.js"
+    PLUGIN_DIR="$REPO/apps/omarchy-plugin/tracefleet.health"
+    APP_DIR="$REPO/apps/fleet-health"
+    APP_BIN_SRC="${FLEET_HEALTH_BUILD_DIR:-$APP_DIR/build}/fleet-health"
+    APP_DESKTOP_SRC="$APP_DIR/share/fleet-health.desktop"
+    APP_ICON_SRC="$APP_DIR/share/fleet-health.svg"
+    APP_LICENSE_SRC="$APP_DIR/LICENSE"
+    ;;
+  bundle)
+    BUNDLE_VERSION="$(jq -r '.version' "$REPO/manifest.json")"
+    NODE_VERSION="$(jq -r '.node' "$REPO/manifest.json")"
+    if [[ ! "$BUNDLE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$NODE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      echo "$REPO/manifest.json does not name a bundle version and node version" >&2
+      exit 1
+    fi
+    WORKDIR="$RUNTIME/lib"
+    HEALTH_MAIN="$RUNTIME/lib/packages/health/src/main.js"
+    COLLECTOR_MAIN="$RUNTIME/lib/node_modules/@tracefleet-health/collector/src/main.js"
+    PLUGIN_DIR="$RUNTIME/share/omarchy-plugin/tracefleet.health"
+    APP_BIN_SRC="$REPO/bin/fleet-health"
+    APP_DESKTOP_SRC="$REPO/share/applications/fleet-health.desktop"
+    APP_ICON_SRC="$REPO/share/icons/hicolor/scalable/apps/fleet-health.svg"
+    APP_LICENSE_SRC="$REPO/share/licenses/fleet-health/LICENSE"
+    ;;
+esac
 FLEET_DESKTOP="$HOME/.local/share/applications/fleet-health.desktop"
 FLEET_ICON="$HOME/.local/share/icons/hicolor/scalable/apps/fleet-health.svg"
 FLEET_LICENSE="$HOME/.local/share/licenses/fleet-health/LICENSE"
@@ -156,7 +215,19 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 launcher() {
-  printf '#!/bin/sh\nexec %q exec -C %q -- node %q "$@"\n' "$MISE" "$REPO" "$REPO/packages/health/src/main.js"
+  if [[ "$TREE" == bundle ]]; then
+    printf '#!/bin/sh\nexec %q exec %q -- node %q "$@"\n' "$MISE" "node@$NODE_VERSION" "$HEALTH_MAIN"
+  else
+    printf '#!/bin/sh\nexec %q exec -C %q -- node %q "$@"\n' "$MISE" "$REPO" "$HEALTH_MAIN"
+  fi
+}
+
+mise_scope_arg() {
+  if [[ "$TREE" == bundle ]]; then
+    systemd_arg "node@$NODE_VERSION"
+  else
+    printf -- '-C %s' "$(systemd_arg "$REPO")"
+  fi
 }
 
 unit() {
@@ -166,8 +237,8 @@ Description=tracefleet-health OTLP collector on 127.0.0.1:$COLLECTOR_PORT
 
 [Service]
 Type=simple
-WorkingDirectory=${REPO//%/%%}
-ExecStart=$(systemd_arg "$MISE") exec -C $(systemd_arg "$REPO") -- node $(systemd_arg "$REPO/packages/collector/src/main.js")
+WorkingDirectory=${WORKDIR//%/%%}
+ExecStart=$(systemd_arg "$MISE") exec $(mise_scope_arg) -- node $(systemd_arg "$COLLECTOR_MAIN")
 Environment=TRACEFLEET_HEALTH_PORT=$COLLECTOR_PORT
 Restart=on-failure
 RestartSec=2
@@ -619,12 +690,12 @@ require_copy_target() {
 }
 
 prepare_desktop() {
-  if [[ ! -x "$APP_DIR/bin/build" ]]; then
+  if [[ "$TREE" == checkout && ! -x "$APP_DIR/bin/build" ]]; then
     echo "skipped Fleet Health app: $APP_DIR not found"
     return
   fi
   local source
-  for source in "$APP_DIR/share/fleet-health.desktop" "$APP_DIR/share/fleet-health.svg" "$APP_DIR/LICENSE"; do
+  for source in "$APP_DESKTOP_SRC" "$APP_ICON_SRC" "$APP_LICENSE_SRC"; do
     if [[ ! -f "$source" ]]; then
       echo "missing $source" >&2
       exit 1
@@ -634,6 +705,14 @@ prepare_desktop() {
   require_copy_target "$FLEET_DESKTOP"
   require_copy_target "$FLEET_ICON"
   require_copy_target "$FLEET_LICENSE"
+  if [[ "$TREE" == bundle ]]; then
+    if [[ ! -f "$APP_BIN_SRC" ]]; then
+      echo "missing $APP_BIN_SRC" >&2
+      exit 1
+    fi
+    DESKTOP=ready
+    return
+  fi
   if $DRY_RUN; then
     echo "would build $APP_DIR and install fleet-health under $HOME/.local"
     DESKTOP=ready
@@ -645,9 +724,8 @@ prepare_desktop() {
     echo "skipped Fleet Health app: build failed"
     return
   fi
-  local build="${FLEET_HEALTH_BUILD_DIR:-$APP_DIR/build}"
-  if [[ ! -f "$build/fleet-health" ]]; then
-    echo "skipped Fleet Health app: missing $build/fleet-health"
+  if [[ ! -f "$APP_BIN_SRC" ]]; then
+    echo "skipped Fleet Health app: missing $APP_BIN_SRC"
     return
   fi
   DESKTOP=ready
@@ -657,16 +735,59 @@ install_desktop() {
   if [[ "$DESKTOP" != ready ]]; then
     return
   fi
-  local build="${FLEET_HEALTH_BUILD_DIR:-$APP_DIR/build}"
   # Dry-run never compares a leftover build artifact: a real install rebuilds first.
-  if $DRY_RUN; then
+  if $DRY_RUN && [[ "$TREE" == checkout ]]; then
     echo "would rebuild and install $FLEET_BIN"
   else
-    sync_copy "$FLEET_BIN" 755 "$build/fleet-health"
+    sync_copy "$FLEET_BIN" 755 "$APP_BIN_SRC"
   fi
-  sync_copy "$FLEET_DESKTOP" 644 "$APP_DIR/share/fleet-health.desktop"
-  sync_copy "$FLEET_ICON" 644 "$APP_DIR/share/fleet-health.svg"
-  sync_copy "$FLEET_LICENSE" 644 "$APP_DIR/LICENSE"
+  sync_copy "$FLEET_DESKTOP" 644 "$APP_DESKTOP_SRC"
+  sync_copy "$FLEET_ICON" 644 "$APP_ICON_SRC"
+  sync_copy "$FLEET_LICENSE" 644 "$APP_LICENSE_SRC"
+}
+
+preflight_runtime() {
+  if [[ -L "$RUNTIME" ]] || [[ -e "$RUNTIME" && ! -f "$RUNTIME/manifest.json" ]]; then
+    echo "$RUNTIME exists and is not an installed tracefleet-health bundle; move it away and run again" >&2
+    exit 1
+  fi
+}
+
+sync_runtime() {
+  if [[ "$TREE" != bundle ]]; then
+    return
+  fi
+  if [[ "$REPO" -ef "$RUNTIME" ]] || { [[ -d "$RUNTIME" ]] && diff -rq "$REPO" "$RUNTIME" >/dev/null 2>&1; }; then
+    echo "unchanged $RUNTIME"
+    return
+  fi
+  if $DRY_RUN; then
+    echo "would install bundle $BUNDLE_VERSION to $RUNTIME (now: $(jq -r '.version' "$RUNTIME/manifest.json" 2>/dev/null || echo absent))"
+    return
+  fi
+  local next="$RUNTIME.new"
+  rm -rf "$next"
+  mkdir -p "$(dirname "$RUNTIME")"
+  cp -R "$REPO" "$next"
+  chmod -R u=rwX,go=rX "$next"
+  rm -rf "$RUNTIME"
+  mv "$next" "$RUNTIME"
+  CHANGED+=("$RUNTIME")
+  echo "installed bundle $BUNDLE_VERSION to $RUNTIME"
+}
+
+remove_runtime() {
+  if [[ -e "$RUNTIME.new" ]] && ! $DRY_RUN; then
+    rm -rf "$RUNTIME.new"
+  fi
+  if [[ ! -e "$RUNTIME" ]]; then
+    echo "absent $RUNTIME"
+  elif $DRY_RUN; then
+    echo "would remove $RUNTIME"
+  else
+    rm -rf "$RUNTIME"
+    echo "removed $RUNTIME"
+  fi
 }
 
 sync_link() {
@@ -773,58 +894,160 @@ uninstall() {
   fi
   remove_path "$AGY_ENV"
   gemini_uninstall
+  if [[ -L "$RUNTIME" ]] || [[ -e "$RUNTIME" && ! -f "$RUNTIME/manifest.json" ]]; then
+    echo "skipped $RUNTIME: not an installed tracefleet-health bundle"
+  else
+    remove_runtime
+  fi
   $DRY_RUN && echo "dry run: nothing was written"
   return 0
 }
 
-if $UNINSTALL; then
-  uninstall
-  exit 0
-fi
+fetch_release() {
+  local version="$RELEASE" landed name
+  command -v curl >/dev/null || { echo "curl is required to download a release" >&2; exit 1; }
+  if [[ "$version" == latest ]]; then
+    landed="$(curl -fsSLI --proto-redir '=https' -o /dev/null -w '%{url_effective}' "$RELEASES/latest" 2>/dev/null)" || landed=""
+    version="${landed##*/releases/tag/}"
+    if [[ -z "$landed" || "$version" == "$landed" ]]; then
+      echo "no published release found at $RELEASES/latest; clone the repository and run ops/install.sh from the checkout instead" >&2
+      exit 1
+    fi
+  fi
+  version="${version#v}"
+  if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "release version must look like 1.2.3 or latest (got '$version')" >&2
+    exit 1
+  fi
+  name="tracefleet-health-$version-linux-$(uname -m).tar.gz"
+  mkdir -p "$WORK/download"
+  BUNDLE="$WORK/download/$name"
+  CHECKSUMS="$WORK/download/SHA256SUMS"
+  echo "downloading $RELEASES/download/v$version/$name"
+  if ! { curl -fsSL --proto-redir '=https' -o "$BUNDLE" "$RELEASES/download/v$version/$name" \
+    && curl -fsSL --proto-redir '=https' -o "$CHECKSUMS" "$RELEASES/download/v$version/SHA256SUMS"; }; then
+    echo "cannot download release v$version for $(uname -m) from $RELEASES" >&2
+    exit 1
+  fi
+}
 
-CODEX_INSTALL_KEYS="$(codex_install_keys)"
-toml_preflight "$GROK_CONFIG" telemetry "$GROK_KEYS"
-toml_preflight "$CODEX_CONFIG" otel "$CODEX_INSTALL_KEYS"
-gemini_preflight
-require_tomllib
-require_mise
-preflight_plugin
-prepare_desktop
-sync_file "$LAUNCHER" 755 launcher
-sync_file "$UNIT" 644 unit
-sync_file "$SETTINGS" 600 settings
-sync_link
-toml_install Grok "$GROK_DIR" 644 telemetry "$GROK_KEYS"
-toml_install Codex "$CODEX_DIR" 600 otel "$CODEX_INSTALL_KEYS"
-if [[ -d "$GEMINI_DIR" ]]; then
-  sync_file "$(resolve_path "$GEMINI_SETTINGS")" 600 gemini_settings
-else
-  echo "skipped Gemini CLI telemetry: $GEMINI_DIR not found"
-fi
-if [[ -d "$AGY_DIR" ]]; then
-  sync_file "$AGY_ENV" 644 agy_env
-else
-  echo "skipped Antigravity telemetry: $AGY_DIR not found"
-fi
-install_desktop
+verify_bundle() {
+  local name want have
+  name="$(basename -- "$BUNDLE")"
+  if [[ ! -f "$BUNDLE" || ! -f "$CHECKSUMS" ]]; then
+    echo "need both the bundle and its checksums file: $BUNDLE, $CHECKSUMS" >&2
+    exit 1
+  fi
+  want="$(awk -v name="$name" '$2 == name || $2 == "*" name { print $1; found++ } END { exit found != 1 }' "$CHECKSUMS")" || {
+    echo "$CHECKSUMS has no single entry for $name; nothing was installed" >&2
+    exit 1
+  }
+  have="$(sha256sum -- "$BUNDLE")"
+  have="${have%% *}"
+  if [[ ! "$want" =~ ^[0-9a-f]{64}$ || "$have" != "$want" ]]; then
+    echo "SHA-256 mismatch for $name: expected $want, got $have; nothing was installed" >&2
+    exit 1
+  fi
+  echo "verified SHA-256 of $name"
+}
 
-if $DRY_RUN; then
-  echo "would run: systemctl --user daemon-reload (if the unit changed), systemctl --user enable --now $UNIT_NAME"
-  echo "would run: omarchy bar put tracefleet.health --section right"
-  echo "dry run: nothing was written"
-  exit 0
-fi
+extract_bundle() {
+  local top
+  top="$(basename -- "$BUNDLE" .tar.gz)"
+  if [[ ! "$top" =~ ^tracefleet-health-[0-9]+\.[0-9]+\.[0-9]+-linux-[a-z0-9_]+$ ]]; then
+    echo "$BUNDLE is not named tracefleet-health-<version>-linux-<arch>.tar.gz" >&2
+    exit 1
+  fi
+  mkdir -p "$WORK/bundle"
+  python3 -I -c '
+import pathlib, sys, tarfile
+archive, dest, top = sys.argv[1:4]
+with tarfile.open(archive, "r:gz") as tar:
+    members = tar.getmembers()
+    for member in members:
+        path = pathlib.PurePosixPath(member.name)
+        if path.is_absolute() or ".." in path.parts or path.parts[:1] != (top,) or not (member.isfile() or member.isdir()):
+            raise SystemExit(f"refusing unsafe archive entry {member.name!r}; nothing was installed")
+    tar.extractall(dest, members=members, filter="data")
+' "$BUNDLE" "$WORK/bundle" "$top" || exit 1
+  EXTRACTED="$WORK/bundle/$top"
+  if [[ "$(jq -r '.name' "$EXTRACTED/manifest.json" 2>/dev/null)" != tracefleet-health || ! -f "$EXTRACTED/ops/install.sh" ]]; then
+    echo "$BUNDLE is not a tracefleet-health release bundle; nothing was installed" >&2
+    exit 1
+  fi
+}
 
-if [[ " ${CHANGED[*]} " == *" $UNIT "* ]]; then
-  systemctl --user daemon-reload
-  systemctl --user enable "$UNIT_NAME"
-  systemctl --user restart "$UNIT_NAME"
-  echo "restarted $UNIT_NAME"
-else
-  systemctl --user enable --now "$UNIT_NAME"
-fi
-omarchy bar put tracefleet.health --section right
-echo "installed; start new Claude Code, Grok, Codex and Gemini CLI sessions to pick up the telemetry settings"
-if [[ " ${CHANGED[*]} " == *" $AGY_ENV "* ]]; then
-  echo "log out and back in for Antigravity to pick up its settings"
-fi
+install_bundle() {
+  require_tomllib
+  if [[ -n "$RELEASE" ]]; then
+    fetch_release
+  fi
+  CHECKSUMS="${CHECKSUMS:-$(dirname -- "$BUNDLE")/SHA256SUMS}"
+  verify_bundle
+  extract_bundle
+  local args=()
+  $DRY_RUN && args+=(--dry-run)
+  bash "$EXTRACTED/ops/install.sh" "${args[@]}" </dev/null
+}
+
+main() {
+  if $UNINSTALL; then
+    uninstall
+    exit 0
+  fi
+  if [[ -n "$BUNDLE$RELEASE" ]]; then
+    install_bundle
+    exit 0
+  fi
+
+  CODEX_INSTALL_KEYS="$(codex_install_keys)"
+  toml_preflight "$GROK_CONFIG" telemetry "$GROK_KEYS"
+  toml_preflight "$CODEX_CONFIG" otel "$CODEX_INSTALL_KEYS"
+  gemini_preflight
+  require_tomllib
+  require_mise
+  preflight_plugin
+  [[ "$TREE" == bundle ]] && preflight_runtime
+  prepare_desktop
+  sync_runtime
+  sync_file "$LAUNCHER" 755 launcher
+  sync_file "$UNIT" 644 unit
+  sync_file "$SETTINGS" 600 settings
+  sync_link
+  toml_install Grok "$GROK_DIR" 644 telemetry "$GROK_KEYS"
+  toml_install Codex "$CODEX_DIR" 600 otel "$CODEX_INSTALL_KEYS"
+  if [[ -d "$GEMINI_DIR" ]]; then
+    sync_file "$(resolve_path "$GEMINI_SETTINGS")" 600 gemini_settings
+  else
+    echo "skipped Gemini CLI telemetry: $GEMINI_DIR not found"
+  fi
+  if [[ -d "$AGY_DIR" ]]; then
+    sync_file "$AGY_ENV" 644 agy_env
+  else
+    echo "skipped Antigravity telemetry: $AGY_DIR not found"
+  fi
+  install_desktop
+
+  if $DRY_RUN; then
+    echo "would run: systemctl --user daemon-reload (if the unit changed), systemctl --user enable --now $UNIT_NAME"
+    echo "would run: omarchy bar put tracefleet.health --section right"
+    echo "dry run: nothing was written"
+    exit 0
+  fi
+
+  if [[ " ${CHANGED[*]} " == *" $UNIT "* ]]; then
+    systemctl --user daemon-reload
+    systemctl --user enable "$UNIT_NAME"
+    systemctl --user restart "$UNIT_NAME"
+    echo "restarted $UNIT_NAME"
+  else
+    systemctl --user enable --now "$UNIT_NAME"
+  fi
+  omarchy bar put tracefleet.health --section right
+  echo "installed; start new Claude Code, Grok, Codex and Gemini CLI sessions to pick up the telemetry settings"
+  if [[ " ${CHANGED[*]} " == *" $AGY_ENV "* ]]; then
+    echo "log out and back in for Antigravity to pick up its settings"
+  fi
+}
+
+main
