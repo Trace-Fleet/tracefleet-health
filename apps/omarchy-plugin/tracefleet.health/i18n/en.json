@@ -8,5 +8,11 @@
   "cancel": "Cancel",
   "clearPreference": "Clear",
   "preference": "Chief-of-staff prefers %1",
-  "switchFailed": "Could not switch: %1"
+  "switchFailed": "Could not switch: %1",
+  "statusHealthy": "Fleet health: healthy",
+  "statusWarning": "Fleet health: warning",
+  "statusUrgent": "Fleet health: urgent",
+  "statusUnavailable": "Fleet health: unavailable",
+  "statusIdle": "Fleet health: idle",
+  "statusLearning": "Fleet health: still learning"
 }

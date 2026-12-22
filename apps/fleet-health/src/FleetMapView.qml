@@ -116,7 +116,7 @@ PageScrollView {
             Layout.fillWidth: true
             visible: text !== ""
             text: root.loaded ? root.map.summary : ""
-            font.pixelSize: 22
+            font.pixelSize: Math.round(22 * preferences.textScale / 100)
             wrapMode: Text.Wrap
             color: theme.foreground
         }
@@ -169,8 +169,8 @@ PageScrollView {
                 Layout.fillWidth: true
                 implicitHeight: body.implicitHeight + 24
                 color: theme.background
-                border.color: theme.colors.selection
-                border.width: 1
+                border.color: preferences.strongBorders ? theme.foreground : theme.colors.selection
+                border.width: preferences.strongBorders ? 2 : 1
                 radius: theme.radius
                 clip: true
 
@@ -199,10 +199,16 @@ PageScrollView {
                             objectName: "fleetProviderName"
                             Layout.fillWidth: true
                             text: card.modelData.name || ""
-                            font.pixelSize: 16
+                            font.pixelSize: Math.round(16 * preferences.textScale / 100)
                             font.bold: true
                             elide: Text.ElideRight
                             color: theme.foreground
+                        }
+                        Label {
+                            objectName: "fleetGlyph"
+                            text: ProviderState.glyph(card.modelData.state || "")
+                            color: theme.statusInk(card.modelData.state || "")
+                            Accessible.ignored: true
                         }
 
                         Label {
@@ -263,7 +269,7 @@ PageScrollView {
                                     elide: Text.ElideRight
                                     text: modelData.label
                                     color: theme.boardNote
-                                    font.pixelSize: 12
+                                    font.pixelSize: Math.round(12 * preferences.textScale / 100)
                                     font.bold: !!modelData.severity
                                 }
                                 Label {
@@ -271,7 +277,7 @@ PageScrollView {
                                     Layout.fillWidth: true
                                     text: modelData.value
                                     color: theme.colors ? theme.severityInk(modelData.severity) : theme.foreground
-                                    font.pixelSize: 15
+                                    font.pixelSize: Math.round(15 * preferences.textScale / 100)
                                     font.bold: !!modelData.severity
                                     elide: Text.ElideRight
                                 }
@@ -302,8 +308,14 @@ PageScrollView {
                 spacing: 12
 
                 Label {
+                    objectName: "fleetSessionGlyph"
+                    text: ProviderState.glyph(ProviderState.sessionState(sessionRow.modelData.status || ""))
+                    color: root.sessionInk(sessionRow.modelData.status || "")
+                    Accessible.ignored: true
+                }
+                Label {
                     objectName: "fleetSessionStatus"
-                    Layout.preferredWidth: 88
+                    Layout.preferredWidth: Math.round(88 * preferences.textScale / 100)
                     text: backend.sessionStatusLabel(sessionRow.modelData.status || "")
                     font.bold: true
                     color: root.sessionInk(sessionRow.modelData.status || "")
@@ -378,6 +390,12 @@ PageScrollView {
                     text: (activityRow.modelData.providerName || "") + "  ·  " + (activityRow.modelData.model || "")
                     elide: Text.ElideRight
                     color: theme.foreground
+                }
+                Label {
+                    objectName: "fleetActivityGlyph"
+                    text: ProviderState.glyph(activityRow.modelData.ok ? "normal" : "failing")
+                    color: activityRow.modelData.ok ? theme.statusInk("normal") : theme.statusInk("failing")
+                    Accessible.ignored: true
                 }
                 Label {
                     objectName: "fleetActivityOutcome"

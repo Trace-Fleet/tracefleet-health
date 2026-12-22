@@ -19,8 +19,16 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+    // Left unset at 100%, so each control keeps the style's own size.
+    Binding {
+        target: win
+        property: "font.pixelSize"
+        when: preferences.textScale !== 100
+        value: Math.round(14 * preferences.textScale / 100)
+    }
     Shortcut { sequence: "?"; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "D"; onActivated: display.opened ? display.close() : display.open() }
     Shortcut { sequence: "Space"; onActivated: backend.primaryAction() }
     Shortcut { sequence: "B"; onActivated: backend.page = "board" }
     Shortcut {
@@ -166,6 +174,13 @@ ApplicationWindow {
                 Item { Layout.fillWidth: true }
 
                 PaletteButton {
+                    id: displayButton
+                    objectName: "displayButton"
+                    text: qsTr("Display")
+                    focusPolicy: Qt.NoFocus
+                    onClicked: display.opened ? display.close() : display.open()
+                }
+                PaletteButton {
                     id: refreshButton
                     objectName: "refreshButton"
                     text: qsTr("Refresh")
@@ -195,8 +210,12 @@ ApplicationWindow {
 
                     ComboBox {
                         id: vendorFilter
+                        FocusRing {}
+                        font.pixelSize: Math.round(16 * preferences.textScale / 100)
+                        Binding { target: vendorFilter.popup.enter; property: "enabled"; value: !preferences.reducedMotion }
+                        Binding { target: vendorFilter.popup.exit; property: "enabled"; value: !preferences.reducedMotion }
                         objectName: "vendorFilter"
-                        Layout.preferredWidth: 180
+                        Layout.preferredWidth: Math.round(180 * preferences.textScale / 100)
                         model: backend.usageProviderChoices
                         textRole: "label"
                         valueRole: "id"
@@ -215,8 +234,12 @@ ApplicationWindow {
 
                     ComboBox {
                         id: rangeFilter
+                        FocusRing {}
+                        font.pixelSize: Math.round(16 * preferences.textScale / 100)
+                        Binding { target: rangeFilter.popup.enter; property: "enabled"; value: !preferences.reducedMotion }
+                        Binding { target: rangeFilter.popup.exit; property: "enabled"; value: !preferences.reducedMotion }
                         objectName: "rangeFilter"
-                        Layout.preferredWidth: 100
+                        Layout.preferredWidth: Math.round(100 * preferences.textScale / 100)
                         model: backend.usageRanges
                         onActivated: backend.usageRange = currentText
                         Binding {
@@ -230,6 +253,7 @@ ApplicationWindow {
 
                     Button {
                         id: costMetric
+                        FocusRing {}
                         objectName: "costMetric"
                         text: qsTr("Cost")
                         checkable: true
@@ -244,6 +268,7 @@ ApplicationWindow {
                     }
                     Button {
                         id: tokensMetric
+                        FocusRing {}
                         objectName: "tokensMetric"
                         text: qsTr("Tokens")
                         checkable: true
@@ -258,6 +283,7 @@ ApplicationWindow {
                     }
                     Button {
                         id: limitsMetric
+                        FocusRing {}
                         objectName: "limitsMetric"
                         text: qsTr("Limits")
                         checkable: true
@@ -300,7 +326,7 @@ ApplicationWindow {
                     FilterMenu {
                         id: sessionsVendorFilter
                         objectName: "sessionsVendorFilter"
-                        Layout.preferredWidth: 180
+                        Layout.preferredWidth: Math.round(180 * preferences.textScale / 100)
                         choices: backend.sessionsProviderChoices
                         selected: backend.sessionsProviders
                         filterActive: backend.page === "sessions" && backend.selectedSessionId === ""
@@ -310,7 +336,7 @@ ApplicationWindow {
                     FilterMenu {
                         id: sessionsStatusFilter
                         objectName: "sessionsStatusFilter"
-                        Layout.preferredWidth: 160
+                        Layout.preferredWidth: Math.round(160 * preferences.textScale / 100)
                         choices: backend.sessionsStatusChoices
                         selected: backend.sessionsStatuses
                         filterActive: backend.page === "sessions" && backend.selectedSessionId === ""
@@ -319,8 +345,12 @@ ApplicationWindow {
 
                     ComboBox {
                         id: sessionsRangeFilter
+                        FocusRing {}
+                        font.pixelSize: Math.round(16 * preferences.textScale / 100)
+                        Binding { target: sessionsRangeFilter.popup.enter; property: "enabled"; value: !preferences.reducedMotion }
+                        Binding { target: sessionsRangeFilter.popup.exit; property: "enabled"; value: !preferences.reducedMotion }
                         objectName: "sessionsRangeFilter"
-                        Layout.preferredWidth: 100
+                        Layout.preferredWidth: Math.round(100 * preferences.textScale / 100)
                         model: backend.sessionsRanges
                         onActivated: backend.sessionsRange = currentText
                         Binding {
@@ -361,8 +391,12 @@ ApplicationWindow {
 
                     ComboBox {
                         id: fleetWindow
+                        FocusRing {}
+                        font.pixelSize: Math.round(16 * preferences.textScale / 100)
+                        Binding { target: fleetWindow.popup.enter; property: "enabled"; value: !preferences.reducedMotion }
+                        Binding { target: fleetWindow.popup.exit; property: "enabled"; value: !preferences.reducedMotion }
                         objectName: "fleetWindow"
-                        Layout.preferredWidth: 100
+                        Layout.preferredWidth: Math.round(100 * preferences.textScale / 100)
                         model: backend.mapWindows
                         onActivated: backend.mapWindow = currentText
                         Binding {
@@ -397,6 +431,8 @@ ApplicationWindow {
 
     Popup {
         id: help
+        Binding { target: help.enter; property: "enabled"; value: !preferences.reducedMotion }
+        Binding { target: help.exit; property: "enabled"; value: !preferences.reducedMotion }
         objectName: "help"
         anchors.centerIn: Overlay.overlay
         modal: true
@@ -426,6 +462,7 @@ ApplicationWindow {
                     { keys: "F", action: qsTr("Show the fleet map") },
                     { keys: "R", action: qsTr("Show replay") },
                     { keys: "←  →", action: qsTr("Step the replay") },
+                    { keys: "D", action: qsTr("Display and accessibility") },
                     { keys: "?", action: qsTr("Show or hide the shortcuts") },
                     { keys: "Q", action: qsTr("Quit") }
                 ]
@@ -434,12 +471,182 @@ ApplicationWindow {
                     spacing: 24
 
                     Label {
-                        Layout.preferredWidth: 64
+                        Layout.preferredWidth: Math.round(64 * preferences.textScale / 100)
                         text: modelData.keys
                         color: theme.accent
                         font.bold: true
                     }
                     Label { text: modelData.action }
+                }
+            }
+        }
+    }
+    Popup {
+        id: display
+        Binding { target: display.enter; property: "enabled"; value: !preferences.reducedMotion }
+        Binding { target: display.exit; property: "enabled"; value: !preferences.reducedMotion }
+        objectName: "display"
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(win.width - 48, Math.round(440 * preferences.textScale / 100))
+        height: Math.min(implicitHeight, win.height - 48)
+        contentHeight: displayColumn.implicitHeight
+        modal: true
+        focus: true
+        padding: 24
+        background: Rectangle {
+            color: theme.background
+            border.color: preferences.strongBorders ? theme.foreground : theme.colors.selection
+            border.width: preferences.strongBorders ? 2 : 1
+            radius: theme.radius
+        }
+        component SettingSwitch: Switch {
+            id: setting
+            property bool value
+            property var apply
+            Layout.fillWidth: true
+            checked: value
+            // Toggling assigns checked; re-arm the binding so a reload, or a save that failed, shows the saved value.
+            onToggled: {
+                apply(checked)
+                checked = Qt.binding(function () { return setting.value })
+            }
+            font.pixelSize: Math.round(14 * preferences.textScale / 100)
+            Material.accent: theme.accent
+            contentItem: Text {
+                leftPadding: setting.mirrored ? 0 : setting.indicator.width + setting.spacing
+                rightPadding: setting.mirrored ? setting.indicator.width + setting.spacing : 0
+                text: setting.text
+                font: setting.font
+                color: theme.foreground
+                wrapMode: Text.Wrap
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
+        Flickable {
+            id: displayScroll
+            objectName: "displayScroll"
+            anchors.fill: parent
+            clip: true
+            contentWidth: width
+            contentHeight: displayColumn.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: displayScroll.contentHeight > displayScroll.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded }
+
+            function ensureVisible(item) {
+                const top = item.mapToItem(displayColumn, 0, 0).y
+                const bottom = top + item.height
+                if (top < contentY)
+                    contentY = Math.max(0, top - 8)
+                else if (bottom > contentY + height)
+                    contentY = Math.min(Math.max(0, contentHeight - height), bottom - height + 8)
+            }
+
+            function isInside(item) {
+                for (let step = item; step; step = step.parent)
+                    if (step === displayColumn)
+                        return true
+                return false
+            }
+
+            Connections {
+                target: win
+                function onActiveFocusItemChanged() {
+                    const focused = win.activeFocusItem
+                    if (display.visible && focused && displayScroll.isInside(focused))
+                        displayScroll.ensureVisible(focused)
+                }
+            }
+
+            ColumnLayout {
+                id: displayColumn
+                width: displayScroll.width - (displayScroll.contentHeight > displayScroll.height ? 16 : 0)
+                spacing: 12
+                LayoutMirroring.enabled: win.rightToLeft
+                LayoutMirroring.childrenInherit: true
+                Label {
+                    text: qsTr("Display & accessibility")
+                    font.pixelSize: Math.round(18 * preferences.textScale / 100)
+                    font.bold: true
+                    color: theme.foreground
+                }
+                Label {
+                    text: qsTr("Palette")
+                    font.bold: true
+                    color: theme.foreground
+                }
+                PaletteComboBox {
+                    objectName: "paletteChoice"
+                    Layout.fillWidth: true
+                    implicitHeight: Math.round(48 * preferences.textScale / 100)
+                    menuName: "paletteChoiceMenu"
+                    rowName: "paletteChoiceRow"
+                    entries: [
+                        { id: "default", title: qsTr("Theme default"), note: qsTr("The colours of your Omarchy theme") },
+                        { id: "colorblind", title: qsTr("Colorblind-safe"), note: qsTr("Blue, amber and magenta, never red against green") },
+                        { id: "high-contrast", title: qsTr("High contrast"), note: qsTr("Black and white surfaces with the strongest status colours") }
+                    ]
+                    subtitleOf: function (entry) { return entry.note }
+                    selected: preferences.palette
+                    onPicked: function (key) { preferences.palette = key }
+                }
+                Label {
+                    text: qsTr("Text size")
+                    font.bold: true
+                    color: theme.foreground
+                }
+                RowLayout {
+                    spacing: 8
+                    Repeater {
+                        model: [100, 115, 130]
+                        delegate: PaletteButton {
+                            required property int modelData
+                            objectName: "textScale" + modelData
+                            text: qsTr("%1%").arg(modelData)
+                            checked: preferences.textScale === modelData
+                            onClicked: preferences.textScale = modelData
+                        }
+                    }
+                }
+                SettingSwitch {
+                    objectName: "strongBordersSwitch"
+                    text: qsTr("Stronger card and badge borders")
+                    value: preferences.strongBorders
+                    apply: function (on) { preferences.strongBorders = on }
+                }
+                SettingSwitch {
+                    objectName: "focusRingsSwitch"
+                    text: qsTr("Visible keyboard focus rings")
+                    value: preferences.focusRings
+                    apply: function (on) { preferences.focusRings = on }
+                }
+                SettingSwitch {
+                    objectName: "reducedMotionSwitch"
+                    text: qsTr("Calm motion: no sliding or fading")
+                    value: preferences.reducedMotion
+                    apply: function (on) { preferences.reducedMotion = on }
+                }
+                SettingSwitch {
+                    objectName: "autoHideSwitch"
+                    text: qsTr("Hide the top-bar icon while every provider is healthy")
+                    value: preferences.autoHideWhenHealthy
+                    apply: function (on) { preferences.autoHideWhenHealthy = on }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Saved for this app and the Omarchy top bar.")
+                    wrapMode: Text.Wrap
+                    font.pixelSize: Math.round(12 * preferences.textScale / 100)
+                    color: theme.secondary
+                }
+                Label {
+                    objectName: "displaySaveError"
+                    Layout.fillWidth: true
+                    visible: preferences.saveFailed
+                    text: qsTr("Could not save %1. The setting was not changed.").arg(preferences.path)
+                    wrapMode: Text.WrapAnywhere
+                    font.pixelSize: Math.round(12 * preferences.textScale / 100)
+                    font.bold: true
+                    color: theme.severityInk("urgent")
                 }
             }
         }

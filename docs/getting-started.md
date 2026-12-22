@@ -62,7 +62,7 @@ Claude Code does not send prompt text unless you turn that on yourself, and the 
 
 	The provider you used is no longer `Not reporting`.
 
-The dot is a hollow ring at first. That is normal. See [Why is the dot a hollow ring?](faq.md#why-is-the-dot-a-hollow-ring)
+The bar shows a hollow square at first. That is normal. See [Why is the dot a square or a ring?](faq.md#why-is-the-dot-a-square-or-a-ring)
 
 ## Open the Fleet Health window
 

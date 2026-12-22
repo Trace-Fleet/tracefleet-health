@@ -4,18 +4,22 @@ This page describes everything the bar dot and the panel show. The words here ma
 
 ## The dot
 
-The bar shows one dot for all your AI providers. Its colour is the worst state of any provider, so one struggling provider is enough to change it. The dot refreshes every 5 seconds and always compares the last 15 minutes with the 7 days before them.
+The bar shows one status symbol for all your AI providers. Its shape and colour show the worst state of any provider, so one struggling provider is enough to change it. The symbol refreshes every 5 seconds and always compares the last 15 minutes with the 7 days before them.
 
-| Dot | State | Meaning |
-| --- | --- | --- |
-| Red, filled | Failing | At least one provider fails often or is much slower than usual. |
-| Amber, filled | Slower than usual | At least one provider is slower than usual or fails more than usual. |
-| Hollow ring | Still learning | At least one provider does not have enough history yet to say what normal is. |
-| Green, filled | Normal | Every provider that reports is within its normal range. |
-| Grey, filled | Idle | No provider is normal, failing or still learning, and at least one has calls in the last 7 days but none in the window. |
-| Grey, filled | Not reporting | No provider has sent any calls in the last 7 days. |
+Each state has its own shape, so you can read it without telling colours apart, even in greyscale.
 
-A red hollow ring is not a state. It means the bar could not read `tracefleet-health status`. See [The dot is a red hollow ring](troubleshooting.md#the-dot-is-a-red-hollow-ring).
+| Symbol | Colour (theme default) | State | Meaning |
+| --- | --- | --- | --- |
+| ◆ Diamond | Red | Failing | At least one provider fails often or is much slower than usual. |
+| ▲ Triangle | Amber | Slower than usual | At least one provider is slower than usual or fails more than usual. |
+| □ Hollow square | Text colour | Still learning | At least one provider does not have enough history yet to say what normal is. |
+| ✓ Check mark | Green | Normal | Every provider that reports is within its normal range. |
+| ○ Hollow ring | Grey | Idle | No provider is normal, failing or still learning, and at least one has calls in the last 7 days but none in the window. |
+| ○ Hollow ring | Grey | Not reporting | No provider has sent any calls in the last 7 days. |
+
+A ◇ hollow diamond is not a state. It means the bar could not read `tracefleet-health status`. See [The dot is a hollow diamond](troubleshooting.md#the-dot-is-a-hollow-diamond).
+
+The symbol is always shown. To hide it while every provider is normal, turn on **Auto-hide top-bar icon when healthy** in [Display and accessibility](#display-and-accessibility).
 
 ## The panel
 
@@ -29,7 +33,7 @@ Click the dot to open the panel. The panel has three parts, from top to bottom:
 
 Each card shows:
 
-- The provider's dot, its name, its maker, and the model it used most. If you used more than one model, the card shows the worst one and adds "+1 model" or "+N models".
+- The provider's status symbol, its name, its maker, and the model it used most. If you used more than one model, the card shows the worst one and adds "+1 model" or "+N models".
 - A pill with the card's state: **Failing**, **Slower than usual**, **Still learning**, **Normal**, **Idle**, or **Not reporting**.
 - A plain sentence, for example "Replies take 2.1 s, normally 0.8 s. No failures."
 - A small chart of reply times across the window. The shaded band is the **Normal range**: the usual spread of reply times over the last 7 days. The chart has no band while the provider is still learning.
@@ -66,11 +70,28 @@ A highlighted row is bold as well as coloured. The terminal view shows the same 
 
 On the Board and the fleet map, **Error rate** carries the Failed calls verdict and **Slow replies** carries the Slow replies verdict. A flagged value there takes the same colour and bold as its row in the panel. **Typical reply** is never highlighted on either. The Board does not show **Starts answering** or **Failed calls**, so those rows are only highlighted in the panel.
 
-The summary line takes the worst colour of any card. The bar dot already uses the same state, so a red dot means a red summary.
+The summary line takes the worst colour of any card. The bar symbol already uses the same state, so a red diamond means a red summary.
 
 A provider's own status note takes the colour of its status page: a major outage or critical incident is red, and a minor incident or maintenance is amber. The note is only highlighted on a card that is Failing or Slower than usual.
 
-Amber and red are the theme's warning and urgent colours. If a theme's colour is too faint to read on the card, the panel uses the accent or the text colour instead, so every highlighted line still meets 4.5:1 contrast on its card.
+Amber and red are the theme's warning and urgent colours with the **Theme default** palette. The **Colorblind-safe** and **High contrast** palettes replace them, as described in [Display and accessibility](#display-and-accessibility). If a colour is too faint to read on the card, the panel uses the accent or the text colour instead, so every highlighted line still meets 4.5:1 contrast on its card.
+
+## Display and accessibility
+
+Select **Display** in the Fleet Health window, or press `D`, to change how the window and the bar look. Changes apply at once to the window and the Omarchy bar, without a restart.
+
+| Setting | Choices | What it does |
+| --- | --- | --- |
+| **Palette** | **Theme default**, **Colorblind-safe**, **High contrast** | **Theme default** uses the Omarchy theme's colours. **Colorblind-safe** never relies on red against green: Normal is blue, Slower than usual is amber, Failing is magenta, and Idle is a neutral grey. **High contrast** uses the strongest text, status and surface colours for the theme's light or dark mode. |
+| **Text scale** | **100%**, **115%**, **130%** | Makes the text in the Fleet Health window larger. The bar follows Omarchy's own size. |
+| **Stronger card & badge borders** | On or off (off) | Draws thicker, darker borders around cards and pills. |
+| **Visible keyboard focus rings** | On or off (on) | Draws a clear ring around the control that has keyboard focus. |
+| **Calm / reduced-motion indicators** | On or off (off) | Turns off opening and closing animations. |
+| **Auto-hide top-bar icon when healthy** | On or off (off) | Hides the bar symbol while every provider is Normal. It comes back as soon as any provider is Slower than usual, Failing, Still learning, Idle or Not reporting, or when the bar cannot read the health data. |
+
+Every palette keeps status text, pills and highlights at 4.5:1 contrast or more on light and dark Omarchy themes.
+
+The settings live in `~/.config/tracefleet-health/preferences.json`, or under `$XDG_CONFIG_HOME` when it is set. Only your user can read the file. If the file is missing or cannot be read, everything uses its default.
 
 ## Extra lines on a Failing or Slower than usual card
 

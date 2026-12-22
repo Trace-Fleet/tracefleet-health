@@ -5,6 +5,10 @@ import QtQuick.Controls
 // selection: it sets `selected` and answers `picked`.
 ComboBox {
     id: picker
+    FocusRing {}
+    font.pixelSize: Math.round(16 * preferences.textScale / 100)
+    Binding { target: picker.popup.enter; property: "enabled"; value: !preferences.reducedMotion }
+    Binding { target: picker.popup.exit; property: "enabled"; value: !preferences.reducedMotion }
 
     property var entries: []
     property string keyRole: "id"
@@ -80,7 +84,7 @@ ComboBox {
                 width: parent.width
                 text: picker.subtitleOf(row.modelData)
                 textFormat: Text.PlainText
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * preferences.textScale / 100)
                 color: theme.boardNote
                 elide: Text.ElideMiddle
             }
