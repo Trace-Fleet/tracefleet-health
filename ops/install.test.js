@@ -322,6 +322,8 @@ test("the unit quotes paths with spaces so systemd keeps each argument whole", a
   const repo = join(home, "repo with space");
   await mkdir(join(repo, "ops"), { recursive: true });
   await mkdir(join(repo, "apps/omarchy-plugin/tracefleet.health"), { recursive: true });
+  await mkdir(join(repo, "packages/health/src"), { recursive: true });
+  await writeFile(join(repo, "packages/health/src/main.js"), "");
   await writeFile(join(repo, "ops/install.sh"), await readFile(SCRIPT, "utf8"));
   await run("bash", [join(repo, "ops/install.sh")], { env });
   const unit = await readFile(join(home, ".config/systemd/user/tracefleet-health-collector.service"), "utf8");
@@ -351,6 +353,8 @@ test("ExecStart doubles dollar signs so systemd does not expand them, and Workin
   const repo = join(home, "repo $HOME ${USER}");
   await mkdir(join(repo, "ops"), { recursive: true });
   await mkdir(join(repo, "apps/omarchy-plugin/tracefleet.health"), { recursive: true });
+  await mkdir(join(repo, "packages/health/src"), { recursive: true });
+  await writeFile(join(repo, "packages/health/src/main.js"), "");
   await writeFile(join(repo, "ops/install.sh"), await readFile(SCRIPT, "utf8"));
   await run("bash", [join(repo, "ops/install.sh")], { env });
   const unit = await readFile(join(home, ".config/systemd/user/tracefleet-health-collector.service"), "utf8");
@@ -1450,6 +1454,7 @@ test("bundle flags that do not go together are a usage error", async () => {
     ["--bundle", "x.tar.gz", "--from-release", "1.0.0"],
     ["--checksums", "SHA256SUMS"],
     ["--bundle"],
+    ["--bundle", ""],
   ]) {
     await assert.rejects(install(...args), (error) => {
       assert.equal(error.code, 2, args.join(" "));
@@ -1471,4 +1476,33 @@ test("a bundle install leaves a foreign ~/.local/share/tracefleet-health alone a
   const { stdout } = await install("--uninstall");
   assert.match(stdout, /^skipped .*tracefleet-health: not an installed tracefleet-health bundle$/m);
   assert.equal(await readFile(join(runtime, "notes.txt"), "utf8"), "mine");
+});
+
+test("installing a newer bundle replaces the runtime and restarts the collector even when the unit is unchanged", async () => {
+  const { home, install, calls } = await sandbox();
+  const { tarball, sums, fleet } = await releaseBundle();
+  await install("--bundle", tarball, "--checksums", sums);
+  const out = await mkdtemp(join(tmpdir(), "tfh-bundle-next-"));
+  await run("bash", [BUILD_BUNDLE, "--version", "0.1.1", "--arch", "x86_64", "--out-dir", out, "--fleet-health-bin", fleet]);
+  const before = (await calls()).length;
+  const { stdout } = await install("--bundle", join(out, "tracefleet-health-0.1.1-linux-x86_64.tar.gz"), "--checksums", join(out, "SHA256SUMS"));
+  assert.match(stdout, /^installed bundle 0\.1\.1 to /m);
+  assert.match(stdout, /^unchanged .*tracefleet-health-collector\.service$/m);
+  assert.ok((await calls()).slice(before).includes("systemctl --user restart tracefleet-health-collector.service"));
+  assert.equal(JSON.parse(await readFile(join(home, ".local/share/tracefleet-health/manifest.json"), "utf8")).version, "0.1.1");
+});
+
+test("a downloaded install.sh outside a checkout goes to the release path instead of a broken clone install", async () => {
+  const { home, bin, env } = await sandbox();
+  await writeFile(join(bin, "curl"), "#!/bin/sh\nprintf '%s' 'https://github.com/Trace-Fleet/tracefleet-health/releases'\n", { mode: 0o755 });
+  const downloads = join(home, "Downloads");
+  await mkdir(downloads);
+  await writeFile(join(downloads, "install.sh"), await readFile(SCRIPT));
+  await assert.rejects(run("bash", [join(downloads, "install.sh"), "--dry-run"], { env, cwd: downloads }), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /^no published release found at /m);
+    assert.doesNotMatch(error.stdout, /packages\/health/);
+    return true;
+  });
+  await nothingInstalled(home);
 });

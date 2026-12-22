@@ -64,7 +64,7 @@ Installing a newer bundle replaces `~/.local/share/tracefleet-health/`. Restart 
 
 ### A clone install still works
 
-Run `./ops/install.sh` from a clone to install from source, as before. The installer treats any folder without a bundle `manifest.json` as a clone: it builds the Fleet Health app with `cmake` and points the command, the service, and the bar widget at the clone.
+Run `./ops/install.sh` from a clone to install from source, as before. The installer treats a folder with `packages/health/src/main.js` as a clone: it builds the Fleet Health app with `cmake` and points the command, the service, and the bar widget at the clone.
 
 ### Uninstall
 
@@ -142,7 +142,7 @@ cp dist/SHA256SUMS /tmp/pkg/SHA256SUMS-0.1.0
 cd /tmp/pkg && makepkg -si
 ```
 
-`makepkg` does not unpack the tarball by itself. `prepare()` first checks it against the release's `SHA256SUMS`, and then unpacks it. A mismatch stops the build.
+The `sha256sums` entries are `SKIP` because no release exists to pin. Before you publish the package to the AUR, run `updpkgsums` so that makepkg pins the real hashes. `makepkg` does not unpack the tarball by itself. `prepare()` first checks it against the release's `SHA256SUMS`, and then unpacks it. A mismatch stops the build.
 
 The package is system-wide, so it does not change any per-user setting. After install, pacman prints the commands to enable the collector and put the widget on the bar. For the agent telemetry settings, run `ops/install.sh` from a clone or a bundle.
 
@@ -162,6 +162,6 @@ A test fails when `.SRCINFO` and `makepkg --printsrcinfo` differ.
 2. The same job checks `SHA256SUMS`, checks the manifest version, checks that the app finds every library it needs, and runs `tracefleet-health status` from the unpacked bundle.
 3. The `publish` job downloads the tarball and `SHA256SUMS`, checks them again, and runs `gh release create v<version> --verify-tag`. This job alone has `contents: write`.
 
-A manual run asks for `version` and `dry_run`. `dry_run` is on by default, and a dry run stops after the `bundle` job, with the files kept as a workflow artifact for 7 days. With `dry_run` off, `--verify-tag` makes the run fail unless the tag `v<version>` already exists, so a manual run never creates a tag.
+A manual run asks for `version` and `dry_run`. `dry_run` is on by default, and a dry run stops after the `bundle` job, with the files kept as a workflow artifact for 7 days. A manual run publishes only when `dry_run` is off and the run was started on the tag `v<version>` itself, so the assets always match the tag. `--verify-tag` also makes `gh` fail if that tag does not exist, so a manual run never creates a tag.
 
 To cut a release, push a tag such as `v0.1.0` from `main`. Nobody has done that yet.

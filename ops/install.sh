@@ -8,7 +8,7 @@ fi
 TREE=none
 if [[ -n "$REPO" && -f "$REPO/manifest.json" ]]; then
   TREE=bundle
-elif [[ -n "$REPO" ]]; then
+elif [[ -n "$REPO" && -f "$REPO/packages/health/src/main.js" ]]; then
   TREE=checkout
 fi
 DRY_RUN=false
@@ -23,7 +23,7 @@ while (($#)); do
     --dry-run) DRY_RUN=true ;;
     --uninstall) UNINSTALL=true ;;
     --bundle | --checksums)
-      [[ $# -ge 2 ]] || { echo "$USAGE" >&2; exit 2; }
+      [[ $# -ge 2 && -n "$2" ]] || { echo "$USAGE" >&2; exit 2; }
       if [[ "$1" == --bundle ]]; then BUNDLE="$2"; else CHECKSUMS="$2"; fi
       shift
       ;;
@@ -62,6 +62,7 @@ case "$TREE" in
     APP_LICENSE_SRC="$APP_DIR/LICENSE"
     ;;
   bundle)
+    command -v jq >/dev/null || { echo "jq is required; install it and run again" >&2; exit 1; }
     BUNDLE_VERSION="$(jq -r '.version' "$REPO/manifest.json")"
     NODE_VERSION="$(jq -r '.node' "$REPO/manifest.json")"
     if [[ ! "$BUNDLE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$NODE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -983,6 +984,15 @@ install_bundle() {
     fetch_release
   fi
   CHECKSUMS="${CHECKSUMS:-$(dirname -- "$BUNDLE")/SHA256SUMS}"
+  if [[ -z "$RELEASE" ]]; then
+    mkdir -p "$WORK/input"
+    if ! { cp -- "$BUNDLE" "$WORK/input/" && cp -- "$CHECKSUMS" "$WORK/input/SHA256SUMS"; } 2>/dev/null; then
+      echo "need both the bundle and its checksums file: $BUNDLE, $CHECKSUMS" >&2
+      exit 1
+    fi
+    BUNDLE="$WORK/input/$(basename -- "$BUNDLE")"
+    CHECKSUMS="$WORK/input/SHA256SUMS"
+  fi
   verify_bundle
   extract_bundle
   local args=()
@@ -1035,7 +1045,7 @@ main() {
     exit 0
   fi
 
-  if [[ " ${CHANGED[*]} " == *" $UNIT "* ]]; then
+  if [[ " ${CHANGED[*]} " == *" $UNIT "* || " ${CHANGED[*]} " == *" $RUNTIME "* ]]; then
     systemctl --user daemon-reload
     systemctl --user enable "$UNIT_NAME"
     systemctl --user restart "$UNIT_NAME"

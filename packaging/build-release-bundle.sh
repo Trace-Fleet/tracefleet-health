@@ -60,7 +60,7 @@ copy_tracked() {
   local from="$1" to="$2" path
   while IFS= read -r path; do
     install -Dm644 "$ROOT/$from/$path" "$BUNDLE/$to/$path"
-  done < <(git -C "$ROOT/$from" ls-files --exclude-standard -- . ':!:test')
+  done < <(git -C "$ROOT/$from" ls-files -- . ':!:test')
 }
 
 install -Dm755 "$FLEET_BIN" "$BUNDLE/bin/fleet-health"
