@@ -214,5 +214,6 @@
   "Visible keyboard focus rings": "Synlig ring om tastaturfokus",
   "Calm motion: no sliding or fading": "Rolig bevægelse: ingen glid eller toning",
   "Hide the top-bar icon while every provider is healthy": "Skjul ikonet i topbjælken, mens alle udbydere er sunde",
-  "Saved for this app and the Omarchy top bar.": "Gemmes for denne app og Omarchys topbjælke."
+  "Saved for this app and the Omarchy top bar.": "Gemmes for denne app og Omarchys topbjælke.",
+  "Could not save %1. The setting was not changed.": "Kunne ikke gemme %1. Indstillingen blev ikke ændret."
 }

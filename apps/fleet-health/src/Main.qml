@@ -488,6 +488,8 @@ ApplicationWindow {
         objectName: "display"
         anchors.centerIn: Overlay.overlay
         width: Math.min(win.width - 48, Math.round(440 * preferences.textScale / 100))
+        height: Math.min(implicitHeight, win.height - 48)
+        contentHeight: displayColumn.implicitHeight
         modal: true
         focus: true
         padding: 24
@@ -499,7 +501,15 @@ ApplicationWindow {
         }
         component SettingSwitch: Switch {
             id: setting
+            property bool value
+            property var apply
             Layout.fillWidth: true
+            checked: value
+            // Toggling assigns checked; re-arm the binding so a reload, or a save that failed, shows the saved value.
+            onToggled: {
+                apply(checked)
+                checked = Qt.binding(function () { return setting.value })
+            }
             font.pixelSize: Math.round(14 * preferences.textScale / 100)
             Material.accent: theme.accent
             contentItem: Text {
@@ -512,88 +522,107 @@ ApplicationWindow {
                 verticalAlignment: Text.AlignVCenter
             }
         }
-        ColumnLayout {
-            width: parent.width
-            spacing: 12
-            LayoutMirroring.enabled: win.rightToLeft
-            LayoutMirroring.childrenInherit: true
-            Label {
-                text: qsTr("Display & accessibility")
-                font.pixelSize: Math.round(18 * preferences.textScale / 100)
-                font.bold: true
-                color: theme.foreground
-            }
-            Label {
-                text: qsTr("Palette")
-                font.bold: true
-                color: theme.foreground
-            }
-            PaletteComboBox {
-                objectName: "paletteChoice"
-                Layout.fillWidth: true
-                implicitHeight: Math.round(48 * preferences.textScale / 100)
-                menuName: "paletteChoiceMenu"
-                rowName: "paletteChoiceRow"
-                entries: [
-                    { id: "default", title: qsTr("Theme default"), note: qsTr("The colours of your Omarchy theme") },
-                    { id: "colorblind", title: qsTr("Colorblind-safe"), note: qsTr("Blue, amber and magenta, never red against green") },
-                    { id: "high-contrast", title: qsTr("High contrast"), note: qsTr("Black and white surfaces with the strongest status colours") }
-                ]
-                subtitleOf: function (entry) { return entry.note }
-                selected: preferences.palette
-                onPicked: function (key) { preferences.palette = key }
-            }
-            Label {
-                text: qsTr("Text size")
-                font.bold: true
-                color: theme.foreground
-            }
-            RowLayout {
-                spacing: 8
-                ButtonGroup { id: scaleGroup; exclusive: true }
-                Repeater {
-                    model: [100, 115, 130]
-                    delegate: PaletteButton {
-                        required property int modelData
-                        objectName: "textScale" + modelData
-                        text: qsTr("%1%").arg(modelData)
-                        checkable: true
-                        checked: preferences.textScale === modelData
-                        ButtonGroup.group: scaleGroup
-                        onClicked: preferences.textScale = modelData
+        Flickable {
+            id: displayScroll
+            objectName: "displayScroll"
+            anchors.fill: parent
+            clip: true
+            contentWidth: width
+            contentHeight: displayColumn.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: displayScroll.contentHeight > displayScroll.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded }
+
+            ColumnLayout {
+                id: displayColumn
+                width: displayScroll.width - (displayScroll.contentHeight > displayScroll.height ? 16 : 0)
+                spacing: 12
+                LayoutMirroring.enabled: win.rightToLeft
+                LayoutMirroring.childrenInherit: true
+                Label {
+                    text: qsTr("Display & accessibility")
+                    font.pixelSize: Math.round(18 * preferences.textScale / 100)
+                    font.bold: true
+                    color: theme.foreground
+                }
+                Label {
+                    text: qsTr("Palette")
+                    font.bold: true
+                    color: theme.foreground
+                }
+                PaletteComboBox {
+                    objectName: "paletteChoice"
+                    Layout.fillWidth: true
+                    implicitHeight: Math.round(48 * preferences.textScale / 100)
+                    menuName: "paletteChoiceMenu"
+                    rowName: "paletteChoiceRow"
+                    entries: [
+                        { id: "default", title: qsTr("Theme default"), note: qsTr("The colours of your Omarchy theme") },
+                        { id: "colorblind", title: qsTr("Colorblind-safe"), note: qsTr("Blue, amber and magenta, never red against green") },
+                        { id: "high-contrast", title: qsTr("High contrast"), note: qsTr("Black and white surfaces with the strongest status colours") }
+                    ]
+                    subtitleOf: function (entry) { return entry.note }
+                    selected: preferences.palette
+                    onPicked: function (key) { preferences.palette = key }
+                }
+                Label {
+                    text: qsTr("Text size")
+                    font.bold: true
+                    color: theme.foreground
+                }
+                RowLayout {
+                    spacing: 8
+                    Repeater {
+                        model: [100, 115, 130]
+                        delegate: PaletteButton {
+                            required property int modelData
+                            objectName: "textScale" + modelData
+                            text: qsTr("%1%").arg(modelData)
+                            checked: preferences.textScale === modelData
+                            onClicked: preferences.textScale = modelData
+                        }
                     }
                 }
-            }
-            SettingSwitch {
-                objectName: "strongBordersSwitch"
-                text: qsTr("Stronger card and badge borders")
-                checked: preferences.strongBorders
-                onToggled: preferences.strongBorders = checked
-            }
-            SettingSwitch {
-                objectName: "focusRingsSwitch"
-                text: qsTr("Visible keyboard focus rings")
-                checked: preferences.focusRings
-                onToggled: preferences.focusRings = checked
-            }
-            SettingSwitch {
-                objectName: "reducedMotionSwitch"
-                text: qsTr("Calm motion: no sliding or fading")
-                checked: preferences.reducedMotion
-                onToggled: preferences.reducedMotion = checked
-            }
-            SettingSwitch {
-                objectName: "autoHideSwitch"
-                text: qsTr("Hide the top-bar icon while every provider is healthy")
-                checked: preferences.autoHideWhenHealthy
-                onToggled: preferences.autoHideWhenHealthy = checked
-            }
-            Label {
-                Layout.fillWidth: true
-                text: qsTr("Saved for this app and the Omarchy top bar.")
-                wrapMode: Text.Wrap
-                font.pixelSize: Math.round(12 * preferences.textScale / 100)
-                color: theme.secondary
+                SettingSwitch {
+                    objectName: "strongBordersSwitch"
+                    text: qsTr("Stronger card and badge borders")
+                    value: preferences.strongBorders
+                    apply: function (on) { preferences.strongBorders = on }
+                }
+                SettingSwitch {
+                    objectName: "focusRingsSwitch"
+                    text: qsTr("Visible keyboard focus rings")
+                    value: preferences.focusRings
+                    apply: function (on) { preferences.focusRings = on }
+                }
+                SettingSwitch {
+                    objectName: "reducedMotionSwitch"
+                    text: qsTr("Calm motion: no sliding or fading")
+                    value: preferences.reducedMotion
+                    apply: function (on) { preferences.reducedMotion = on }
+                }
+                SettingSwitch {
+                    objectName: "autoHideSwitch"
+                    text: qsTr("Hide the top-bar icon while every provider is healthy")
+                    value: preferences.autoHideWhenHealthy
+                    apply: function (on) { preferences.autoHideWhenHealthy = on }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Saved for this app and the Omarchy top bar.")
+                    wrapMode: Text.Wrap
+                    font.pixelSize: Math.round(12 * preferences.textScale / 100)
+                    color: theme.secondary
+                }
+                Label {
+                    objectName: "displaySaveError"
+                    Layout.fillWidth: true
+                    visible: preferences.saveFailed
+                    text: qsTr("Could not save %1. The setting was not changed.").arg(preferences.path)
+                    wrapMode: Text.WrapAnywhere
+                    font.pixelSize: Math.round(12 * preferences.textScale / 100)
+                    font.bold: true
+                    color: theme.severityInk("urgent")
+                }
             }
         }
     }

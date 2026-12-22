@@ -245,7 +245,7 @@ function parsePreferences(raw) {
     return out
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out
-  if (parsed.hasOwnProperty("version") && parsed.version !== 1) return out
+  if (Object.prototype.hasOwnProperty.call(parsed, "version") && parsed.version !== 1) return out
   if (PALETTES.indexOf(parsed.palette) !== -1) out.palette = parsed.palette
   if (TEXT_SCALES.indexOf(parsed.textScale) !== -1) out.textScale = parsed.textScale
   var flags = ["strongBorders", "focusRings", "reducedMotion", "autoHideWhenHealthy"]
@@ -253,6 +253,10 @@ function parsePreferences(raw) {
     if (typeof parsed[flags[i]] === "boolean") out[flags[i]] = parsed[flags[i]]
   }
   return out
+}
+
+function guardedPreferences(raw, symlinked) {
+  return parsePreferences(symlinked === false ? raw : "")
 }
 
 function absolute(path) {

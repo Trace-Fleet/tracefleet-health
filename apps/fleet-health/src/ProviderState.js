@@ -24,14 +24,15 @@ const GLYPHS = {
     failing: "\u25C6",
     learning: "\u25A1",
     idle: "\u25CB",
-    notReporting: "\u25CB"
+    notReporting: "\u25CB",
+    finished: "\u25CF"
 }
 
 function glyph(state) {
     return GLYPHS[state] || GLYPHS.idle
 }
 
-const SESSION_STATES = { failed: "failing", stuck: "slower", running: "normal" }
+const SESSION_STATES = { failed: "failing", stuck: "slower", running: "normal", finished: "finished" }
 
 function sessionState(status) {
     return SESSION_STATES[status] || "idle"

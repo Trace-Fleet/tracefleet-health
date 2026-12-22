@@ -5926,13 +5926,14 @@ private slots:
         backend.applySessions(QJsonDocument(QJsonObject{{"range", "24h"}, {"sessionCount", 4}, {"nowMs", 1765976400000.0},
                                                         {"sessions", rows}}).toJson());
         QTRY_COMPARE(items(window->contentItem(), "sessionGlyph").size(), 4);
-        const QHash<QString, QString> sessionShapes{{"Failed", "\u25C6"}, {"Stuck", "\u25B2"}, {"Running", "\u2713"}, {"Finished", "\u25CB"}};
+        const QHash<QString, QString> sessionShapes{{"Failed", "\u25C6"}, {"Stuck", "\u25B2"}, {"Running", "\u2713"}, {"Finished", "\u25CF"}};
         for (auto *cell : items(window->contentItem(), "sessionStatus")) {
             QQuickItem *glyph = item(cell, "sessionGlyph");
             QVERIFY(glyph);
             const QString label = cell->property("text").toString();
             QVERIFY2(sessionShapes.contains(label), qPrintable(label));
             QCOMPARE(glyph->property("text").toString(), sessionShapes.value(label));
+            QVERIFY2(glyph->property("text").toString() != QStringLiteral("\u25CB"), qPrintable(label + " wears the idle ring"));
             QCOMPARE(glyph->property("color").value<QColor>(), cell->property("color").value<QColor>());
             QVERIFY2(cell->property("implicitWidth").toReal() <= cell->width() + 0.5, qPrintable(label));
         }
@@ -5952,6 +5953,132 @@ private slots:
             QCOMPARE(marks[i]->property("text").toString(),
                      outcomes[i]->property("text").toString() == QLatin1String("OK") ? QString("\u2713") : QString("\u25C6"));
         QCOMPARE(items(window->contentItem(), "fleetSessionGlyph").size(), items(window->contentItem(), "fleetSessionStatus").size());
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+    void aFailedSaveKeepsThePreviousValuesAndSaysSo() {
+        QTemporaryDir dir;
+        const QString target = dir.path() + "/target.json";
+        QVERIFY(write(target, "{\"version\":1}"));
+        const QString path = dir.path() + "/preferences.json";
+        QVERIFY(QFile::link(target, path));
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        Preferences preferences(path);
+        QSignalSpy changed(&preferences, &Preferences::changed);
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings, &preferences);
+        QVERIFY(window);
+        QObject *display = window->findChild<QObject *>("display");
+        QVERIFY(display);
+        QTest::keyClick(window, Qt::Key_D);
+        QTRY_VERIFY(display->property("visible").toBool());
+        auto *content = display->property("contentItem").value<QQuickItem *>();
+        QQuickItem *error = item(content, "displaySaveError");
+        QVERIFY(error);
+        QVERIFY(!error->isVisible());
+        QQuickItem *borders = item(content, "strongBordersSwitch");
+        QVERIFY(borders);
+        QTest::qWait(400);
+        QTest::mouseClick(window, Qt::LeftButton, {}, borders->mapToScene(QPointF(borders->width() / 2, borders->height() / 2)).toPoint());
+        QTRY_VERIFY(preferences.saveFailed());
+        QCOMPARE(preferences.strongBorders(), false);
+        QCOMPARE(changed.count(), 0);
+        QTRY_COMPARE(borders->property("checked").toBool(), false);
+        QTRY_VERIFY(error->isVisible());
+        QVERIFY(error->property("text").toString().contains(path));
+        preferences.setPalette("colorblind");
+        QCOMPARE(preferences.palette(), QString("default"));
+        QFile file(target);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("{\"version\":1}"));
+
+        QVERIFY(QFile::remove(path));
+        preferences.setPalette("colorblind");
+        QCOMPARE(preferences.palette(), QString("colorblind"));
+        QVERIFY(!preferences.saveFailed());
+        QTRY_VERIFY(!error->isVisible());
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void theDisplayDialogScrollsAtTheSmallestWindowAndLargestText() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/preferences.json";
+        QVERIFY(write(path, "{\"version\":1,\"textScale\":130}"));
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        Preferences preferences(path);
+        QCOMPARE(preferences.textScale(), 130);
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings, &preferences);
+        QVERIFY(window);
+        window->resize(640, 460);
+        QTRY_COMPARE(window->height(), 460);
+        QObject *display = window->findChild<QObject *>("display");
+        QVERIFY(display);
+        QTest::keyClick(window, Qt::Key_D);
+        QTRY_VERIFY(display->property("visible").toBool());
+        QTest::qWait(400);
+        const qreal top = display->property("y").toReal();
+        const qreal height = display->property("height").toReal();
+        QVERIFY2(top >= 0 && top + height <= window->height(), qPrintable(QString("%1 + %2").arg(top).arg(height)));
+        auto *content = display->property("contentItem").value<QQuickItem *>();
+        QQuickItem *scroll = item(content, "displayScroll");
+        if (!scroll && content->objectName() == QLatin1String("displayScroll"))
+            scroll = content;
+        QVERIFY(scroll);
+        const qreal overflow = scroll->property("contentHeight").toReal() - scroll->height();
+        QVERIFY2(overflow > 0, qPrintable(QString::number(overflow)));
+        QVERIFY(scroll->property("interactive").toBool());
+        scroll->setProperty("contentY", overflow);
+        QQuickItem *autoHide = item(content, "autoHideSwitch");
+        QVERIFY(autoHide);
+        QTRY_VERIFY(autoHide->mapToScene(QPointF(0, autoHide->height())).y() <= window->height());
+        const QPointF middle = autoHide->mapToScene(QPointF(autoHide->width() / 2, autoHide->height() / 2));
+        QVERIFY(middle.y() >= top && middle.y() <= top + height);
+        QTest::mouseClick(window, Qt::LeftButton, {}, middle.toPoint());
+        QTRY_COMPARE(preferences.autoHideWhenHealthy(), true);
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void theDisplayControlsFollowALiveReloadAfterAClick() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/preferences.json";
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend;
+        Preferences preferences(path);
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        auto *window = showMain(&engine, &translator, &theme, &backend, &warnings, &preferences);
+        QVERIFY(window);
+        QObject *display = window->findChild<QObject *>("display");
+        QVERIFY(display);
+        QTest::keyClick(window, Qt::Key_D);
+        QTRY_VERIFY(display->property("visible").toBool());
+        auto *content = display->property("contentItem").value<QQuickItem *>();
+        QTest::qWait(400);
+        const auto click = [&](const QString &name) {
+            QQuickItem *control = item(content, name);
+            QVERIFY2(control, qPrintable(name));
+            QTest::mouseClick(window, Qt::LeftButton, {}, control->mapToScene(QPointF(control->width() / 2, control->height() / 2)).toPoint());
+        };
+        click("strongBordersSwitch");
+        QTRY_COMPARE(preferences.strongBorders(), true);
+        click("textScale115");
+        QTRY_COMPARE(preferences.textScale(), 115);
+        QTRY_VERIFY(item(content, "textScale115")->property("checked").toBool());
+
+        QVERIFY(write(path, "{\"version\":1,\"textScale\":130,\"strongBorders\":false,\"autoHideWhenHealthy\":true}"));
+        QTRY_COMPARE(preferences.textScale(), 130);
+        QTRY_COMPARE(item(content, "strongBordersSwitch")->property("checked").toBool(), false);
+        QTRY_COMPARE(item(content, "autoHideSwitch")->property("checked").toBool(), true);
+        QTRY_COMPARE(item(content, "textScale130")->property("checked").toBool(), true);
+        QCOMPARE(item(content, "textScale115")->property("checked").toBool(), false);
+        QCOMPARE(item(content, "textScale100")->property("checked").toBool(), false);
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 };

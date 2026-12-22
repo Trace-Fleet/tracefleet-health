@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const source = readFileSync(new URL("../tracefleet.health/Model.js", import.meta.url), "utf8");
 const Model = vm.runInNewContext(
-  `${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget, switchConfirmVisible, switchErrorAfterExit, contrast, blend, hexOf, cardSurface, pillSurface, ink, inkRoles, highlightRoles, highlightInk, CARD_TINT, PILL_TINT, parsePreferences, preferencesPath, paletteFor, barVisible, statusWord, isLight })`,
+  `${source}\n({ parseStatus, unavailable, glyph, themeGreen, sparkGeometry, switchTarget, switchConfirmVisible, switchErrorAfterExit, contrast, blend, hexOf, cardSurface, pillSurface, ink, inkRoles, highlightRoles, highlightInk, CARD_TINT, PILL_TINT, parsePreferences, guardedPreferences, preferencesPath, paletteFor, barVisible, statusWord, isLight })`,
 );
 const THEMES = JSON.parse(readFileSync(new URL("./fixtures/omarchy-themes.json", import.meta.url), "utf8"));
 
@@ -546,8 +546,9 @@ test("the bar watches the preferences file live and resets to defaults when it g
   const view = /FileView \{\s*id: prefsFile\s*path: root\.preferencesPath([\s\S]*?)\n  \}/.exec(bar);
   assert.ok(view, "preferences FileView not found");
   assert.match(view[1], /watchChanges: true/);
-  assert.match(view[1], /onLoaded: root\.applyPreferences\(text\(\)\)/);
-  assert.match(view[1], /onLoadFailed: root\.applyPreferences\(""\)/);
+  assert.match(view[1], /root\.loadedPreferences = text\(\)/);
+  assert.match(view[1], /prefsLinkCheck\.running = true/);
+  assert.match(view[1], /onLoadFailed: root\.applyPreferences\("", false\)/);
   assert.match(view[1], /onFileChanged: reload\(\)/);
   assert.match(bar, /Model\.paletteFor\(\{[\s\S]*\}, root\.prefs\.palette\)/);
 });
@@ -570,4 +571,22 @@ test("cards paint the same surface the contrast check measures", () => {
   const card = readFileSync(new URL("../tracefleet.health/ProviderCard.qml", import.meta.url), "utf8");
   assert.match(card, /color: root\.cardHex/);
   assert.match(card, /color: root\.pillSurface/);
+});
+
+test("a symlinked preferences file is refused, like Fleet Health refuses it, so the bar falls back to the defaults", () => {
+  const raw = JSON.stringify({ version: 1, palette: "colorblind", autoHideWhenHealthy: true });
+  assert.equal(Model.guardedPreferences(raw, false).palette, "colorblind");
+  assert.deepEqual(plainObject(Model.guardedPreferences(raw, true)), plainObject(Model.parsePreferences("")));
+  assert.deepEqual(plainObject(Model.guardedPreferences(raw, undefined)), plainObject(Model.parsePreferences("")));
+  const bar = readFileSync(new URL("../tracefleet.health/BarWidget.qml", import.meta.url), "utf8");
+  const check = /Process \{\s*id: prefsLinkCheck\s*command: \["test", "-L", root\.preferencesPath\]\s*onExited: function\(exitCode\) \{ root\.applyPreferences\(root\.loadedPreferences, exitCode === 0\) \}/.exec(bar);
+  assert.ok(check, "symlink check not found");
+});
+
+test("a preferences object with its own hasOwnProperty key still parses", () => {
+  const raw = JSON.stringify({ hasOwnProperty: false, version: 1, palette: "high-contrast", strongBorders: true });
+  const prefs = Model.parsePreferences(raw);
+  assert.equal(prefs.palette, "high-contrast");
+  assert.equal(prefs.strongBorders, true);
+  assert.equal(Model.parsePreferences(JSON.stringify({ hasOwnProperty: 1, version: 2, palette: "colorblind" })).palette, "default");
 });

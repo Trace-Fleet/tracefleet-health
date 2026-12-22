@@ -110,9 +110,21 @@ bool Preferences::save(const Values &values) {
 void Preferences::update(Values next) {
     if (next == m_values)
         return;
+    // The bar reads the file, so a value that is not on disk must not show here either.
+    if (!save(next)) {
+        setSaveFailed(true);
+        return;
+    }
+    setSaveFailed(false);
     m_values = next;
-    save(next);
     emit changed();
+}
+
+void Preferences::setSaveFailed(bool failed) {
+    if (failed == m_saveFailed)
+        return;
+    m_saveFailed = failed;
+    emit saveFailedChanged();
 }
 
 void Preferences::setPalette(const QString &palette) {
@@ -180,6 +192,7 @@ void Preferences::reload() {
             next = parse(file.read(MaxBytes + 1));
     }
     if (next != m_values) {
+        setSaveFailed(false);
         m_values = next;
         emit changed();
     }

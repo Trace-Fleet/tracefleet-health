@@ -17,6 +17,7 @@ class Preferences : public QObject {
     Q_PROPERTY(bool reducedMotion READ reducedMotion WRITE setReducedMotion NOTIFY changed)
     Q_PROPERTY(bool autoHideWhenHealthy READ autoHideWhenHealthy WRITE setAutoHideWhenHealthy NOTIFY changed)
     Q_PROPERTY(QString path READ path CONSTANT)
+    Q_PROPERTY(bool saveFailed READ saveFailed NOTIFY saveFailedChanged)
 
 public:
     struct Values {
@@ -47,6 +48,8 @@ public:
     bool focusRings() const { return m_values.focusRings; }
     bool reducedMotion() const { return m_values.reducedMotion; }
     bool autoHideWhenHealthy() const { return m_values.autoHideWhenHealthy; }
+    // True after a change could not be written; the change was not applied.
+    bool saveFailed() const { return m_saveFailed; }
 
     void setPalette(const QString &palette);
     void setTextScale(int percent);
@@ -60,14 +63,17 @@ public:
 
 signals:
     void changed();
+    void saveFailedChanged();
 
 private:
     void reload();
     void watch();
     void update(Values next);
+    void setSaveFailed(bool failed);
 
     QString m_path;
     Values m_values;
+    bool m_saveFailed = false;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
 };

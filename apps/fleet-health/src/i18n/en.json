@@ -243,5 +243,6 @@
   "Visible keyboard focus rings": "Visible keyboard focus rings",
   "Calm motion: no sliding or fading": "Calm motion: no sliding or fading",
   "Hide the top-bar icon while every provider is healthy": "Hide the top-bar icon while every provider is healthy",
-  "Saved for this app and the Omarchy top bar.": "Saved for this app and the Omarchy top bar."
+  "Saved for this app and the Omarchy top bar.": "Saved for this app and the Omarchy top bar.",
+  "Could not save %1. The setting was not changed.": "Could not save %1. The setting was not changed."
 }

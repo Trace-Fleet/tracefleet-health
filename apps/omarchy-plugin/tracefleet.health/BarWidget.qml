@@ -122,8 +122,10 @@ BarWidget {
     onFileChanged: reload()
   }
 
-  function applyPreferences(raw) {
-    var next = Model.parsePreferences(raw)
+  property string loadedPreferences: ""
+
+  function applyPreferences(raw, symlinked) {
+    var next = Model.guardedPreferences(raw, symlinked)
     if (JSON.stringify(next) !== JSON.stringify(root.prefs)) root.prefs = next
   }
 
@@ -132,9 +134,19 @@ BarWidget {
     path: root.preferencesPath
     watchChanges: true
     printErrors: false
-    onLoaded: root.applyPreferences(text())
-    onLoadFailed: root.applyPreferences("")
+    onLoaded: {
+      root.loadedPreferences = text()
+      if (!prefsLinkCheck.running) prefsLinkCheck.running = true
+    }
+    onLoadFailed: root.applyPreferences("", false)
     onFileChanged: reload()
+  }
+
+  // Fleet Health never reads or writes a symlinked preferences file, so the bar refuses one too.
+  Process {
+    id: prefsLinkCheck
+    command: ["test", "-L", root.preferencesPath]
+    onExited: function(exitCode) { root.applyPreferences(root.loadedPreferences, exitCode === 0) }
   }
 
   ShellIpc {
